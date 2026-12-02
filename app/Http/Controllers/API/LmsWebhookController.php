@@ -1,0 +1,176 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Category;
+use App\Models\Program;
+use App\Models\ProgramSchedule;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+class LmsWebhookController extends Controller
+{
+    /**
+     * Handle course update webhook from LMS
+     * 
+     * Events: course.created, course.updated, course.deleted
+     */
+    public function handleCourseUpdate(Request $request)
+    {
+        // Verify webhook secret
+        $secret = $request->header('X-LMS-Signature');
+        $expectedSecret = env('LMS_WEBHOOK_SECRET', 'default-webhook-secret');
+
+        if ($secret !== $expectedSecret) {
+            Log::warning('LMS Webhook: Invalid signature', [
+                'received' => $secret,
+                'ip' => $request->ip()
+            ]);
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        $event = $request->input('event');
+        $course = $request->input('course');
+
+        if (!$event || !$course) {
+            return response()->json(['error' => 'Invalid payload'], 400);
+        }
+
+        Log::info("LMS Webhook received: {$event}", ['course_id' => $course['id'] ?? 'unknown']);
+
+        switch ($event) {
+            case 'course.created':
+                return $this->createProgram($course);
+
+            case 'course.updated':
+                return $this->updateProgram($course);
+
+            case 'course.deleted':
+                return $this->handleCourseDeleted($course);
+
+            default:
+                return response()->json(['message' => 'Event ignored'], 200);
+        }
+    }
+
+    /**
+     * Get or create the LMS category hierarchy
+     * Returns the child category ID to assign to the program
+     */
+    protected function getOrCreateLmsCategory(?string $categoryName): ?int
+    {
+        // Get or create the "LMS" parent category
+        $lmsParent = Category::firstOrCreate(
+            ['slug' => 'lms'],
+            ['name' => 'LMS', 'parent_id' => null]
+        );
+
+        if (!$categoryName) {
+            // If no category from LMS, assign directly to the LMS parent
+            return $lmsParent->id;
+        }
+
+        // Get or create the sub-category under LMS
+        $subCategory = Category::firstOrCreate(
+            ['slug' => Str::slug($categoryName), 'parent_id' => $lmsParent->id],
+            ['name' => $categoryName, 'parent_id' => $lmsParent->id]
+        );
+
+        return $subCategory->id;
+    }
+
+    /**
+     * Create new program from LMS course (full sync)
+     */
+    protected function createProgram(array $course)
+    {
+        // Check if already exists (idempotency)
+        $existing = Program::where('lms_course_id', $course['id'])->first();
+        if ($existing) {
+            return $this->updateProgram($course);
+        }
+
+        $categoryId = $this->getOrCreateLmsCategory($course['category_name'] ?? null);
+
+        $program = Program::create([
+            'title' => $course['title'],
+            'content' => $course['description'] ?? 'Kursus online dari LMS',
+            'harga' => $course['price'] ?? 0,
+            'harga_dp' => 0,
+            'image' => $course['thumbnail'] ?? null,
+            'status' => $course['status'] === 'published' ? 'active' : 'inactive',
+            'tipe_pelaksanaan' => 'online',
+            'lms_course_id' => $course['id'],
+            'slug' => Str::slug($course['title']),
+            'category_id' => $categoryId,
+            'link' => Str::slug($course['title']), // Required for registration URL
+        ]);
+        
+        // Create default "Self-Paced" schedule for online courses
+        $this->createDefaultSchedule($program);
+        
+        Log::info("LMS Webhook: Created program with schedule", ['program_id' => $program->id]);
+        return response()->json(['message' => 'Program created', 'program_id' => $program->id], 201);
+    }
+
+    /**
+     * Create a default "Self-Paced" schedule for LMS online courses
+     */
+    protected function createDefaultSchedule(Program $program)
+    {
+        // Check if schedule already exists
+        if ($program->schedules()->exists()) {
+            return;
+        }
+
+        ProgramSchedule::create([
+            'program_id' => $program->id,
+            'start_time' => now(),
+            'end_time' => now()->addYears(10), // 10 years validity
+            'quota' => 99999,
+            'status' => 'open',
+            'notes' => 'Online Self-Paced Learning - Belajar Mandiri',
+        ]);
+    }
+
+    /**
+     * Update existing program (Create-Only: preserve title, content, image)
+     */
+    protected function updateProgram(array $course)
+    {
+        $program = Program::where('lms_course_id', $course['id'])->first();
+
+        if (!$program) {
+            // Program doesn't exist, create it instead
+            return $this->createProgram($course);
+        }
+
+        // Create-Only Logic: Only update price and status
+        // Title, Content, Image are preserved for selling purposes
+        $program->update([
+            'harga' => $course['price'] ?? $program->harga,
+            'status' => $course['status'] === 'published' ? 'active' : 'inactive',
+        ]);
+        
+        Log::info("LMS Webhook: Updated program (price/status only)", ['program_id' => $program->id]);
+        return response()->json(['message' => 'Program updated', 'program_id' => $program->id]);
+    }
+
+    /**
+     * Handle course deletion (soft-deactivate program)
+     */
+    protected function handleCourseDeleted(array $course)
+    {
+        $program = Program::where('lms_course_id', $course['id'])->first();
+
+        if ($program) {
+            $program->update(['status' => 'inactive']);
+            Log::info("LMS Webhook: Deactivated program", ['program_id' => $program->id]);
+            return response()->json(['message' => 'Program deactivated']);
+        }
+
+        return response()->json(['message' => 'Program not found, nothing to do']);
+    }
+}

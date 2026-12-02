@@ -1,0 +1,254 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Surat;
+use App\Services\SuratService;
+use Illuminate\Http\Request;
+use Yajra\DataTables\Facades\DataTables;
+
+class SuratController extends Controller
+{
+    protected $suratService;
+
+    public function __construct(SuratService $suratService)
+    {
+        $this->suratService = $suratService;
+    }
+
+    /**
+     * Display a listing of surat
+     */
+    public function index(Request $request)
+    {
+        if ($request->ajax()) {
+            $data = Surat::with('creator')->select('surats.*'); // Specify table name if needed, assuming 'surats'
+
+            return DataTables::of($data)
+                ->addIndexColumn()
+                ->editColumn('tipe', function ($row) {
+                    if ($row->tipe == 'external') {
+                        return '<span class="badge bg-primary">External</span>';
+                    } else {
+                        return '<span class="badge bg-secondary">Internal</span>';
+                    }
+                })
+                ->addColumn('perihal', function ($row) {
+                    return '<div class="text-truncate-2" title="' . $row->perihal . '">' . $row->perihal . '</div>';
+                })
+                ->addColumn('tujuan', function ($row) {
+                    $tujuan = $row->tujuan_nama . ', ' . $row->tujuan_perusahaan;
+                    return '<div class="text-truncate-2" title="' . $tujuan . '">' . $tujuan . '</div>';
+                })
+                ->editColumn('tanggal_surat', function ($row) {
+                    return $row->tanggal_surat ? $row->tanggal_surat->format('d/m/Y') : '-';
+                })
+                ->addColumn('status', function ($row) {
+                    $statusBadge = $row->status == 'draft'
+                        ? '<span class="badge bg-warning">Draft</span>'
+                        : '<span class="badge bg-success">Published</span>';
+                    $tanggal = $row->tanggal_surat ? $row->tanggal_surat->format('d M Y') : '-';
+                    return $statusBadge . '<br><span class="badge bg-secondary">' . $tanggal . '</span>';
+                })
+                ->addColumn('action', function ($row) {
+                    $surat = $row;
+                    return view('surat.partials.actions', compact('surat'))->render();
+                })
+                ->rawColumns(['tipe', 'perihal', 'tujuan', 'status', 'action'])
+                ->make(true);
+        }
+
+        return view('surat.index');
+    }
+
+    /**
+     * Show the form for creating a new surat
+     */
+    public function create()
+    {
+        return view('surat.create');
+    }
+
+    /**
+     * Store a newly created surat
+     */
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'tipe' => 'required|in:internal,external',
+            'perihal' => 'required|string|max:255',
+            'sequence' => 'nullable|string|max:50',
+            'custom_number' => 'nullable|numeric|digits_between:1,5',
+            'tanggal_surat' => 'required|date',
+            'tujuan_nama' => 'required|string|max:255',
+            'tujuan_perusahaan' => 'nullable|string|max:255',
+            'tujuan_tempat' => 'nullable|string|max:255',
+            'salam_pembuka' => 'nullable|string|max:255',
+            'isi_surat' => 'required|string',
+            'lampiran' => 'nullable|string|max:255',
+            'penandatangan_nama' => 'required|string|max:255',
+            'penandatangan_jabatan' => 'required|string|max:255',
+        ]);
+
+        try {
+            // Sanitize isi_surat - allow only safe HTML tags
+            $allowedTags = '<p><strong><em><br><u><b><i><ul><ol><li>';
+            $validated['isi_surat'] = strip_tags($request->input('isi_surat'), $allowedTags);
+
+            $surat = $this->suratService->createSurat($validated);
+
+            return redirect()
+                ->route('surat.index')
+                ->with('success', 'Surat berhasil dibuat (Status: Draft)');
+        } catch (\Exception $e) {
+            return back()
+                ->withInput()
+                ->with('error', 'Gagal membuat surat: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Display the specified surat
+     */
+    public function show(Surat $surat)
+    {
+        $data = $this->suratService->getSuratData($surat->id);
+        return view('surat.show', $data);
+    }
+
+    /**
+     * Show the form for editing the specified surat
+     */
+    public function edit(Surat $surat)
+    {
+        if ($surat->isPublished()) {
+            return back()->with('error', 'Surat yang sudah dipublish tidak dapat diedit.');
+        }
+
+        return view('surat.edit', compact('surat'));
+    }
+
+    /**
+     * Update the specified surat
+     */
+    public function update(Request $request, Surat $surat)
+    {
+        if ($surat->isPublished()) {
+            return back()->with('error', 'Surat yang sudah dipublish tidak dapat diedit.');
+        }
+
+        $validated = $request->validate([
+            'tipe' => 'required|in:internal,external',
+            'perihal' => 'required|string|max:255',
+            'sequence' => 'nullable|string|max:50',
+            'custom_number' => 'nullable|numeric|digits_between:1,5',
+            'tanggal_surat' => 'required|date',
+            'tujuan_nama' => 'required|string|max:255',
+            'tujuan_perusahaan' => 'nullable|string|max:255',
+            'tujuan_tempat' => 'nullable|string|max:255',
+            'salam_pembuka' => 'nullable|string|max:255',
+            'isi_surat' => 'required|string',
+            'lampiran' => 'nullable|string|max:255',
+            'penandatangan_nama' => 'required|string|max:255',
+            'penandatangan_jabatan' => 'required|string|max:255',
+        ]);
+
+        try {
+            // Sanitize isi_surat - allow only safe HTML tags
+            $allowedTags = '<p><strong><em><br><u><b><i><ul><ol><li>';
+            $validated['isi_surat'] = strip_tags($request->input('isi_surat'), $allowedTags);
+
+            $surat->update($validated);
+
+            return redirect()
+                ->route('surat.show', $surat->id)
+                ->with('success', 'Surat berhasil diupdate!');
+        } catch (\Exception $e) {
+            return back()
+                ->withInput()
+                ->with('error', 'Gagal mengupdate surat: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Remove the specified surat
+     */
+    public function destroy(Surat $surat)
+    {
+        try {
+            // Delete QR code file if exists
+            if ($surat->qr_code_path) {
+                \Storage::disk('public')->delete($surat->qr_code_path);
+            }
+
+            $surat->delete();
+
+            return redirect()
+                ->route('surat.index')
+                ->with('success', 'Surat berhasil dihapus!');
+        } catch (\Exception $e) {
+            return back()
+                ->with('error', 'Gagal menghapus surat: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Publish surat (ACC)
+     */
+    public function publish($id)
+    {
+        try {
+            $this->suratService->publishSurat($id);
+
+            return back()->with('success', 'Surat berhasil dipublish!');
+        } catch (\Exception $e) {
+            return back()->with('error', 'Gagal mempublish surat: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Preview surat (HTML)
+     */
+    public function preview($id)
+    {
+        return $this->suratService->previewSurat($id);
+    }
+
+    /**
+     * Download PDF surat
+     */
+    public function download($id)
+    {
+        return $this->suratService->generatePDF($id);
+    }
+
+    /**
+     * Check nomor surat availability and preview
+     */
+    public function checkNomor(Request $request)
+    {
+        $tipe = $request->input('tipe', 'external');
+        $customSequence = $request->input('sequence');
+        $customNumber = $request->input('custom_number');
+        $tanggalSurat = $request->input('tanggal_surat');
+        $ignoreId = $request->input('ignore_id'); // For edit mode
+
+        // Generate preview
+        $previewNomor = $this->suratService->previewNomorSurat($tipe, $customSequence, $customNumber, $tanggalSurat);
+
+        // Check availability
+        $query = Surat::where('nomor_surat', $previewNomor);
+
+        if ($ignoreId) {
+            $query->where('id', '!=', $ignoreId);
+        }
+
+        $isTaken = $query->exists();
+
+        return response()->json([
+            'nomor' => $previewNomor,
+            'available' => !$isTaken,
+            'is_auto' => empty($customNumber)
+        ]);
+    }
+}

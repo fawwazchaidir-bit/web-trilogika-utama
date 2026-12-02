@@ -1,0 +1,14 @@
+# <IfModule mod_rewrite,c>
+#     RewriteEngine On
+#     RewriteRule ^(.*)$ public/$1 [L]
+#     </IdModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # KECUALIKAN FOLDER SUBDOMAIN (Misal nama foldernya 'member' atau 'dev')
+    RewriteCond %{REQUEST_URI} !^/lsp.trilogikaedutama.id/
+
+    # Belokkan sisanya ke public (untuk domain utama)
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>

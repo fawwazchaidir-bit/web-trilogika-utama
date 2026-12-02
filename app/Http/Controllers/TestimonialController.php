@@ -1,0 +1,120 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Testimonial;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Yajra\DataTables\Facades\DataTables;
+
+
+class TestimonialController extends Controller
+{
+    public function index(Request $request)
+    {
+        if ($request->ajax()) {
+            $data = Testimonial::latest()->get();
+
+            return DataTables::of($data)
+                ->addIndexColumn()
+                ->addColumn('status', function ($row) {
+                    return $row->is_active
+                        ? '<span class="badge bg-success">Aktif</span>'
+                        : '<span class="badge bg-secondary">Nonaktif</span>';
+                })
+                ->addColumn('action', function ($row) {
+                    $editUrl = route('testimonial.edit', $row->id);
+
+                    return '
+                        <a href="'.$editUrl.'" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>
+                        <button onclick="deleteTestimonial('.$row->id.')" class="btn btn-sm btn-danger">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    ';
+                })
+                ->rawColumns(['status', 'action'])
+                ->make(true);
+        }
+
+        return view('testimonial.index');
+    }
+
+    
+    public function create()
+    {
+        return view('testimonial.create');
+    }
+
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'testimonial' => 'required|string',
+            'position' => 'nullable|string|max:255',
+            'company' => 'nullable|string|max:255',
+            'youtube_url' => 'nullable|url',
+            'rating' => 'required|integer|min:1|max:5',
+            'photo' => 'nullable|image|max:2048',
+        ]);
+
+        if ($request->hasFile('photo')) {
+            $data['photo'] = $request->file('photo')
+                ->store('alumni', 'public');
+        }
+
+        $data['is_active'] = $request->has('is_active');
+        $data['is_highlight'] = $request->has('is_highlight');
+
+        Testimonial::create($data);
+
+        return redirect()
+            ->route('testimonial.index')
+            ->with('success', 'Data berhasil ditambahkan');
+    }
+
+    public function edit(Testimonial $testimonial)
+    {
+        return view('testimonial.edit', compact('testimonial'));
+    }
+
+    public function update(Request $request, Testimonial $testimonial)
+    {
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'testimonial' => 'required|string',
+            'position' => 'nullable|string|max:255',
+            'company' => 'nullable|string|max:255',
+            'youtube_url' => 'nullable|url',
+            'rating' => 'required|integer|min:1|max:5',
+            'photo' => 'nullable|image|max:2048',
+        ]);
+
+        if ($request->hasFile('photo')) {
+            // hapus foto lama
+            if ($testimonial->photo) {
+                Storage::disk('public')->delete($testimonial->photo);
+            }
+
+            $data['photo'] = $request->file('photo')
+                ->store('alumni', 'public');
+        }
+
+        $data['is_active'] = $request->has('is_active');
+        $data['is_highlight'] = $request->has('is_highlight');
+
+        $testimonial->update($data);
+
+        return redirect()
+            ->route('testimonial.index')
+            ->with('success', 'Data berhasil diperbarui');
+    }
+
+    public function destroy(Testimonial $testimonial)
+    {
+        $testimonial->delete();
+
+        return redirect()
+            ->route('testimonial.index')
+            ->with('success', 'Data berhasil dihapus');
+    }
+}

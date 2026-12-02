@@ -1,0 +1,28 @@
+
+
+# Pengecualian sementara untuk audit
+/public/mazer/assets/extensions/quill/quill.min.js
+/public/mazer/assets/js/extensions/quill.js
+/app/Console.zip
+/public/mazer/assets/extensions/summernote/summernote-0.8.18-dist.zip
+/resources/views/surat.zip
+
+# Rahasia, backup, dan data operasional
+.env
+.env.*
+/vendor/
+/node_modules/
+/storage/
+/bootstrap/cache/
+/database/seeders/backup/
+/public/storage/
+*.sql
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+*.pem
+*.key
+*.p12
+*.pfx
+error_log

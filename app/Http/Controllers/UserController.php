@@ -1,0 +1,232 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\HtmlString;
+use Spatie\Permission\Models\Role;
+
+class UserController extends Controller
+{
+    /**
+     * Display a listing of the resource.
+     */
+    public function index()
+    {
+        if(request()->ajax()){
+            $users = User::with('roles')->orderBy('created_at','desc');
+            $number = 1;
+            return datatables()->of($users)
+            ->addColumn('DT_RowIndex', function() use (&$number) {
+                return $number++;
+            })
+            ->addColumn('role', function ($row) {
+                $roles = $row->getRoleNames();
+                if ($roles->isEmpty()) {
+                    return '<span class="badge bg-secondary">No Role</span>';
+                }
+                $badges = $roles->map(function ($role) {
+                    $color = match($role) {
+                        'super-admin' => 'bg-danger',
+                        'admin' => 'bg-primary',
+                        'alumni' => 'bg-success',
+                        'guest' => 'bg-warning',
+                        default => 'bg-secondary',
+                    };
+                    return '<span class="badge ' . $color . '">' . ucfirst($role) . '</span>';
+                });
+                return new HtmlString($badges->implode(' '));
+            })
+            ->addColumn('action', function ($row) {
+                $authUser = auth()->user();
+                $isSuperAdmin = $authUser->hasRole('super-admin');
+                $isAdmin = $authUser->hasRole('admin');
+                $currentRole = $row->getRoleNames()->first() ?? '';
+                
+                $button = '';
+                
+                // Allow edit for super-admin, or admin (if not editing super-admin)
+                if ($isSuperAdmin || ($isAdmin && $currentRole !== 'super-admin')) {
+                    $button .= '<a href="javascript:void(0)" id="btn-edit-post" class="btn icon btn-primary btn-edit" data-id=' .$row->id.' title="Edit User"><i class="bi bi-pencil"></i></a>';
+                }
+                
+                if ($isSuperAdmin || $isAdmin) {
+                    // Allow role edit for super-admin, or admin (if not editing super-admin)
+                    if ($isSuperAdmin || ($isAdmin && $currentRole !== 'super-admin')) {
+                        $button .= ' <a href="javascript:void(0)" class="btn icon btn-warning btn-edit-role" data-id="'.$row->id.'" data-name="'.e($row->name).'" data-role="'.$currentRole.'" title="Ubah Role"><i class="bi bi-shield-check"></i></a>';
+                    }
+                    
+                    // Prevent deleting self, allow delete only for super admin
+                    if ($isSuperAdmin && auth()->id() !== $row->id) {
+                        $button .= ' <a href="javascript:void(0)" class="btn icon btn-danger" onclick="deleteUser('.$row->id.')" title="Hapus User"><i class="bi bi-trash"></i></a>';
+                    }
+                }
+                
+                return new HtmlString($button);
+            })
+            ->rawColumns(['role', 'action'])
+            ->make(true);
+            
+        }
+
+        $roles = Role::all();
+        $isSuperAdmin = auth()->user()->hasRole('super-admin');
+        $isAdmin = auth()->user()->hasRole('admin');
+        return view('user.index', compact('roles', 'isSuperAdmin', 'isAdmin'));
+    }
+
+    /**
+     * Show the form for creating a new resource.
+     */
+    public function create()
+    {
+        //
+    }
+
+    /**
+     * Store a newly created resource in storage.
+     */
+    public function store(Request $request)
+    {
+        if (!auth()->user()->hasRole('super-admin')) {
+            return redirect()->back()->with('error', 'Unauthorized');
+        }
+
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|string|email|max:255|unique:users',
+            'password' => 'required|string|min:8|confirmed',
+            'role' => 'required|string|exists:roles,name'
+        ]);
+
+        $user = User::create([
+            'name' => $request->name,
+            'email' => $request->email,
+            'password' => \Illuminate\Support\Facades\Hash::make($request->password),
+        ]);
+
+        $user->assignRole($request->role);
+
+        return redirect()->route('user.index')->with('success', 'User berhasil ditambahkan');
+    }
+
+    /**
+     * Display the specified resource.
+     */
+    public function show(string $id)
+    {
+        //
+    }
+
+    /**
+     * Show the form for editing the specified resource.
+     */
+    public function edit(string $id)
+    {
+        $user = User::findOrFail($id);
+        $role = $user->getRoleNames()->first() ?? '';
+        return response()->json([
+            'data' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $role
+            ]
+        ]);
+    }
+
+    /**
+     * Update the specified resource in storage.
+     */
+    public function update(Request $request, string $id)
+    {
+        $user = User::findOrFail($id);
+        $isSuperAdmin = auth()->user()->hasRole('super-admin');
+        $isAdmin = auth()->user()->hasRole('admin');
+        
+        $currentRole = $user->getRoleNames()->first() ?? '';
+        if ($isAdmin && !$isSuperAdmin && $currentRole === 'super-admin') {
+            return redirect()->back()->with('error', 'Unauthorized');
+        }
+
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|string|email|max:255|unique:users,email,'.$id,
+            'password' => 'nullable|string|min:8|confirmed',
+        ]);
+
+        $user->name = $request->name;
+        $user->email = $request->email;
+        if ($request->filled('password')) {
+            $user->password = \Illuminate\Support\Facades\Hash::make($request->password);
+        }
+        $user->save();
+
+        return redirect()->route('user.index')->with('success', 'Data user berhasil diperbarui');
+    }
+
+    /**
+     * Remove the specified resource from storage.
+     */
+    public function destroy(User $user)
+    {
+        $user->delete();
+        return redirect()->back()->with('success', 'data berhasil di hapus');
+    }
+
+    /**
+     * Update user role (Super Admin only).
+     */
+    public function updateRole(Request $request, $id)
+    {
+        $request->validate([
+            'role' => 'required|string|exists:roles,name',
+        ]);
+
+        $user = User::findOrFail($id);
+        $authUser = auth()->user();
+
+        // Prevent Super Admin from changing their own role
+        if ($user->id === $authUser->id) {
+            return response()->json(['error' => 'Anda tidak dapat mengubah role Anda sendiri.'], 403);
+        }
+
+        // Prevent Admin from changing Super Admin role
+        $currentRole = $user->getRoleNames()->first() ?? '';
+        if ($authUser->hasRole('admin') && !$authUser->hasRole('super-admin') && $currentRole === 'super-admin') {
+            return response()->json(['error' => 'Anda tidak dapat mengubah role Super User.'], 403);
+        }
+
+        $user->syncRoles([$request->role]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Role berhasil diubah menjadi ' . ucfirst($request->role),
+            'role' => $request->role,
+        ]);
+    }
+
+    public function getUsers(){
+        if (request()->ajax()) {
+            $role = Role::findById('2');
+            $users = User::role($role->name)->orderBy('created_at','desc')->get();
+
+            $counter = 1;
+            return datatables()->of($users)
+                ->addColumn('DT_RowIndex',  function() use (&$counter){
+                    return $counter++;
+                })
+                ->addColumn('action', function ($row) {
+                    
+                    $button ='
+                    <a href="javascript:void(0)" id="btn-edit-post" class="btn icon btn-success btn-edit" data-id=' .$row->id.'><i class="bi bi-pencil"></i></a>
+                    <a href="" class="btn icon btn-danger" onclick="deleteUser('.$row->id.')"><i class="bi bi-trash"></i></a>
+                    <a href="'.route('unit-kompetensi.index',$row->id).'" class="btn icon btn-primary">UK</a>
+                    ';
+                    return new HtmlString($button);
+                })
+                ->make(true);
+        }
+    }
+}

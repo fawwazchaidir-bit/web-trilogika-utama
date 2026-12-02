@@ -1,0 +1,225 @@
+@extends('layouts.admin.main')
+@php
+
+    if (substr($pesanProgram->no_hp, 0, 1) === '0') {
+        $formattedPhoneNumber = '62' . ltrim($pesanProgram->no_hp, '0');
+    }elseif(substr($pesanProgram->no_hp, 0, 1) === '+') {
+        $formattedPhoneNumber = ltrim($pesanProgram->no_hp, '+');
+    } else {
+        $formattedPhoneNumber = $pesanProgram->no_hp;
+    }
+
+    // konfirmasi pembayaran
+    $message =
+        'Halo,%20saya%20ingin%20mengonfirmasi%20pembayaran%20untuk%20program%20' . urlencode($program->title) . '.';
+
+@endphp
+@section('content')
+    <h1>Detail Order</h1>
+    <table class="table">
+        <tr>
+            <td colspan="3">
+                <h4>Biodata</h4>
+            </td>
+        </tr>
+        <tr>
+            <td>Nama</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->nama }}</td>
+        </tr>
+        <tr>
+            <td>Email</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->email }}</td>
+        </tr>
+
+        <tr>
+            <td>Nomor HP/WA</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->no_hp }}</td>
+        </tr>
+        <tr>
+            <td>Tempat, Tanggal Lahir</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->tempat_lahir }},
+                {{ \Carbon\Carbon::parse($pesanProgram->tgl_lahir)->translatedFormat('d F Y') }}</td>
+        </tr>
+        <tr>
+            <td>Jenis Kelamin</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->jenis_kelamin }}</td>
+        </tr>
+        <tr>
+            <td>Profesi</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->profesi }}</td>
+        </tr>
+        <tr>
+            <td>Instansi</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->instansi }}</td>
+        </tr>
+        <tr>
+            <td>Pendidikan Terakhir</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->pendidikan }}</td>
+        </tr>
+        <tr>
+            <td>Nama Sekolah</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->nama_sekolah }}</td>
+        </tr>
+        <tr>
+            <td>Alamat KTP</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->alamat_ktp }}</td>
+        </tr>
+        <tr>
+            <td>Alamat Domisili</td>
+            <td>:</td>
+            <td>{{ $pesanProgram->alamat_domisili }}</td>
+        </tr>
+        <tr>
+            <td colspan="3" class="pt-3">
+                <h4>Pembayaran</h4>
+            </td>
+        </tr>
+        <tr>
+            <td>Program</td>
+            <td>:</td>
+            <td>
+                <strong>{{ $program->title }}</strong>
+            </td>
+        </tr>
+        @if($pesanProgram->schedule)
+        <tr>
+            <td>Jadwal Kelas</td>
+            <td>:</td>
+            <td>
+                <span class="badge bg-info text-dark">
+                    {{ \Carbon\Carbon::parse($pesanProgram->schedule->start_time)->translatedFormat('d M Y H:i') }}
+                    - 
+                    {{ \Carbon\Carbon::parse($pesanProgram->schedule->end_time)->translatedFormat('d M Y H:i') }}
+                </span>
+                @if($pesanProgram->schedule->status)
+                    <span class="badge bg-{{ $pesanProgram->schedule->status === 'open' ? 'success' : ($pesanProgram->schedule->status === 'closed' ? 'secondary' : 'warning') }}">
+                        {{ ucfirst($pesanProgram->schedule->status) }}
+                    </span>
+                @endif
+            </td>
+        </tr>
+        @endif
+        <tr>
+            <td>Transaction time</td>
+            <td>:</td>
+            <td>
+                {{ \Carbon\Carbon::parse($pesanProgram->updated_at)->translatedFormat('d F Y H:i') }}</td>
+        </tr>
+        <tr>
+            <td>Harga
+                @if ($pesanProgram->status == 'process_dp' || $pesanProgram->status == 'dp')
+                    DP
+                @endif
+            </td>
+            <td>:</td>
+            <td>Rp {{ number_format($pesanProgram->harga, 0, ',', '.') }}</td>
+        </tr>
+        <tr>
+            <td>ID Order</td>
+            <td>:</td>
+            <td>
+                <div class="d-flex justify-content-start">
+                    <div class="me-5">
+                        <span data-bs-toggle="tooltip" data-bs-placement="top"
+                            title="ex: trilogikaedutama.id/pay-program/<order_id>">{{ $pesanProgram->order_id }}</span>
+                    </div>
+                    <div>
+                        <a href="javascript:void(0)" id="btnCopy" class="badge bg-primary">
+                            id</a>
+                        <a href="javascript:void(0)" id="btnLink" class="badge bg-primary">link</a>
+                    </div>
+                </div>
+            </td>
+        </tr>
+        <tr>
+            <td>Status</td>
+            <td>:</td>
+            <td>
+                @if ($pesanProgram->status == 'canceled')
+                    <span class="badge bg-danger">{{ $pesanProgram->status }}</span>
+                @elseif ($pesanProgram->status == 'process_dp' || $pesanProgram->status == 'process_full')
+                    <span class="badge bg-secondary">{{ $pesanProgram->status }}</span>
+                @else
+                    <span class="badge bg-success">{{ $pesanProgram->status }}</span>
+                @endif
+            </td>
+        </tr>
+        <tr>
+            <td>Midtrans Status</td>
+            <td>:</td>
+            <td>
+                @switch($midtransStatus)
+                    @case('capture')
+                    @case('settlement')
+                        <span class="badge text-bg-success">{{ $midtransStatus }}</span>
+                        @break
+                    @case('pending')
+                    @case('authorize')
+                        <span class="badge text-bg-warning">{{ $midtransStatus }}</span>
+                        @break
+                    @case('deny')
+                    @case('expire')
+                    @case('expired')
+                    @case('cancel')
+                    @case('chargeback')
+                    @case('partial_chargeback')
+                        <span class="badge text-bg-danger">{{ $midtransStatus }}</span>
+                        @break
+                    @case('refund')
+                    @case('partial_refund')
+                        <span class="badge text-bg-info">{{ $midtransStatus }}</span>
+                        @break
+                    @default
+                        <span class="badge bg-secondary">{{ $midtransStatus }}</span>
+                @endswitch
+            </td>
+        </tr>
+
+    </table>
+    <div class="container">
+        <div class="d-flex justify-content-center mb-5">
+            <div>
+                <a href="https://wa.me/{{ $formattedPhoneNumber }}?text={{ $message }}" target="_blank"
+        class="btn btn-success mt-4">
+        <i class="fab fa-whatsapp"></i> Chat via WhatsApp
+    </a>
+            </div>
+        </div>
+    </div>
+
+@endsection
+@section('script')
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'))
+            var tooltipList = tooltipTriggerList.map(function(tooltipTriggerEl) {
+                return new bootstrap.Tooltip(tooltipTriggerEl)
+            })
+        }, false);
+
+        document.getElementById('btnCopy').addEventListener('click', function() {
+            navigator.clipboard.writeText('{{ $pesanProgram->order_id }}');
+            //change badge to secondary
+            this.classList.remove('bg-primary');
+            this.classList.add('bg-success');
+            this.innerHTML = '<i class="bi bi-check"></i> copied';
+        });
+
+        document.getElementById('btnLink').addEventListener('click', function() {
+            navigator.clipboard.writeText('https://trilogikaedutama.id/pay-program/{{ $pesanProgram->order_id }}');
+            this.classList.remove('bg-primary');
+            this.classList.add('bg-success');
+            this.innerHTML = '<i class="bi bi-check"></i> copied';
+        });
+    </script>
+@endsection

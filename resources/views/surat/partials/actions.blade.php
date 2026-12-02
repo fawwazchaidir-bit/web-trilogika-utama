@@ -1,0 +1,40 @@
+<div class="aksi-wrapper">
+    <div class="btn-group" role="group">
+        <a href="{{ route('surat.show', $surat->id) }}" class="btn btn-sm btn-info" title="Detail">
+            <i class="bi bi-eye"></i>
+        </a>
+
+        <a href="{{ route('surat.download', $surat->id) }}" class="btn btn-sm btn-primary" title="Preview"
+            target="_blank">
+            <i class="bi bi-file-earmark-text"></i>
+        </a>
+
+
+        @if ($surat->status === 'draft')
+            <a href="{{ route('surat.edit', $surat->id) }}" class="btn btn-sm btn-warning" title="Edit">
+                <i class="bi bi-pencil"></i>
+            </a>
+        @endif
+
+        <form action="{{ route('surat.destroy', $surat->id) }}" method="POST" class="d-inline"
+            onsubmit="return confirm('Yakin ingin menghapus surat ini?')">
+            @csrf
+            @method('DELETE')
+            <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
+                <i class="bi bi-trash"></i>
+            </button>
+        </form>
+
+        @if ($surat->status == 'draft')
+            @role('super-admin')
+            <form action="{{ route('surat.publish', $surat->id) }}" method="POST" class="d-inline"
+                onsubmit="return confirm('Yakin ingin menerbitkan surat ini?')">
+                @csrf
+                <button type="submit" class="btn btn-sm btn-success" title="Publish">
+                    <i class="bi bi-check-circle"></i> Publish
+                </button>
+            </form>
+            @endrole
+        @endif
+    </div>
+</div>

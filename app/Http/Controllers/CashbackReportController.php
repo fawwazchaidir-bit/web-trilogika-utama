@@ -1,0 +1,234 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\PesanProgram;
+use App\Models\ReferralCode;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Yajra\DataTables\Facades\DataTables;
+
+class CashbackReportController extends Controller
+{
+    /**
+     * Display cashback report dashboard
+     */
+    public function index(Request $request)
+    {
+        // Get summary statistics
+        $totalCashback = PesanProgram::whereNotNull('referral_code_id')
+            ->where('cashback_amount', '>', 0)
+            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->sum('cashback_amount');
+
+        $transferredCashback = PesanProgram::whereNotNull('referral_code_id')
+            ->where('cashback_amount', '>', 0)
+            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->where('cashback_transferred', true)
+            ->sum('cashback_amount');
+
+        $pendingCashback = $totalCashback - $transferredCashback;
+
+        $totalTransactions = PesanProgram::whereNotNull('referral_code_id')
+            ->where('cashback_amount', '>', 0)
+            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->count();
+
+        // Get unique owners count
+        $uniqueOwners = ReferralCode::whereHas('pesanPrograms', function ($q) {
+            $q->where('cashback_amount', '>', 0)
+              ->whereIn('status', ['paid_full', 'paid_dp']);
+        })->distinct()->count();
+
+        return view('cashback_report.index', compact(
+            'totalCashback',
+            'transferredCashback',
+            'pendingCashback',
+            'totalTransactions',
+            'uniqueOwners'
+        ));
+    }
+
+    /**
+     * Get DataTable data - summary per owner
+     */
+    public function summaryData(Request $request)
+    {
+        // Get referral codes with their owners and cashback summary
+        $query = ReferralCode::with(['user', 'pesanPrograms' => function ($q) {
+            $q->where('cashback_amount', '>', 0)
+              ->whereIn('status', ['paid_full', 'paid_dp']);
+        }])
+        ->whereHas('pesanPrograms', function ($q) {
+            $q->where('cashback_amount', '>', 0)
+              ->whereIn('status', ['paid_full', 'paid_dp']);
+        });
+
+        return DataTables::eloquent($query)
+            ->addIndexColumn()
+            ->addColumn('owner_name', function ($row) {
+                if ($row->user) {
+                    return $row->user->name ?? '-';
+                }
+                return '<span class="text-muted">Tidak ada pemilik</span>';
+            })
+            ->addColumn('owner_email', function ($row) {
+                return $row->user?->email ?? '-';
+            })
+            ->addColumn('total_usage', function ($row) {
+                return $row->pesanPrograms->count();
+            })
+            ->addColumn('total_cashback', function ($row) {
+                $total = $row->pesanPrograms->sum('cashback_amount');
+                return 'Rp ' . number_format($total, 0, ',', '.');
+            })
+            ->addColumn('total_cashback_raw', function ($row) {
+                return $row->pesanPrograms->sum('cashback_amount');
+            })
+            ->addColumn('transferred', function ($row) {
+                $transferred = $row->pesanPrograms->where('cashback_transferred', true)->sum('cashback_amount');
+                return 'Rp ' . number_format($transferred, 0, ',', '.');
+            })
+            ->addColumn('pending', function ($row) {
+                $total = $row->pesanPrograms->sum('cashback_amount');
+                $transferred = $row->pesanPrograms->where('cashback_transferred', true)->sum('cashback_amount');
+                $pending = $total - $transferred;
+                
+                if ($pending > 0) {
+                    return '<span class="text-warning fw-bold">Rp ' . number_format($pending, 0, ',', '.') . '</span>';
+                }
+                return '<span class="text-success">Rp 0</span>';
+            })
+            ->addColumn('pending_count', function ($row) {
+                return $row->pesanPrograms->where('cashback_transferred', false)->count();
+            })
+            ->addColumn('action', function ($row) {
+                $detailUrl = route('cashback-report.detail', $row->id);
+                return '<a href="' . $detailUrl . '" class="btn btn-sm btn-info">
+                            <i class="bi bi-eye"></i> Detail
+                        </a>';
+            })
+            ->rawColumns(['owner_name', 'pending', 'action'])
+            ->make(true);
+    }
+
+    /**
+     * Show detail transactions for a specific referral code
+     */
+    public function detail(ReferralCode $referralCode)
+    {
+        $referralCode->load('user');
+
+        // Get summary for this code
+        $totalCashback = PesanProgram::where('referral_code_id', $referralCode->id)
+            ->where('cashback_amount', '>', 0)
+            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->sum('cashback_amount');
+
+        $transferredCashback = PesanProgram::where('referral_code_id', $referralCode->id)
+            ->where('cashback_amount', '>', 0)
+            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->where('cashback_transferred', true)
+            ->sum('cashback_amount');
+
+        $pendingCashback = $totalCashback - $transferredCashback;
+
+        return view('cashback_report.detail', compact(
+            'referralCode',
+            'totalCashback',
+            'transferredCashback',
+            'pendingCashback'
+        ));
+    }
+
+    /**
+     * Get transactions for a specific referral code
+     */
+    public function transactionsData(Request $request, ReferralCode $referralCode)
+    {
+        $query = PesanProgram::with('program')
+            ->where('referral_code_id', $referralCode->id)
+            ->where('cashback_amount', '>', 0)
+            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->orderBy('created_at', 'desc');
+
+        return DataTables::eloquent($query)
+            ->addIndexColumn()
+            ->addColumn('customer_name', function ($row) {
+                return $row->nama;
+            })
+            ->addColumn('program_title', function ($row) {
+                return $row->program?->title ?? '-';
+            })
+            ->addColumn('order_date', function ($row) {
+                return $row->created_at->format('d M Y H:i');
+            })
+            ->addColumn('order_amount', function ($row) {
+                return 'Rp ' . number_format($row->harga, 0, ',', '.');
+            })
+            ->addColumn('cashback_formatted', function ($row) {
+                return 'Rp ' . number_format($row->cashback_amount, 0, ',', '.');
+            })
+            ->addColumn('status_badge', function ($row) {
+                if ($row->cashback_transferred) {
+                    return '<span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Sudah Transfer</span>';
+                }
+                return '<span class="badge bg-warning text-dark"><i class="bi bi-clock me-1"></i>Belum Transfer</span>';
+            })
+            ->addColumn('action', function ($row) {
+                if ($row->cashback_transferred) {
+                    return '<button class="btn btn-sm btn-outline-secondary" disabled>
+                                <i class="bi bi-check"></i> Sudah
+                            </button>';
+                }
+                return '<button class="btn btn-sm btn-success btn-transfer" data-id="' . $row->id . '">
+                            <i class="bi bi-cash-coin"></i> Tandai Transfer
+                        </button>';
+            })
+            ->rawColumns(['status_badge', 'action'])
+            ->make(true);
+    }
+
+    /**
+     * Mark a transaction as transferred
+     */
+    public function markTransferred(Request $request, PesanProgram $pesanProgram)
+    {
+        if (!$pesanProgram->referral_code_id || $pesanProgram->cashback_amount <= 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Transaksi ini tidak memiliki cashback'
+            ], 400);
+        }
+
+        $pesanProgram->update([
+            'cashback_transferred' => true,
+            'cashback_transferred_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Cashback berhasil ditandai sudah ditransfer'
+        ]);
+    }
+
+    /**
+     * Mark all pending transactions for a referral code as transferred
+     */
+    public function markAllTransferred(Request $request, ReferralCode $referralCode)
+    {
+        $updated = PesanProgram::where('referral_code_id', $referralCode->id)
+            ->where('cashback_amount', '>', 0)
+            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->where('cashback_transferred', false)
+            ->update([
+                'cashback_transferred' => true,
+                'cashback_transferred_at' => now(),
+            ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "{$updated} cashback berhasil ditandai sudah ditransfer"
+        ]);
+    }
+}

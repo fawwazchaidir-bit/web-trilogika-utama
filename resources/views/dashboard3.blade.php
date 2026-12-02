@@ -1,0 +1,472 @@
+@extends('layouts.admin.main')
+@section('content')
+    <div class="page-content">
+
+        <div class="page-heading">
+            <div class="col-12">
+                <div class="row">
+                    <div class="col-12 col-lg-6 mb-4">
+                        {{-- <h3 class="text-capitalize">{{ Auth::user()->name }} // Dashboard</h3> --}}
+
+                        <h3 class="text-capitalize">Dashboard</h3>
+                    </div>
+
+                    {{-- Profile Card di kanan atas --}}
+                    <div class="col-12 col-lg-6 mb-4">
+                        <div class="card mb-4">
+                            <div class="card-body py-3 px-4">
+                                <div class="d-flex align-items-center">
+                                    <div class="avatar bg-primary avatar-xl me-3">
+                                        <span class="avatar-content fs-3">{{ Str::substr(Auth::user()->name, 0, 2) }}</span>
+                                    </div>
+                                    <div class="ms-3 name flex-grow-1">
+                                        <h5 class="font-bold mb-1">{{ Auth::user()->name }}</h5>
+                                        <span
+                                            class="badge bg-light-primary">{{ Auth::user()->roles->first()->name ?? 'User' }}</span>
+                                    </div>
+                                    <div class="dropdown">
+                                        <button class="btn btn-sm btn-light-secondary dropdown-toggle" type="button"
+                                            id="profileDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                                            <i class="bi bi-gear"></i>
+                                        </button>
+                                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="profileDropdown">
+                                            <li><a class="dropdown-item" href="#"><i class="bi bi-person me-2"></i>Edit
+                                                    Profile</a></li>
+                                            <li>
+                                                <form action="{{ route('logout') }}" method="post">
+                                                    @csrf
+                                                    <button type="submit" class="dropdown-item text-danger"><i
+                                                            class="bi bi-box-arrow-left me-2"></i>Logout</button>
+                                                </form>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+        </div>
+        <div class="page-content">
+
+            <section class="row">
+                {{-- Full width row for all widgets --}}
+                <div class="col-12">
+                    <div class="row">
+                        {{--
+                        @role('guest')
+                        <div class="col-6 col-lg-3 col-md-6">
+                            <a href="{{ route('form.app') }}">
+                                <div class="card">
+                                    <div class="card-body px-4 py-4-5">
+                                        <div class="row">
+                                            <div
+                                                class="col-md-4 col-lg-12 col-xl-12 col-xxl-5 d-flex justify-content-start ">
+                                                <span class="btn btn-lg icon mb-2 text-white"
+                                                    style="background-color: var(--bs-purple)"><i
+                                                        class="bi bi-pencil"></i></span>
+                                            </div>
+                                            <div class="col-md-8 col-lg-12 col-xl-12 col-xxl-7">
+                                                <h6 class="font-extrabold mb-0">Form</h6>
+                                                <h6 class="text-muted font-semibold">Form Aplication</h6>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </a>
+                        </div>
+
+                        <div class="col-6 col-lg-3 col-md-6">
+                            <a href="{{ route('bukti.persyaratan') }}">
+                                <div class="card">
+                                    <div class="card-body px-4 py-4-5">
+                                        <div class="row">
+                                            <div
+                                                class="col-md-4 col-lg-12 col-xl-12 col-xxl-5 d-flex justify-content-start ">
+                                                <span class="btn btn-lg icon btn-success mb-2"><i
+                                                        class="bi bi-pc-display"></i></span>
+                                            </div>
+                                            <div class="col-md-8 col-lg-12 col-xl-12 col-xxl-7">
+                                                <h6 class="font-extrabold mb-0">Bukti</h6>
+                                                <h6 class="text-muted font-semibold">Persyaratan</h6>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </a>
+                        </div>
+
+                        <div class="col-6 col-lg-3 col-md-6">
+                            <a href="{{ route('all.sertifikasi') }}">
+                                <div class="card">
+                                    <div class="card-body px-4 py-4-5">
+                                        <div class="row">
+                                            <div
+                                                class="col-md-4 col-lg-12 col-xl-12 col-xxl-5 d-flex justify-content-start ">
+                                                <span class="btn btn-lg icon btn-warning mb-2"><i
+                                                        class="bi bi-folder"></i></span>
+                                            </div>
+                                            <div class="col-md-8 col-lg-12 col-xl-12 col-xxl-7">
+                                                <h6 class="font-extrabold mb-0">Pendaftaran</h6>
+                                                <h6 class="text-muted font-semibold">Daftar Sertifikasi</h6>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="col-6 col-lg-3 col-md-6">
+                            <a href="#">
+                                <div class="card">
+                                    <div class="card-body px-4 py-4-5">
+                                        <div class="row">
+                                            <div
+                                                class="col-md-4 col-lg-12 col-xl-12 col-xxl-5 d-flex justify-content-start ">
+                                                <span class="btn btn-lg icon btn-success mb-2"><i
+                                                        class="bi bi-pc-display"></i></span>
+                                            </div>
+                                            <div class="col-md-8 col-lg-12 col-xl-12 col-xxl-7">
+                                                <h6 class="font-extrabold mb-0">CBT</h6>
+                                                <h6 class="text-muted font-semibold">Computer Base Test</h6>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </a>
+                        </div>
+                        @endrole
+                        --}}
+                        @role('admin|super-admin')
+                        {{-- Widget 1: Pendaftaran Langsung --}}
+                        <div class="col-12 col-lg-6 mb-4">
+                            <div class="card h-100">
+                                <div class="card-header d-flex justify-content-between align-items-center">
+                                    <h5 class="mb-0"><i class="bi bi-person-lines-fill text-warning me-2"></i>Pendaftaran
+                                        Langsung</h5>
+                                    <a href="{{ route('pesan-program.index') }}"
+                                        class="btn btn-sm btn-outline-primary">Lihat Semua</a>
+                                </div>
+                                <div class="card-body">
+                                    {{-- Status Summary --}}
+                                    <div class="d-flex gap-2 mb-3">
+                                        <span class="badge bg-warning text-dark">Need Action:
+                                            {{ $pendaftaranCounts['need_action'] ?? 0 }}</span>
+                                        <span class="badge bg-primary">Paid DP:
+                                            {{ $pendaftaranCounts['paid_dp'] ?? 0 }}</span>
+                                        <span class="badge bg-success">Paid Full:
+                                            {{ $pendaftaranCounts['paid_full'] ?? 0 }}</span>
+                                    </div>
+                                    {{-- List --}}
+                                    @if(isset($pendaftaranNeedAction) && $pendaftaranNeedAction->count() > 0)
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-hover mb-0">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Nama</th>
+                                                        <th>Program</th>
+                                                        <th>Status</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach($pendaftaranNeedAction as $pendaftar)
+                                                        <tr>
+                                                            <td>
+                                                                <a href="{{ route('pesan-program.show', $pendaftar->id) }}">
+                                                                    {{ Str::limit($pendaftar->nama ?? $pendaftar->name ?? '-', 20) }}
+                                                                </a>
+                                                            </td>
+                                                            <td>{{ Str::limit($pendaftar->program->title ?? '-', 15) }}</td>
+                                                            <td>
+                                                                @if(in_array($pendaftar->status, ['paid_dp', 'dp']))
+                                                                    <span class="badge bg-primary">paid dp</span>
+                                                                @elseif(in_array($pendaftar->status, ['process_dp', 'process_full']) && $pendaftar->created_at->diffInDays(now()) >= 1)
+                                                                    <span class="badge bg-warning text-dark">need action</span>
+                                                                @else
+                                                                    <span class="badge bg-secondary">{{ $pendaftar->status }}</span>
+                                                                @endif
+                                                            </td>
+                                                        </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    @else
+                                        <p class="text-muted mb-0">Tidak ada data pendaftaran yang perlu ditindaklanjuti.</p>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Widget 2: Programs Aktif Minggu Ini --}}
+                        <div class="col-12 col-lg-6 mb-4">
+                            <div class="card h-100">
+                                <div class="card-header d-flex justify-content-between align-items-center">
+                                    <h5 class="mb-0"><i class="bi bi-calendar-check text-info me-2"></i>Program Minggu Ini
+                                    </h5>
+                                    <a href="{{ route('admin.program.index') }}"
+                                        class="btn btn-sm btn-outline-primary">Lihat Semua</a>
+                                </div>
+                                <div class="card-body">
+                                    @if(isset($programsThisWeek) && $programsThisWeek->count() > 0)
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-hover mb-0">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Program</th>
+                                                        <th>Jadwal</th>
+                                                        <th>Status</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach($programsThisWeek as $schedule)
+                                                        <tr>
+                                                            <td>{{ Str::limit($schedule->program->title ?? '-', 20) }}</td>
+                                                            <td>
+                                                                <small class="text-info">
+                                                                    {{ $schedule->start_time ? $schedule->start_time->format('d M') : '-' }}
+                                                                    @if($schedule->end_time)
+                                                                        - {{ $schedule->end_time->format('d M') }}
+                                                                    @endif
+                                                                </small>
+                                                            </td>
+                                                            <td><span class="badge bg-success">{{ $schedule->status }}</span></td>
+                                                        </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    @else
+                                        <p class="text-muted mb-0">Tidak ada jadwal program aktif minggu ini.</p>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Widget 3: FB Ads Form --}}
+                        <div class="col-12 col-lg-6 mb-4">
+                            <div class="card h-100">
+                                <div class="card-header d-flex justify-content-between align-items-center">
+                                    <h5 class="mb-0"><i class="bi bi-megaphone text-primary me-2"></i>FB Ads Form</h5>
+                                    <a href="{{ route('fbAds.index') }}" class="btn btn-sm btn-outline-primary">Lihat
+                                        Semua</a>
+                                </div>
+                                <div class="card-body">
+                                    @if(isset($fbAds) && $fbAds->count() > 0)
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-hover mb-0">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Form</th>
+                                                        <th>Pesan Masuk</th>
+                                                        <th>Aksi</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach($fbAds as $fb)
+                                                        <tr>
+                                                            <td>{{ Str::limit($fb->title ?? '-', 25) }}</td>
+                                                            <td>
+                                                                <span class="badge bg-info">{{ $fb->fbmessages_count ?? 0 }}
+                                                                    pesan</span>
+                                                            </td>
+                                                            <td>
+                                                                <a href="{{ route('fbAds.show', $fb->id) }}"
+                                                                    class="btn btn-xs btn-outline-primary">
+                                                                    <i class="bi bi-eye"></i>
+                                                                </a>
+                                                            </td>
+                                                        </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    @else
+                                        <p class="text-muted mb-0">Belum ada FB Ads form.</p>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Widget 4: E-Sertifikat --}}
+                        <div class="col-12 col-lg-6 mb-4">
+                            <div class="card h-100">
+                                <div class="card-header d-flex justify-content-between align-items-center">
+                                    <h5 class="mb-0"><i class="bi bi-award text-success me-2"></i>E-Sertifikat</h5>
+                                    <a href="{{ route('esertif.index') }}" class="btn btn-sm btn-outline-primary">Lihat
+                                        Semua</a>
+                                </div>
+                                <div class="card-body">
+                                    {{-- Status Summary --}}
+                                    <div class="row mb-3">
+                                        <div class="col-4 text-center">
+                                            <h3 class="text-warning mb-0">{{ $esertifCounts['draft'] ?? 0 }}</h3>
+                                            <small class="text-muted">Draft/Pending</small>
+                                        </div>
+                                        <div class="col-4 text-center">
+                                            <h3 class="text-success mb-0">{{ $esertifCounts['published'] ?? 0 }}</h3>
+                                            <small class="text-muted">Terbit</small>
+                                        </div>
+                                        <div class="col-4 text-center">
+                                            <h3 class="text-primary mb-0">{{ $esertifCounts['total'] ?? 0 }}</h3>
+                                            <small class="text-muted">Total</small>
+                                        </div>
+                                    </div>
+                                    {{-- Draft List --}}
+                                    @if(isset($latestDraftSertif) && $latestDraftSertif->count() > 0)
+                                        <h6 class="text-muted"><i class="bi bi-clock me-1"></i>Menunggu ACC:</h6>
+                                        <ul class="list-unstyled mb-0">
+                                            @foreach($latestDraftSertif as $sertif)
+                                                <li class="d-flex justify-content-between align-items-center py-1 border-bottom">
+                                                    <span>{{ Str::limit($sertif->peserta->nama ?? '-', 20) }}</span>
+                                                    <a href="{{ route('esertif.show', $sertif->id) }}"
+                                                        class="btn btn-xs btn-warning">
+                                                        <i class="bi bi-check2"></i> ACC
+                                                    </a>
+                                                </li>
+                                            @endforeach
+                                        </ul>
+                                    @else
+                                        <p class="text-muted mb-0">Tidak ada sertifikat yang menunggu ACC.</p>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+                        {{-- Widget 5: Line Chart - Pendaftaran 30 hari terakhir --}}
+                        <div class="col-12 col-lg-8 mb-4">
+                            <div class="card h-100">
+                                <div class="card-header">
+                                    <h5 class="mb-0"><i class="bi bi-graph-up text-primary me-2"></i>Trend Pendaftaran (30
+                                        Hari Terakhir)</h5>
+                                </div>
+                                <div class="card-body">
+                                    <div id="chart-pendaftaran"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Widget 6: Bar Chart - Program Paling Diminati + Profile Card --}}
+                        <div class="col-12 col-lg-4 mb-4">
+
+                            {{-- Bar Chart --}}
+                            <div class="card h-100">
+                                <div class="card-header">
+                                    <h5 class="mb-0"><i class="bi bi-bar-chart-fill text-success me-2"></i>Program Favorit
+                                    </h5>
+                                </div>
+                                <div class="card-body">
+                                    <div id="chart-program"></div>
+                                </div>
+                            </div>
+                        </div>
+                        @endrole
+
+                    </div>
+                    {{-- row profile visit --}}
+                </div>
+
+
+            </section>
+
+
+        </div>
+
+    </div>
+@endsection
+@section('script')
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if ("{{session('success')}}") {
+                Toastify({
+                    text: "{{ session('success') }}",
+                    duration: 3000, // Durasi toast dalam milidetik
+                    close: true, // Menampilkan tombol tutup
+                    gravity: "top", // Posisi toast (top, center, bottom)
+                    position: "right", // Posisi horizontal toast (left, center, right)
+                }).showToast();
+            }
+
+            @if(Auth::user()->hasRole('admin') || Auth::user()->hasRole('super-admin'))
+                // Line Chart - Pendaftaran 30 hari terakhir
+                var chartPendaftaran = new ApexCharts(document.querySelector("#chart-pendaftaran"), {
+                    chart: {
+                        type: 'area',
+                        height: 300,
+                        toolbar: { show: false },
+                        zoom: { enabled: false }
+                    },
+                    series: [{
+                        name: 'Pendaftaran',
+                        data: @json($chartCounts ?? [])
+                    }],
+                    xaxis: {
+                        categories: @json($chartDates ?? []),
+                        labels: {
+                            rotate: -45,
+                            style: { fontSize: '10px' }
+                        }
+                    },
+                    yaxis: {
+                        min: 0,
+                        forceNiceScale: true
+                    },
+                    colors: ['#435ebe'],
+                    fill: {
+                        type: 'gradient',
+                        gradient: {
+                            shadeIntensity: 1,
+                            opacityFrom: 0.7,
+                            opacityTo: 0.2,
+                        }
+                    },
+                    stroke: { curve: 'smooth', width: 2 },
+                    dataLabels: { enabled: false },
+                    tooltip: {
+                        y: { formatter: function (val) { return val + ' pendaftar'; } }
+                    }
+                });
+                chartPendaftaran.render();
+
+                // Bar Chart - Program Favorit
+                var chartProgram = new ApexCharts(document.querySelector("#chart-program"), {
+                    chart: {
+                        type: 'bar',
+                        height: 300,
+                        toolbar: { show: false }
+                    },
+                    series: [{
+                        name: 'Pendaftaran',
+                        data: @json($programData ?? [])
+                    }],
+                    xaxis: {
+                        categories: @json($programLabels ?? []),
+                        labels: {
+                            style: { fontSize: '10px' },
+                            trim: true,
+                            maxHeight: 80
+                        }
+                    },
+                    yaxis: {
+                        min: 0,
+                        forceNiceScale: true
+                    },
+                    colors: ['#198754'],
+                    plotOptions: {
+                        bar: {
+                            borderRadius: 4,
+                            horizontal: false,
+                            columnWidth: '60%',
+                        }
+                    },
+                    dataLabels: { enabled: false },
+                    tooltip: {
+                        y: { formatter: function (val) { return val + ' pendaftar'; } }
+                    }
+                });
+                chartProgram.render();
+            @endif
+                    });
+    </script>
+@endsection
