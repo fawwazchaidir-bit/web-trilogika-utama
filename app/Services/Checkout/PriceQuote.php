@@ -34,10 +34,13 @@ final class PriceQuote
         return $this->harga + $this->adminFee;
     }
 
-    /** Total Rp0: pesanan langsung lunas tanpa Midtrans (payment_type 'free'). */
+    /**
+     * Total Rp0: pesanan langsung lunas tanpa Midtrans (payment_type 'free').
+     * Harga NULL (belum ditetapkan) bukan gratis; gratis harus eksplisit Rp0.
+     */
     public function isFree(): bool
     {
-        return (float) $this->total() <= 0;
+        return $this->harga !== null && (float) $this->total() <= 0;
     }
 
     /** Kode promo/referral hanya berlaku untuk pembayaran penuh. */

@@ -168,6 +168,29 @@ class FreeRegistrationTest extends TestCase
         $this->assertNull($order->promo_code_id);
     }
 
+    public function test_program_tanpa_harga_null_ditolak_dan_tidak_pernah_lunas_gratis(): void
+    {
+        [$program, $schedule] = $this->program(['harga' => null]);
+
+        $res = $this->postJson(route('pesan.program.store'), $this->payload($program, $schedule, ['payment_method' => 'qris']));
+
+        $res->assertStatus(422)->assertJsonValidationErrors(['harga']);
+        $this->assertSame(0, PesanProgram::count());
+        $this->assertNull(MT_Tests::$lastHttpRequest, 'Snap tidak boleh dipanggil');
+    }
+
+    public function test_program_harga_null_dengan_promo_100_persen_tidak_jadi_gratis(): void
+    {
+        [$program, $schedule] = $this->program(['harga' => null]);
+        $promo = $this->promo();
+
+        $this->postJson(route('pesan.program.store'), $this->payload($program, $schedule, $this->kirimKode($promo)))
+            ->assertStatus(422)->assertJsonValidationErrors(['harga']);
+
+        $this->assertSame(0, PesanProgram::count());
+        $this->assertNull(MT_Tests::$lastHttpRequest, 'Snap tidak boleh dipanggil');
+    }
+
     public function test_tanpa_ajax_redirect_ke_halaman_yang_sama_dengan_status_sukses(): void
     {
         [$program, $schedule] = $this->program();

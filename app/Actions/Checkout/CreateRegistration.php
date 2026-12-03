@@ -33,6 +33,14 @@ class CreateRegistration
             abort(404);
         }
 
+        // Harga NULL (data lama/impor) bukan program gratis. Gratis harus eksplisit (harga 0);
+        // tanpa ini harga NULL dihitung Rp0 dan pendaftar langsung lunas tanpa membayar.
+        if ($program->harga === null) {
+            throw ValidationException::withMessages([
+                'harga' => 'Harga program ini belum ditetapkan. Silakan hubungi admin.',
+            ]);
+        }
+
         $paymentMethod = $data['payment_method'];
         $quote = $this->pricing->quote($program, $data['harga'], $paymentMethod);
         $status = $quote->status;
