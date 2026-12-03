@@ -26,3 +26,6 @@
 *.p12
 *.pfx
 error_log
+
+# Test
+.phpunit.result.cache

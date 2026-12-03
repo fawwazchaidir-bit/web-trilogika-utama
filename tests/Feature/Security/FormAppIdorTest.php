@@ -92,7 +92,7 @@ class FormAppIdorTest extends TestCase
         // Pola serangan lama: PATCH /form-app/{id milik B}
         $this->actingAs($userA)
             ->patch('/form-app/'.$dataB->id, $this->payload())
-            ->assertStatus(405);
+            ->assertNotFound();
 
         $this->assertSame('Nama '.$userB->id, $dataB->fresh()->nama);
     }

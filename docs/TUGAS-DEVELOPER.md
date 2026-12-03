@@ -183,7 +183,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 | 1.2 Secret & HMAC LMS | ✅ Kode + test (sisi web utama) | ⏳ Sisi LMS: ikuti [`LMS-WEBHOOK-HMAC.md`](./LMS-WEBHOOK-HMAC.md). ⏳ Rotasi `PESERTA_API_KEY` & `LMS_API_KEY` (manual, di server). |
 | 1.3 Upload & storage | ✅ Kode + test | Semua upload pakai nama dari server (`hashName()`/`store()`). `public/image/.htaccess` ikut Git; `storage/app/public/.htaccess` disalin dari `deploy/storage-htaccess` saat deploy. Bonus: route `DELETE /admin/program/delete-content-image` sebelumnya tertangkap `destroy` resource → dipindah ke atas. |
 | 1.4 Namespace LMS | ✅ | `route:list` & `route:cache` jalan. |
-| 1.5 Fondasi test & CI | ✅ | `doctrine/dbal` dev, `UserFactory` hash runtime, `.github/workflows/tests.yml`. Pint di CI hanya mengecek file PHP yang berubah. |
+| 1.5 Fondasi test & CI | ✅ 69/69 test hijau | `doctrine/dbal` dev, `UserFactory` hash runtime, `.github/workflows/tests.yml`. Test lama yang usang diselaraskan: `RegistrationTest` (role `guest` dibuat di test), `ProgramManagementTest` (nama route `admin.program.*`, jadwal kini dikelola UI terpisah & soft delete). Pint di CI wajib untuk file PHP **baru**; file lama dirapikan di Fase 3 (S4/S5). |
 
 **`.env` production wajib berisi (aplikasi menolak boot di production jika kosong):**
 ```dotenv
@@ -193,6 +193,7 @@ LMS_WEBHOOK_SECRET=...     # baru, sama dengan WEB_UTAMA_WEBHOOK_SECRET di LMS
 LMS_API_URL=https://<lms>/api/v1
 LMS_API_KEY=...            # hasil rotasi
 ```
+> Isi `.env` **sebelum** `composer install` / `php artisan ...` di production. Jika salah satu kosong, semua perintah artisan dan website akan error `Config ... wajib diisi` (disengaja, agar tidak jalan tanpa proteksi).
 
 ### TUGAS 1.1 — C3: IDOR pada form APL-01 (`PATCH /form-app/{userData}`)
 - **Prioritas:** 🔴 Critical · **Estimasi:** 2–3 jam

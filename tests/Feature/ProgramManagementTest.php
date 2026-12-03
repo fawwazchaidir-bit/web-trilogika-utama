@@ -17,60 +17,39 @@ beforeEach(function () {
     $this->admin->assignRole('admin');
 });
 
-test('admin can create program with schedules', function () {
-    Storage::fake('public');
-    $image = UploadedFile::fake()->image('program.jpg');
+test('admin can create program', function () {
+    $image = UploadedFile::fake()->image('foto program asli.jpg');
     $rundown = UploadedFile::fake()->image('rundown.jpg');
 
     $response = $this->actingAs($this->admin)
-        ->post(route('program.store'), [
+        ->post(route('admin.program.store'), [
             'title' => 'Program Baru Test',
             'harga' => 500000,
             'harga_dp' => 100000,
             'content' => 'Deskripsi program test',
-            'link' => 'http://example.com',
+            'link' => 'program-baru-test',
+            'status' => 'active',
             'image' => $image,
             'rundown' => $rundown,
-
-            // Schedule Arrays
-            'schedule_registration_start' => ['2025-01-01', '2025-02-01'],
-            'schedule_registration_end' => ['2025-01-15', '2025-02-15'],
-            'schedule_event_start' => ['2025-01-20', '2025-02-20'],
-            'schedule_event_end' => ['2025-01-22', '2025-02-22'],
-            'schedule_quota' => [20, 30],
-            'schedule_status' => ['open', 'draft'],
         ]);
 
-    $response->assertRedirect(route('program.index'));
+    $response->assertRedirect(route('admin.program.index'));
     $response->assertSessionHas('success');
 
-    $this->assertDatabaseHas('programs', [
-        'title' => 'Program Baru Test',
-    ]);
+    $program = Program::where('title', 'Program Baru Test')->firstOrFail();
 
-    $program = Program::where('title', 'Program Baru Test')->first();
+    // Nama file dibuat server (bukan nama asli dari user) — TUGAS 1.3
+    expect($program->image)->not->toContain('foto program asli')
+        ->and($program->image)->toEndWith('.jpg')
+        ->and($program->rundown)->toContain('_RD_');
 
-    $this->assertCount(2, $program->schedules);
-
-    $this->assertDatabaseHas('program_schedules', [
-        'program_id' => $program->id,
-        'event_start' => '2025-01-20',
-        'quota' => 20,
-        'status' => 'open'
-    ]);
-
-    $this->assertDatabaseHas('program_schedules', [
-        'program_id' => $program->id,
-        'event_start' => '2025-02-20',
-        'quota' => 30,
-        'status' => 'draft'
-    ]);
+    // move() menulis ke public/image/program — bersihkan file uji
+    foreach ([$program->image, $program->rundown] as $file) {
+        @unlink(public_path('image/program/'.$file));
+    }
 });
 
-test('admin can add new schedules when updating program', function () {
-    Storage::fake('public');
-
-    // Create initial program
+test('admin can update program', function () {
     $program = Program::create([
         'title' => 'Program Existing',
         'harga' => 500000,
@@ -78,60 +57,40 @@ test('admin can add new schedules when updating program', function () {
         'content' => 'Content',
         'image' => 'old.jpg',
         'rundown' => 'old_rd.jpg',
-        'status' => 'active'
+        'status' => 'active',
     ]);
 
-    // Create one existing schedule
     $schedule = ProgramSchedule::create([
         'program_id' => $program->id,
-        'event_start' => '2025-01-01',
-        'event_end' => '2025-01-02',
+        'start_time' => '2025-01-01 08:00:00',
+        'end_time' => '2025-01-02 17:00:00',
         'quota' => 10,
-        'status' => 'done'
+        'status' => 'done',
     ]);
 
-    $newImage = UploadedFile::fake()->image('new.jpg');
-
     $response = $this->actingAs($this->admin)
-        ->put(route('program.update', $program->id), [
+        ->put(route('admin.program.update', $program->id), [
             'title' => 'Program Updated',
             'harga' => 600000,
             'harga_dp' => 150000,
             'content' => 'Updated Content',
-            'link' => 'http://updated.com',
+            'link' => 'program-updated',
             'status' => 'active',
-            // 'image' => $newImage, // Optional in update
-
-            // New Schedule to Add
-            'schedule_registration_start' => ['2025-03-01'],
-            'schedule_registration_end' => ['2025-03-15'],
-            'schedule_event_start' => ['2025-03-20'],
-            'schedule_event_end' => ['2025-03-22'],
-            'schedule_quota' => [50],
-            'schedule_status' => ['open'],
         ]);
 
-    $response->assertRedirect(route('program.index'));
+    $response->assertRedirect(route('admin.program.index'));
 
-    // Check Program Updated
     $this->assertDatabaseHas('programs', [
         'id' => $program->id,
         'title' => 'Program Updated',
-        'harga' => 600000
+        'harga' => 600000,
+        'image' => 'old.jpg',
     ]);
 
-    // Check Old Schedule Still Exists
+    // Jadwal yang sudah ada tidak tersentuh oleh update program
     $this->assertDatabaseHas('program_schedules', [
         'id' => $schedule->id,
-        'status' => 'done'
-    ]);
-
-    // Check New Schedule Created
-    $this->assertDatabaseHas('program_schedules', [
-        'program_id' => $program->id,
-        'event_start' => '2025-03-20',
-        'quota' => 50,
-        'status' => 'open'
+        'status' => 'done',
     ]);
 });
 
@@ -143,25 +102,26 @@ test('admin can delete a schedule', function () {
         'content' => 'Content',
         'image' => 'img.jpg',
         'rundown' => 'rd.jpg',
-        'status' => 'active'
+        'status' => 'active',
     ]);
 
     $schedule = ProgramSchedule::create([
         'program_id' => $program->id,
-        'event_start' => '2025-01-01',
-        'event_end' => '2025-01-02',
+        'start_time' => '2025-01-01 08:00:00',
+        'end_time' => '2025-01-02 17:00:00',
         'quota' => 10,
-        'status' => 'open'
+        'status' => 'open',
     ]);
 
     $response = $this->actingAs($this->admin)
-        ->delete(route('program-schedule.destroy', $schedule->id));
+        ->delete(route('admin.program.schedules.destroy', $schedule->id));
 
-    $response->assertRedirect(route('program.edit', $program->id));
+    $response->assertRedirect(route('admin.program.schedules.index', $program->id));
     $response->assertSessionHas('success');
 
-    $this->assertDatabaseMissing('program_schedules', [
-        'id' => $schedule->id
+    // ProgramSchedule memakai SoftDeletes
+    $this->assertSoftDeleted('program_schedules', [
+        'id' => $schedule->id,
     ]);
 });
 
