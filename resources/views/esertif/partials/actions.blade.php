@@ -19,13 +19,13 @@
             </button>
         @endif
 
-        {{-- Edit --}}
-        @if ($sertifikat->status === 'published')
+        {{-- Edit: hanya draft; sertifikat yang sudah terbit tidak boleh diubah --}}
+        @if ($sertifikat->status === 'draft')
             <a href="{{ route('admin.esertif.edit', $sertifikat->id) }}" class="btn btn-sm btn-warning" title="Edit Sertifikat">
                 <i class="bi bi-pencil"></i>
             </a>
         @else
-            <button class="btn btn-sm btn-warning btn-disabled" title="Sertifikat masih draft, tidak bisa diedit">
+            <button class="btn btn-sm btn-warning btn-disabled" title="Sertifikat sudah terbit, tidak bisa diedit">
                 <i class="bi bi-pencil"></i>
             </button>
         @endif

@@ -154,6 +154,22 @@ class ESertifController extends Controller
      */
     public function update(Request $request, ESertif $esertif)
     {
+        // Sertifikat yang sudah terbit bisa diverifikasi publik (QR/nomor), jadi
+        // datanya tidak boleh berubah. Ditolak sebelum validasi dan sebelum ada
+        // perubahan apa pun pada data.
+        if ($esertif->status !== 'draft') {
+            $pesan = 'Sertifikat yang sudah terbit (published) tidak dapat diubah.';
+
+            if ($request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $pesan,
+                ], 403);
+            }
+
+            return back()->with('error', $pesan);
+        }
+
         $validated = $request->validate([
             'peserta_id' => 'required|exists:pesertas,id',
             'program_id' => 'required|exists:programs,id',
