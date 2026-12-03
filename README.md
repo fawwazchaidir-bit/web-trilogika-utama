@@ -43,7 +43,13 @@ Versi lama seeder memakai password literal yang tertulis di repo. Password itu *
 ```
 php artisan users:audit-default-passwords            # laporan akun yang masih memakai password default lama
 php artisan users:audit-default-passwords --rotate   # ganti dengan password acak (dicetak sekali)
+php artisan users:audit-default-passwords --all      # periksa SELURUH user (per chunk, termasuk semua admin & super-admin)
+php artisan users:audit-default-passwords --all --rotate
 ```
+
+Tanpa `--all`, hanya 3 akun bawaan seeder yang diperiksa. Perintah ini tidak pernah mencetak hash maupun password lama; password baru hasil `--rotate` dicetak sekali saja.
+
+**Setelah `--rotate`, sesi login lama harus dihapus** (rotasi tidak menghapusnya): kosongkan isi `storage/framework/sessions` (`SESSION_DRIVER=file`) atau tabel `sessions` (`SESSION_DRIVER=database`), supaya pemakai akun yang password lamanya bocor otomatis keluar.
 
 ## Learning Laravel
 

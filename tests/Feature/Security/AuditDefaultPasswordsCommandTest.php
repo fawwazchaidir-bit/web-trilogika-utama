@@ -5,7 +5,9 @@ namespace Tests\Feature\Security;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Role;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
 
@@ -109,5 +111,103 @@ class AuditDefaultPasswordsCommandTest extends TestCase
         $this->assertSame(0, $this->exit);
         $this->assertStringContainsString('Tidak ada akun', $ulang);
         $this->assertTrue(Hash::check($m[1], $user->fresh()->password));
+    }
+
+    private function akunBerperan(string $email, string $password, ?string $peran): User
+    {
+        $user = $this->akun($email, $password);
+
+        if ($peran !== null) {
+            Role::firstOrCreate(['name' => $peran]);
+            $user->assignRole($peran);
+        }
+
+        return $user;
+    }
+
+    public function test_tanpa_all_hanya_memeriksa_akun_bawaan(): void
+    {
+        $this->akunBerperan('admin-lain@example.com', 'password', 'admin');
+
+        $output = $this->jalankan();
+
+        $this->assertSame(0, $this->exit);
+        $this->assertStringNotContainsString('admin-lain@example.com', $output);
+    }
+
+    public function test_all_mencakup_admin_dan_super_admin_di_luar_akun_bawaan_tanpa_mencetak_password_atau_hash(): void
+    {
+        $admin = $this->akunBerperan('admin-lain@example.com', 'passwd3logi', 'admin');
+        $this->akunBerperan('root-lain@example.com', 'Superpasswd3logi', 'super-admin');
+        $this->akunBerperan('peserta@example.com', 'password', null);
+        $this->akunBerperan('aman-admin@example.com', 'Sandi-Aman-Uji-9', 'admin');
+        User::forceCreate(['name' => 'Google', 'email' => 'google@example.com', 'password' => null]);
+
+        $output = $this->jalankan(['--all' => true]);
+
+        $this->assertSame(1, $this->exit);
+        $this->assertStringContainsString('admin-lain@example.com', $output);
+        $this->assertStringContainsString('root-lain@example.com', $output);
+        $this->assertStringContainsString('peserta@example.com', $output);
+        $this->assertStringNotContainsString('aman-admin@example.com', $output);
+        $this->assertStringNotContainsString('google@example.com', $output);
+        $this->assertStringNotContainsString('passwd3logi', $output);
+        $this->assertStringNotContainsString('Superpasswd3logi', $output);
+        $this->assertStringNotContainsString('$2y$', $output);
+        $this->assertStringNotContainsString($admin->fresh()->password, $output);
+    }
+
+    public function test_all_membaca_user_per_chunk_bukan_seluruh_tabel_sekaligus(): void
+    {
+        $bocor = Hash::make('password');
+        $aman = Hash::make('Sandi-Aman-Uji-9');
+        $baris = [];
+        for ($i = 1; $i <= 450; $i++) {
+            $baris[] = [
+                'name' => "u{$i}",
+                'email' => "u{$i}@example.com",
+                'password' => in_array($i, [1, 225, 450], true) ? $bocor : $aman,
+            ];
+        }
+        foreach (array_chunk($baris, 100) as $potongan) {
+            DB::table('users')->insert($potongan);
+        }
+
+        $selectUser = [];
+        DB::listen(function ($q) use (&$selectUser) {
+            if (preg_match('/^select .* from "users"/i', $q->sql)) {
+                $selectUser[] = $q->sql;
+            }
+        });
+
+        $output = $this->jalankan(['--all' => true]);
+
+        $this->assertSame(1, $this->exit);
+        foreach (['u1@example.com', 'u225@example.com', 'u450@example.com'] as $email) {
+            $this->assertStringContainsString($email, $output);
+        }
+        $this->assertStringNotContainsString('u2@example.com', $output);
+        $this->assertGreaterThanOrEqual(3, count($selectUser), 'User harus dibaca bertahap (chunk).');
+        foreach ($selectUser as $sql) {
+            $this->assertStringContainsStringIgnoringCase('limit', $sql, 'Tidak boleh ada select seluruh tabel users tanpa limit.');
+        }
+    }
+
+    public function test_all_rotate_mengganti_password_admin_non_bawaan_dan_mengingatkan_hapus_sesi(): void
+    {
+        $admin = $this->akunBerperan('admin-lain@example.com', 'passwd3logi', 'admin');
+        $aman = $this->akunBerperan('aman-admin@example.com', 'Sandi-Aman-Uji-9', 'admin');
+        User::forceCreate(['name' => 'Google', 'email' => 'google@example.com', 'password' => null]);
+
+        $output = $this->jalankan(['--all' => true, '--rotate' => true]);
+
+        $this->assertSame(0, $this->exit);
+        $this->assertFalse(Hash::check('passwd3logi', $admin->fresh()->password));
+        $this->assertSame(1, preg_match('/admin-lain@example\.com\s*\|?\s*([A-Za-z0-9]{20})\b/', $output, $m));
+        $this->assertTrue(Hash::check($m[1], $admin->fresh()->password));
+        $this->assertTrue(Hash::check('Sandi-Aman-Uji-9', $aman->fresh()->password));
+        $this->assertNull(User::where('email', 'google@example.com')->value('password'));
+        $this->assertStringNotContainsString('$2y$', $output);
+        $this->assertStringContainsString('sesi', strtolower($output));
     }
 }
