@@ -1,5 +1,7 @@
 <?php
 
+use App\Helpers\MetaPixelHelper;
+use App\Models\Category;
 use App\Models\Program;
 use App\Models\ProgramSchedule;
 use Illuminate\Database\Eloquent\Model;
@@ -179,7 +181,7 @@ test('halaman detail dengan semua jadwal sudah berakhir menampilkan tombol nonak
         ->assertDontSee('schedule_id=', false);
 });
 
-test('event Meta Pixel ViewContent tetap identik', function () {
+test('event Meta Pixel ViewContent tetap identik (tanpa kategori content_category = Program)', function () {
     config(['tracking.meta_pixel.enabled' => true, 'tracking.meta_pixel.pixel_id' => '123456789']);
     $program = programUji(['title' => 'Pelatihan "Uji" & Co', 'harga' => 1250000]);
 
@@ -195,6 +197,153 @@ test('event Meta Pixel ViewContent tetap identik', function () {
     $this->get(route('program.slug', $program->slug))
         ->assertOk()
         ->assertSee("fbq('track', 'ViewContent', ".$json.');', false);
+});
+
+// ---- content_category Meta Pixel (Bugfix: relasi Program::category) ----------
+
+function kategoriUji(string $nama, ?Category $induk = null): Category
+{
+    return Category::create([
+        'name' => $nama,
+        'slug' => Str::slug($nama).'-'.Str::random(4),
+        'parent_id' => $induk?->id,
+    ]);
+}
+
+/** Ambil payload JSON event ViewContent dari HTML halaman detail. */
+function payloadViewContent(string $html): array
+{
+    preg_match("/fbq\('track', 'ViewContent', (\{.*\})\);/", $html, $m);
+
+    return json_decode($m[1] ?? 'null', true) ?? [];
+}
+
+function aktifkanPixelUji(): void
+{
+    config(['tracking.meta_pixel.enabled' => true, 'tracking.meta_pixel.pixel_id' => '123456789']);
+}
+
+test('content_category memakai nama kategori program tanpa induk', function () {
+    aktifkanPixelUji();
+    $kategori = kategoriUji('Pelatihan K3');
+    $program = programUji(['category_id' => $kategori->id]);
+
+    $html = $this->get(route('program.slug', $program->slug))->assertOk()->getContent();
+
+    expect(payloadViewContent($html)['content_category'])->toBe('Pelatihan K3');
+});
+
+test('content_category memakai format "Induk > Anak" bila kategori punya induk', function () {
+    aktifkanPixelUji();
+    $induk = kategoriUji('Keselamatan Kerja');
+    $anak = kategoriUji('Ahli K3 Umum', $induk);
+    $program = programUji(['category_id' => $anak->id]);
+
+    $html = $this->get(route('program.slug', $program->slug))->assertOk()->getContent();
+
+    expect(payloadViewContent($html)['content_category'])->toBe('Keselamatan Kerja > Ahli K3 Umum');
+});
+
+test('content_category program yang langsung di kategori induk hanya nama induk', function () {
+    aktifkanPixelUji();
+    $induk = kategoriUji('Keselamatan Kerja');
+    kategoriUji('Ahli K3 Umum', $induk);
+    $program = programUji(['category_id' => $induk->id]);
+
+    $html = $this->get(route('program.slug', $program->slug))->assertOk()->getContent();
+
+    expect(payloadViewContent($html)['content_category'])->toBe('Keselamatan Kerja');
+});
+
+test('content_category jatuh ke Program bila program tanpa kategori', function () {
+    aktifkanPixelUji();
+    $program = programUji(['category_id' => null]);
+
+    $html = $this->get(route('program.slug', $program->slug))->assertOk()->getContent();
+
+    expect(payloadViewContent($html)['content_category'])->toBe('Program');
+});
+
+test('content_category jatuh ke Program bila kategori sudah dihapus', function () {
+    aktifkanPixelUji();
+    $kategori = kategoriUji('Kategori Lama');
+    $program = programUji(['category_id' => $kategori->id]);
+    $kategori->delete(); // FK dimatikan di beforeEach: category_id menggantung
+
+    $html = $this->get(route('program.slug', $program->slug))->assertOk()->getContent();
+
+    expect(payloadViewContent($html)['content_category'])->toBe('Program');
+});
+
+test('content_category memakai nama anak saja bila induk sudah dihapus', function () {
+    aktifkanPixelUji();
+    $induk = kategoriUji('Induk Lama');
+    $anak = kategoriUji('Anak Tersisa', $induk);
+    $program = programUji(['category_id' => $anak->id]);
+    $induk->delete();
+
+    $html = $this->get(route('program.slug', $program->slug))->assertOk()->getContent();
+
+    expect(payloadViewContent($html)['content_category'])->toBe('Anak Tersisa');
+});
+
+test('detail program berkategori anak tidak memicu lazy loading', function () {
+    aktifkanPixelUji();
+    $induk = kategoriUji('Induk');
+    $anak = kategoriUji('Anak', $induk);
+    $program = programUji(['category_id' => $anak->id, 'schema_id' => null]);
+    Model::preventLazyLoading(true);
+
+    $html = $this->get(route('program.slug', $program->slug))->assertOk()->getContent();
+
+    expect(payloadViewContent($html)['content_category'])->toBe('Induk > Anak');
+});
+
+test('helper programViewContent aman dipanggil tanpa eager load (tanpa pelanggaran lazy loading)', function () {
+    $induk = kategoriUji('Induk');
+    $anak = kategoriUji('Anak', $induk);
+    $program = programUji(['category_id' => $anak->id]);
+    Model::preventLazyLoading(true);
+
+    $data = MetaPixelHelper::programViewContent(Program::find($program->id));
+
+    expect($data['content_category'])->toBe('Induk > Anak');
+});
+
+test('jumlah query halaman detail hanya bertambah konstan karena kategori', function () {
+    $hitung = function (Program $program): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->get(route('program.slug', $program->slug))->assertOk();
+        $n = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $n;
+    };
+
+    $induk = kategoriUji('Induk');
+    $anak = kategoriUji('Anak', $induk);
+    $tanpa = programUji(['category_id' => null]);
+    $dengan = programUji(['category_id' => $anak->id]);
+
+    // Eager load kategori + induk = paling banyak 2 query tambahan, tetap.
+    expect($hitung($dengan))->toBeLessThanOrEqual($hitung($tanpa) + 2);
+});
+
+test('nama kategori dengan kutip, tag, dan karakter khusus di-encode aman di script inline', function () {
+    aktifkanPixelUji();
+    $nama = 'Kelas "Pro" & O\'Reilly </script><script>alert(1)</script> <!-- \\ é';
+    $kategori = kategoriUji($nama);
+    $program = programUji(['category_id' => $kategori->id]);
+
+    $html = $this->get(route('program.slug', $program->slug))->assertOk()->getContent();
+
+    // Tidak ada penutup script / pembuka script baru yang lolos dari nama kategori.
+    expect($html)->not->toContain('</script><script>alert(1)')
+        ->and($html)->not->toContain('<script>alert(1)')
+        ->and($html)->not->toContain('<!-- \\');
+    // Nilai setelah di-parse JSON sama persis dengan nama aslinya.
+    expect(payloadViewContent($html)['content_category'])->toBe($nama);
 });
 
 test('halaman detail tidak memicu lazy loading', function () {
