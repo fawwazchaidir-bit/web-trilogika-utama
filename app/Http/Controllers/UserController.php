@@ -89,9 +89,7 @@ class UserController extends Controller
      */
     public function store(Request $request)
     {
-        if (!auth()->user()->hasRole('super-admin')) {
-            return redirect()->back()->with('error', 'Unauthorized');
-        }
+        $this->authorize('create', User::class);
 
         $request->validate([
             'name' => 'required|string|max:255',
@@ -125,6 +123,7 @@ class UserController extends Controller
     public function edit(string $id)
     {
         $user = User::findOrFail($id);
+        $this->authorize('update', $user);
         $role = $user->getRoleNames()->first() ?? '';
         return response()->json([
             'data' => [
@@ -142,13 +141,7 @@ class UserController extends Controller
     public function update(Request $request, string $id)
     {
         $user = User::findOrFail($id);
-        $isSuperAdmin = auth()->user()->hasRole('super-admin');
-        $isAdmin = auth()->user()->hasRole('admin');
-        
-        $currentRole = $user->getRoleNames()->first() ?? '';
-        if ($isAdmin && !$isSuperAdmin && $currentRole === 'super-admin') {
-            return redirect()->back()->with('error', 'Unauthorized');
-        }
+        $this->authorize('update', $user);
 
         $request->validate([
             'name' => 'required|string|max:255',
@@ -171,6 +164,7 @@ class UserController extends Controller
      */
     public function destroy(User $user)
     {
+        $this->authorize('delete', $user);
         $user->delete();
         return redirect()->back()->with('success', 'data berhasil di hapus');
     }

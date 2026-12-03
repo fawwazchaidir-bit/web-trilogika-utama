@@ -61,6 +61,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trusted Proxies
+    |--------------------------------------------------------------------------
+    |
+    | Daftar IP/CIDR reverse proxy (Cloudflare, load balancer, nginx di host lain)
+    | yang boleh dipercaya untuk header X-Forwarded-*, dipisah koma. Dipakai oleh
+    | App\Http\Middleware\TrustProxies agar $request->ip() (kunci rate limit)
+    | berisi IP pengunjung asli, bukan IP proxy.
+    |
+    | Kosongkan bila aplikasi diakses langsung tanpa proxy. Jangan isi "*" kecuali
+    | proxy dijamin menimpa X-Forwarded-For, karena penyerang bisa memalsukan header
+    | untuk menghindari rate limit. Lihat docs/TUGAS-DEVELOPER.md (Syarat Deploy).
+    |
+    */
+
+    'trusted_proxies' => env('TRUSTED_PROXIES'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |
