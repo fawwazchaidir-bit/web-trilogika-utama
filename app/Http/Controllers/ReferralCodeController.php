@@ -10,6 +10,7 @@ use App\Models\ReferralCode;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -82,39 +83,45 @@ class ReferralCodeController extends Controller
             'programs.*' => 'exists:programs,id',
         ]);
 
-        $password = null;
+        // Akun baru, kode, dan sinkron program satu transaksi agar kegagalan di tengah
+        // tidak meninggalkan akun alumni yatim (termasuk baris model_has_roles-nya).
+        [$user, $password, $code] = DB::transaction(function () use ($request, $validated, $promoteToAlumni) {
+            $password = null;
 
-        if ($request->selection_type === 'existing') {
-            // Ensure they have alumni/affiliate role
-            $user = $promoteToAlumni->ensureRole(User::findOrFail($request->user_id));
-        } else {
-            // Create new user with generated password
-            [$user, $password] = $promoteToAlumni->forEmail($request->new_name, $request->new_email);
-        }
+            if ($request->selection_type === 'existing') {
+                // Ensure they have alumni/affiliate role
+                $user = $promoteToAlumni->ensureRole(User::findOrFail($request->user_id));
+            } else {
+                // Create new user with generated password
+                [$user, $password] = $promoteToAlumni->forEmail($request->new_name, $request->new_email);
+            }
+
+            // Generate unique referral code from name
+            $code = $this->generateUniqueCodeFromName($user->name);
+
+            // Create the referral code
+            $referralCode = ReferralCode::create([
+                'code' => $code,
+                'name' => 'Referral '.$user->name,
+                'type' => $validated['type'],
+                'value' => $validated['value'],
+                'is_percentage' => $request->has('is_percentage'),
+                'is_active' => $request->has('is_active'),
+                'expired_at' => $validated['expired_at'] ?? null,
+                'max_usage' => $validated['max_usage'] ?? null,
+                'created_by' => auth()->id(),
+                'user_id' => $user->id,
+                'is_admin_created' => true,
+            ]);
+
+            // Sync programs
+            $referralCode->programs()->sync($request->programs);
+
+            return [$user, $password, $code];
+        });
 
         $nameForCode = $user->name;
         $emailForMsg = $user->email;
-
-        // Generate unique referral code from name
-        $code = $this->generateUniqueCodeFromName($nameForCode);
-        
-        // Create the referral code
-        $referralCode = ReferralCode::create([
-            'code' => $code,
-            'name' => 'Referral ' . $nameForCode,
-            'type' => $validated['type'],
-            'value' => $validated['value'],
-            'is_percentage' => $request->has('is_percentage'),
-            'is_active' => $request->has('is_active'),
-            'expired_at' => $validated['expired_at'] ?? null,
-            'max_usage' => $validated['max_usage'] ?? null,
-            'created_by' => auth()->id(),
-            'user_id' => $user->id,
-            'is_admin_created' => true,
-        ]);
-        
-        // Sync programs
-        $referralCode->programs()->sync($request->programs);
 
         // Build success message
         $message = "Kode referral berhasil dibuat untuk {$nameForCode}. Kode: {$code}";
