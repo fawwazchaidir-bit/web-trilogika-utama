@@ -109,6 +109,11 @@ php artisan view:cache
 
 ## C. Sekali jalan setelah deploy
 
+- [ ] **Amankan akun bawaan seeder lama (WAJIB di produksi):** `UserSeeder` versi lama menulis password literal di repo (akun `superadmin@trilogika.id`, `trilogikaedutamayk@gmail.com`, `test@gmail.com`). **Anggap password lama itu sudah bocor** bila akun-akun itu pernah dibuat dari seeder.
+  1. `php artisan users:audit-default-passwords` -> melaporkan akun mana yang MASIH memakai password default lama (tidak mencetak password; exit code 1 bila ada).
+  2. `php artisan users:audit-default-passwords --rotate` -> mengganti dengan password acak; password baru dicetak **sekali** ke konsol, simpan di password manager lalu ganti lewat *Lupa Password*/profil.
+  3. Ulangi langkah 1: harus melaporkan *Tidak ada akun ...*.
+  4. Seeding baru: lihat bagian **Seeding akun bawaan** di `README.md` (variabel `SEED_*_PASSWORD`).
 - [ ] **Sapu pesanan pending lama:** `php artisan payments:sync-pending --hours=168`
 - [ ] **Sanitasi konten HTML lama** (XSS lama masih ada di database sampai langkah ini dijalankan):
   1. Pastikan backup A2 sudah ada.

@@ -10,6 +10,7 @@
 # Rahasia, backup, dan data operasional
 .env
 .env.*
+!.env.example
 /vendor/
 /node_modules/
 /storage/

@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
 use RuntimeException;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
 
 /**
@@ -16,6 +17,14 @@ use Tests\TestCase;
 class SeederPasswordTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Supaya Artisan::call() menangkap output asli (bukan mock bekas migrate RefreshDatabase).
+        $this->withoutMockingConsoleOutput();
+    }
 
     private const EMAIL_SUPER = 'superadmin@trilogika.id';
 
@@ -37,9 +46,9 @@ class SeederPasswordTest extends TestCase
 
     private function jalankanSeeder(): string
     {
-        Artisan::call('db:seed', ['--class' => UserSeeder::class, '--force' => true]);
+        Artisan::call('db:seed', ['--class' => UserSeeder::class, '--force' => true], $buffer = new BufferedOutput);
 
-        return Artisan::output();
+        return $buffer->fetch();
     }
 
     private function passwordTercetak(string $output, string $email): ?string

@@ -21,6 +21,29 @@ Laravel is a web application framework with expressive, elegant syntax. We belie
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
+## Seeding akun bawaan (`UserSeeder`)
+
+`UserSeeder` membuat tiga akun bawaan (super-admin `superadmin@trilogika.id`, admin `trilogikaedutamayk@gmail.com`, dan guest `test@gmail.com`). **Tidak ada password di dalam kode.** Isi lewat `.env` (lihat `.env.example`):
+
+```
+SEED_SUPERADMIN_PASSWORD=
+SEED_ADMIN_PASSWORD=
+SEED_GUEST_PASSWORD=
+```
+
+- **Production:** jika ada akun bawaan yang belum ada dan variabel-nya kosong, seeding **berhenti** dengan pesan jelas dan tidak membuat akun apa pun. Jalankan `php artisan config:clear` setelah mengubah `.env` bila config di-cache.
+- **Non-production:** variabel kosong -> dibuat password acak 20 karakter yang dicetak **sekali** ke konsol seeder (tidak ke log). Simpan saat itu juga.
+- Seeder idempoten dan **tidak pernah menimpa password** akun yang sudah ada, meskipun variabel diisi/berubah. Untuk mengganti password akun lama, pakai *Lupa Password* atau `php artisan tinker`.
+
+### PERINGATAN untuk produksi
+
+Versi lama seeder memakai password literal yang tertulis di repo. Password itu **harus dianggap sudah bocor**. Di server produksi, jalankan sekali:
+
+```
+php artisan users:audit-default-passwords            # laporan akun yang masih memakai password default lama
+php artisan users:audit-default-passwords --rotate   # ganti dengan password acak (dicetak sekali)
+```
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
