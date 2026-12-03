@@ -26,7 +26,7 @@
                     </div>
                 @endif
 
-                <form action="{{ route('sertifikat-kompetensi.store') }}" method="POST">
+                <form action="{{ route('admin.sertifikat-kompetensi.store') }}" method="POST">
                     @csrf
 
                     <div class="row">
@@ -140,7 +140,7 @@
                         <button type="submit" class="btn btn-primary">
                             <i class="bi bi-save"></i> Buat Sertifikat
                         </button>
-                        <a href="{{ route('sertifikat-kompetensi.index') }}" class="btn btn-secondary">
+                        <a href="{{ route('admin.sertifikat-kompetensi.index') }}" class="btn btn-secondary">
                             <i class="bi bi-arrow-left"></i> Kembali
                         </a>
                     </div>

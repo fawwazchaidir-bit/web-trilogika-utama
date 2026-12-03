@@ -10,7 +10,7 @@
                  <div class="row g-4">
                         <div class="col-12">
 
-                          <form id="form" action="{{ route('partner.update', $partner->id) }}" method="POST" enctype="multipart/form-data">
+                          <form id="form" action="{{ route('admin.partner.update', $partner->id) }}" method="POST" enctype="multipart/form-data">
                               @csrf
                               @method('PATCH')
                               @if ($errors->any())
@@ -66,7 +66,7 @@
                               </div><br>
 
                               <div class="d-flex justify-content-end mt-4 gap-2">
-                                        <a href="{{ route('partner.index') }}" class="btn btn-outline-secondary">
+                                        <a href="{{ route('admin.partner.index') }}" class="btn btn-outline-secondary">
                                             Batal
                                         </a>
                                         <button type="submit" class="btn btn-primary px-4" id="submit-button">

@@ -112,7 +112,7 @@
                     --}}
                     @role('admin')
                     <div class="col-6 col-lg-4">
-                        <a href="{{ route('data-sertifikasi.index') }}">
+                        <a href="{{ route('admin.data-sertifikasi.index') }}">
                             <div class="card">
                                 <div class="card-body px-4 py-4-5">
                                     <div class="row">

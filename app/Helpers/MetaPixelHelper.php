@@ -2,6 +2,8 @@
 
 namespace App\Helpers;
 
+use App\Models\Program;
+
 /**
  * Meta Pixel Helper Class
  * 
@@ -81,6 +83,30 @@ class MetaPixelHelper
         ];
 
         return $events[$type] ?? [];
+    }
+
+    /**
+     * Event ViewContent halaman detail program.
+     *
+     * Urutan key dan tipe nilai dipertahankan persis seperti yang sebelumnya
+     * dibangun di view, karena dipakai untuk optimasi iklan Meta.
+     *
+     * Catatan: model Program tidak punya relasi `category`, jadi
+     * content_category selalu 'Program'. Dipertahankan agar data event
+     * tidak berubah; memperbaikinya = perubahan data iklan, putuskan terpisah.
+     *
+     * @return array<string, mixed>
+     */
+    public static function programViewContent(Program $program): array
+    {
+        return [
+            'content_name' => $program->title ?? 'Unknown Program',
+            'content_ids' => [strval($program->id ?? 'unknown')],
+            'content_type' => 'product',
+            'content_category' => trim($program->category->name ?? 'Program'),
+            'value' => (float) ($program->harga ?? 0),
+            'currency' => 'IDR',
+        ];
     }
 
     /**

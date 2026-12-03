@@ -19,7 +19,7 @@
              <div class="card-header">
                 <h3>Daftar Portofolio</h3>
                 <hr style="border: 2px solid #94bde9;">
-                <a href="{{ route('portofolio.create') }}" class="btn btn-primary mt-2">
+                <a href="{{ route('admin.portofolio.create') }}" class="btn btn-primary mt-2">
                     + Tambah Portofolio
                 </a>
             </div>
@@ -27,7 +27,7 @@
             {{-- <div class="card-header">Daftar Portofolio</div> --}}
 
             <div class="card-body">
-                {{-- <a href="{{ route('portofolio.create') }}" class="btn btn-sm btn-success mb-2">Tambah Data</a> --}}
+                {{-- <a href="{{ route('admin.portofolio.create') }}" class="btn btn-sm btn-success mb-2">Tambah Data</a> --}}
                 <table id="tbl_list" class="table table-striped" cellspacing="0" width="100%">
                 <thead>
                     <tr>

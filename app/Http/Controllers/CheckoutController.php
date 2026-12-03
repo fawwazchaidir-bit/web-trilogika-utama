@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Actions\Checkout\CreateRegistration;
+use App\Actions\Checkout\RequestSnapToken;
+use App\Http\Requests\StoreRegistrationRequest;
+use App\Models\PesanProgram;
+use App\Models\Program;
+use App\Services\Payment\MidtransPaymentService;
+
+class CheckoutController extends Controller
+{
+    /** Halaman form pendaftaran program (/daftar/{link}). */
+    public function form($link)
+    {
+        $program = Program::where('link', $link)->first();
+
+        if (! $program) {
+            abort(404);
+        }
+
+        // Check if program is inactive
+        $programClosed = $program->status !== 'active';
+
+        $schedules = $program->schedules()->where('status', 'open')->orderBy('start_time')->get();
+
+        return view('guest.form_daftar_program', compact('program', 'schedules', 'programClosed'));
+    }
+
+    /** Simpan pendaftaran lalu minta Snap token ke Midtrans. */
+    public function store(StoreRegistrationRequest $request, CreateRegistration $register, RequestSnapToken $snap)
+    {
+        $registration = $register->handle($request->validated(), $request->codeSelection());
+        $order = $registration->order;
+
+        if ($snap->handle($registration, $request->validated()) === null) {
+            $message = 'Pembayaran belum bisa diproses saat ini. Silakan coba lagi beberapa saat lagi.';
+
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $message], 502);
+            }
+
+            return back()->withInput()->withErrors(['payment' => $message]);
+        }
+
+        // Jika AJAX request, return JSON untuk direct popup Midtrans
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'snap_token' => $order->snap_token,
+                'redirect_url' => route('pay.program', $order->uuid),
+                'order_id' => $order->uuid,
+            ]);
+        }
+
+        return redirect()->route('pay.program', $order->uuid)->with([
+            'status' => 'success',
+        ]);
+    }
+
+    public function pay($uuid)
+    {
+        $pesanProgram = PesanProgram::where('uuid', $uuid)->first();
+
+        if (! $pesanProgram) {
+            abort(404, 'Data pembayaran tidak ditemukan.');
+        }
+
+        $program = Program::where('id', $pesanProgram->id_program)->first();
+
+        if (! $program) {
+            abort(404, 'Program tidak ditemukan.');
+        }
+
+        return view('guest.payment', compact(['pesanProgram', 'program']));
+    }
+
+    /**
+     * Dipanggil browser setelah popup Midtrans selesai (onSuccess/onPending).
+     * Status TIDAK diambil dari browser; server mengecek langsung ke API
+     * Midtrans, sehingga status langsung ter-update tanpa verifikasi manual
+     * walaupun webhook Midtrans terlambat/gagal terkirim.
+     */
+    public function success(PesanProgram $pesanProgram, MidtransPaymentService $payments)
+    {
+        $result = $payments->sync($pesanProgram);
+
+        return response()->json([
+            'result' => $result,
+            'status' => $pesanProgram->status,
+            'paid' => in_array($pesanProgram->status, MidtransPaymentService::PAID_STATUSES, true),
+        ]);
+    }
+}

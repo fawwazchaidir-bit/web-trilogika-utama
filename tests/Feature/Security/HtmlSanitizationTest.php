@@ -250,7 +250,7 @@ class HtmlSanitizationTest extends TestCase
         $admin = User::factory()->create();
         $admin->assignRole('admin');
 
-        $response = $this->actingAs($admin)->post(route('surat.store'), [
+        $response = $this->actingAs($admin)->post(route('admin.surat.store'), [
             'tipe' => 'external',
             'perihal' => 'Uji XSS',
             'tanggal_surat' => now()->toDateString(),

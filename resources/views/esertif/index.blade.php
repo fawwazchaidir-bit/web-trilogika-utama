@@ -41,7 +41,7 @@
                 <div class="card-header">
                     <h3>Daftar Sertifikat</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <a href="{{ route('esertif.create') }}" class="btn btn-primary">
+                    <a href="{{ route('admin.esertif.create') }}" class="btn btn-primary">
                         <i class="bi bi-plus-circle"></i> Buat Sertifikat
                     </a>
                 </div>
@@ -91,7 +91,7 @@
             $('#table-sertifikat').DataTable({
                 processing: true,
                 serverSide: true,
-                ajax: "{{ route('esertif.index') }}",
+                ajax: "{{ route('admin.esertif.index') }}",
                 columns: [{
                     data: 'DT_RowIndex',
                     name: 'DT_RowIndex',

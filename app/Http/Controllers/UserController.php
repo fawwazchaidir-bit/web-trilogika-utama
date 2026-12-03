@@ -113,7 +113,7 @@ class UserController extends Controller
 
         $user->assignRole($request->role);
 
-        return redirect()->route('user.index')->with('success', 'User berhasil ditambahkan');
+        return redirect()->route('admin.user.index')->with('success', 'User berhasil ditambahkan');
     }
 
     /**
@@ -163,7 +163,7 @@ class UserController extends Controller
         }
         $user->save();
 
-        return redirect()->route('user.index')->with('success', 'Data user berhasil diperbarui');
+        return redirect()->route('admin.user.index')->with('success', 'Data user berhasil diperbarui');
     }
 
     /**
@@ -229,7 +229,7 @@ class UserController extends Controller
                     $button ='
                     <a href="javascript:void(0)" id="btn-edit-post" class="btn icon btn-success btn-edit" data-id=' .$row->id.'><i class="bi bi-pencil"></i></a>
                     <a href="" class="btn icon btn-danger" onclick="deleteUser('.$row->id.')"><i class="bi bi-trash"></i></a>
-                    <a href="'.route('unit-kompetensi.index',$row->id).'" class="btn icon btn-primary">UK</a>
+                    <a href="'.route('admin.unit-kompetensi.index',$row->id).'" class="btn icon btn-primary">UK</a>
                     ';
                     return new HtmlString($button);
                 })

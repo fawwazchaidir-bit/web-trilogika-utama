@@ -5,7 +5,9 @@ namespace App\Providers;
 use App\Models\PesanProgram;
 use App\Observers\PesanProgramObserver;
 use App\Services\Payment\MidtransPaymentService;
+use App\View\Composers\SidebarComposer;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -38,6 +40,8 @@ class AppServiceProvider extends ServiceProvider
         $this->ensureRequiredSecrets();
 
         Paginator::useBootstrapFive();
+
+        View::composer('layouts.admin.sidebar', SidebarComposer::class);
 
         MidtransPaymentService::configure();
 

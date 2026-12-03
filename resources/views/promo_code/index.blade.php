@@ -16,7 +16,7 @@
                 <div class="card-header">
                     <h3>Manajemen Kode Promo</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <a href="{{ route('promo-code.create') }}" class="btn btn-primary mb-3">
+                    <a href="{{ route('admin.promo-code.create') }}" class="btn btn-primary mb-3">
                         <i class="bi bi-plus-circle"></i> Tambah Kode Promo
                     </a>
                 </div>
@@ -78,7 +78,7 @@
                     processing: true,
                     serverSide: true,
                     ajax: {
-                        url: "{{ route('promo-code.index') }}",
+                        url: "{{ route('admin.promo-code.index') }}",
                         type: 'GET'
                     },
                     columns: [

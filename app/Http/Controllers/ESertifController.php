@@ -111,7 +111,7 @@ class ESertifController extends Controller
             }
 
             return redirect()
-                ->route('esertif.index') // Redirect to list
+                ->route('admin.esertif.index') // Redirect to list
                 ->with('success', 'Pengajuan sertifikat berhasil (Status: Draft)');
 
         } catch (\Exception $e) {
@@ -167,7 +167,7 @@ class ESertifController extends Controller
             $esertif->update($validated);
 
             return redirect()
-                ->route('esertif.show', $esertif->id)
+                ->route('admin.esertif.show', $esertif->id)
                 ->with('success', 'Sertifikat berhasil diupdate!');
         } catch (\Exception $e) {
             return back()
@@ -204,7 +204,7 @@ class ESertifController extends Controller
             $esertif->delete();
 
             return redirect()
-                ->route('esertif.index')
+                ->route('admin.esertif.index')
                 ->with('success', 'Sertifikat berhasil dihapus!');
         } catch (\Exception $e) {
             return back()
@@ -265,7 +265,7 @@ class ESertifController extends Controller
         }
 
         return redirect()
-            ->route('esertif.index')
+            ->route('admin.esertif.index')
             ->with('success', $message);
     }
 }
