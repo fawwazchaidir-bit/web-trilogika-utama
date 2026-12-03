@@ -108,7 +108,7 @@ class PromosiAlumniAtomikTest extends TestCase
 
         $this->promosi($order)
             ->assertStatus(500)
-            ->assertExactJson(['success' => false, 'message' => 'Gagal: simulasi gagal simpan pesanan']);
+            ->assertExactJson(['success' => false, 'message' => 'Gagal menjadikan peserta sebagai alumni. Silakan coba lagi.']);
 
         $this->assertSame($jumlahUser, User::count());
         $this->assertSame($jumlahRole, DB::table('model_has_roles')->count());

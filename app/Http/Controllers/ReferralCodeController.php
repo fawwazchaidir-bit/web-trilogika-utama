@@ -9,9 +9,11 @@ use App\Models\Program;
 use App\Models\ReferralCode;
 use App\Models\Setting;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class ReferralCodeController extends Controller
@@ -85,40 +87,69 @@ class ReferralCodeController extends Controller
 
         // Akun baru, kode, dan sinkron program satu transaksi agar kegagalan di tengah
         // tidak meninggalkan akun alumni yatim (termasuk baris model_has_roles-nya).
-        [$user, $password, $code] = DB::transaction(function () use ($request, $validated, $promoteToAlumni) {
-            $password = null;
+        try {
+            $hasil = DB::transaction(function () use ($request, $validated, $promoteToAlumni) {
+                $password = null;
 
-            if ($request->selection_type === 'existing') {
-                // Ensure they have alumni/affiliate role
-                $user = $promoteToAlumni->ensureRole(User::findOrFail($request->user_id));
-            } else {
-                // Create new user with generated password
-                [$user, $password] = $promoteToAlumni->forEmail($request->new_name, $request->new_email);
-            }
+                if ($request->selection_type === 'existing') {
+                    // Query pertama di dalam transaksi: kunci baris user agar klik ganda atau dua
+                    // permintaan bersamaan menunggu giliran, lalu pemeriksaan di bawah melihat
+                    // kode yang baru saja dibuat permintaan pertama.
+                    $user = User::whereKey($request->user_id)->lockForUpdate()->firstOrFail();
+                    $user = $promoteToAlumni->ensureRole($user);
+                } else {
+                    // Create new user with generated password
+                    [$user, $password] = $promoteToAlumni->forEmail($request->new_name, $request->new_email);
+                }
 
-            // Generate unique referral code from name
-            $code = $this->generateUniqueCodeFromName($user->name);
+                // Satu user satu kode. Diperiksa di dalam transaksi (setelah kunci) agar klik ganda
+                // tidak menghasilkan dua kode (mis. CITRA dan CITRA1).
+                if ($user->referralCodes()->exists()) {
+                    return ['ditolak' => 'User ini sudah memiliki kode referral.'];
+                }
 
-            // Create the referral code
-            $referralCode = ReferralCode::create([
-                'code' => $code,
-                'name' => 'Referral '.$user->name,
-                'type' => $validated['type'],
-                'value' => $validated['value'],
-                'is_percentage' => $request->has('is_percentage'),
-                'is_active' => $request->has('is_active'),
-                'expired_at' => $validated['expired_at'] ?? null,
-                'max_usage' => $validated['max_usage'] ?? null,
-                'created_by' => auth()->id(),
-                'user_id' => $user->id,
-                'is_admin_created' => true,
+                // Generate unique referral code from name
+                $code = $this->generateUniqueCodeFromName($user->name);
+
+                // Create the referral code
+                $referralCode = ReferralCode::create([
+                    'code' => $code,
+                    'name' => 'Referral '.$user->name,
+                    'type' => $validated['type'],
+                    'value' => $validated['value'],
+                    'is_percentage' => $request->has('is_percentage'),
+                    'is_active' => $request->has('is_active'),
+                    'expired_at' => $validated['expired_at'] ?? null,
+                    'max_usage' => $validated['max_usage'] ?? null,
+                    'created_by' => auth()->id(),
+                    'user_id' => $user->id,
+                    'is_admin_created' => true,
+                ]);
+
+                // Sync programs
+                $referralCode->programs()->sync($request->programs);
+
+                return ['user' => $user, 'password' => $password, 'code' => $code];
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            // Kode referral atau email bentrok dengan permintaan lain yang selesai lebih dulu.
+            // Transaksi sudah dibatalkan; detail hanya masuk log server.
+            Log::warning('Pembuatan kode referral bentrok unik', [
+                'selection_type' => $request->selection_type,
+                'user_id' => $request->user_id,
+                'error' => $e->getMessage(),
             ]);
 
-            // Sync programs
-            $referralCode->programs()->sync($request->programs);
+            return back()->withInput()->withErrors([
+                'referral' => 'Kode referral atau akun untuk user ini baru saja dibuat oleh permintaan lain. Muat ulang halaman lalu coba lagi.',
+            ]);
+        }
 
-            return [$user, $password, $code];
-        });
+        if (isset($hasil['ditolak'])) {
+            return back()->withInput()->withErrors(['user_id' => $hasil['ditolak']]);
+        }
+
+        ['user' => $user, 'password' => $password, 'code' => $code] = $hasil;
 
         $nameForCode = $user->name;
         $emailForMsg = $user->email;

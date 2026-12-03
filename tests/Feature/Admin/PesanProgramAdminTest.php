@@ -210,7 +210,7 @@ class PesanProgramAdminTest extends TestCase
             ->assertStatus(500)
             ->assertJsonPath('success', false);
 
-        $this->assertStringStartsWith('Gagal: ', $res->json('message'));
+        $this->assertSame('Gagal menjadikan peserta sebagai alumni. Silakan coba lagi.', $res->json('message'));
         $order->refresh();
         $this->assertFalse((bool) $order->is_alumni);
         $this->assertNull($order->alumni_user_id);

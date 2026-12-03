@@ -282,9 +282,16 @@ class PesanProgramController extends Controller
                 ]);
             });
         } catch (\Exception $e) {
+            // Detail hanya di log server; pesan ke admin sengaja umum.
+            \Log::error('Promosi alumni gagal', [
+                'pesan_program_id' => $pesanProgram->getKey(),
+                'error' => $e->getMessage(),
+                'exception' => $e,
+            ]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal: '.$e->getMessage(),
+                'message' => 'Gagal menjadikan peserta sebagai alumni. Silakan coba lagi.',
             ], 500);
         }
     }
