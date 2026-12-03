@@ -66,6 +66,8 @@ class CashbackReportController extends Controller
         });
 
         return DataTables::eloquent($query)
+            // Whitelist: hanya kolom yang tampil yang boleh dicari/diurutkan (hash password tidak boleh jadi oracle)
+            ->whitelist(['code', 'user.name', 'user.email'])
             ->addIndexColumn()
             ->addColumn('owner_name', function ($row) {
                 if ($row->user) {
@@ -154,6 +156,8 @@ class CashbackReportController extends Controller
             ->orderBy('created_at', 'desc');
 
         return DataTables::eloquent($query)
+            // Whitelist: hanya kolom yang tampil yang boleh dicari/diurutkan
+            ->whitelist(['nama', 'program.title', 'created_at', 'harga', 'cashback_amount', 'cashback_transferred'])
             ->addIndexColumn()
             ->addColumn('customer_name', function ($row) {
                 return $row->nama;

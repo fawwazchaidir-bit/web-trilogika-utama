@@ -394,4 +394,120 @@ class ReferralCashbackXssWhitelistTest extends TestCase
         $res = $this->dt($this->urlCashback(), $this->kolomCashback(), '', ['order' => [['column' => 1, 'dir' => 'desc']]]);
         $this->assertSame(['Zaki', 'Rina'], $nama($res));
     }
+
+    /** Kolom ringkasan cashback per pemilik (resources/views/cashback_report/index.blade.php). */
+    private function kolomRingkasan(): array
+    {
+        return [
+            ['data' => 'DT_RowIndex', 'name' => 'DT_RowIndex', 'orderable' => 'false', 'searchable' => 'false'],
+            ['data' => 'code', 'name' => 'code'],
+            ['data' => 'owner_name', 'name' => 'user.name'],
+            ['data' => 'owner_email', 'name' => 'user.email'],
+            ['data' => 'action', 'name' => 'action', 'orderable' => 'false', 'searchable' => 'false'],
+        ];
+    }
+
+    /** Kolom transaksi per kode (resources/views/cashback_report/detail.blade.php). */
+    private function kolomTransaksi(): array
+    {
+        return [
+            ['data' => 'DT_RowIndex', 'name' => 'DT_RowIndex', 'orderable' => 'false', 'searchable' => 'false'],
+            ['data' => 'customer_name', 'name' => 'nama'],
+            ['data' => 'program_title', 'name' => 'program.title'],
+            ['data' => 'order_date', 'name' => 'created_at'],
+            ['data' => 'order_amount', 'name' => 'harga'],
+            ['data' => 'cashback_formatted', 'name' => 'cashback_amount'],
+            ['data' => 'status_badge', 'name' => 'cashback_transferred'],
+            ['data' => 'action', 'name' => 'action', 'orderable' => 'false', 'searchable' => 'false'],
+        ];
+    }
+
+    public function test_ringkasan_cashback_tidak_bisa_mencari_hash_password_pemilik_kode(): void
+    {
+        $pemilik = $this->pemilik('Budi Santoso', 'budi@example.com');
+        $kode = $this->kode(['code' => 'CB', 'user_id' => $pemilik->id]);
+        $this->pesanan('Satu', 'satu@example.com', $kode);
+
+        $url = route('admin.cashback-report.summary-data');
+        $awal = substr($pemilik->fresh()->password, 0, 12);
+
+        // Pencarian per kolom (columns[0][search]): kolom di luar whitelist dilewati, jadi hash benar dan
+        // nilai ngawur harus memberi hasil yang sama (tidak ada selisih yang bisa dijadikan oracle)
+        $perKolom = function (string $nilai) use ($url) {
+            $kolom = $this->kolomRingkasan();
+            $kolom[0] = ['data' => 'user.password', 'name' => 'user.password', 'searchable' => 'true', 'orderable' => 'true', 'search' => ['value' => $nilai]];
+
+            return $this->dt($url, $kolom)['recordsFiltered'];
+        };
+        $this->assertSame($perKolom('zzzzzzzzzzzz'), $perKolom($awal));
+
+        $benar = $this->cariKolom($url, $this->kolomRingkasan(), 'user.password', $awal)['recordsFiltered'];
+        $ngawur = $this->cariKolom($url, $this->kolomRingkasan(), 'user.password', 'zzzzzzzzzzzz')['recordsFiltered'];
+        $this->assertSame(0, $benar);
+        $this->assertSame($ngawur, $benar, 'Hasil pencarian hash harus tidak berbeda dari pencarian nilai ngawur');
+    }
+
+    public function test_ringkasan_cashback_tidak_bisa_diurutkan_berdasarkan_hash_password(): void
+    {
+        $pemilik = $this->pemilik('Budi Santoso', 'budi@example.com');
+        $kode = $this->kode(['code' => 'CB', 'user_id' => $pemilik->id]);
+        $this->pesanan('Satu', 'satu@example.com', $kode);
+
+        $kolom = $this->kolomRingkasan();
+        $kolom[0] = ['data' => 'user.password', 'name' => 'user.password', 'searchable' => 'false', 'orderable' => 'true'];
+
+        $ada = false;
+        DB::listen(function ($q) use (&$ada) {
+            if (str_contains($q->sql, 'password')) {
+                $ada = true;
+            }
+        });
+        $this->dt(route('admin.cashback-report.summary-data'), $kolom, '', ['order' => [['column' => 0, 'dir' => 'asc']]]);
+
+        $this->assertFalse($ada, 'Kolom password tidak boleh dipakai dalam query pencarian/pengurutan');
+    }
+
+    public function test_transaksi_cashback_tidak_bisa_mencari_kolom_yang_tidak_tampil(): void
+    {
+        $pemilik = $this->pemilik('Budi Santoso', 'budi@example.com');
+        $kode = $this->kode(['code' => 'CB', 'user_id' => $pemilik->id]);
+        $this->pesanan('Satu', 'rahasia@example.com', $kode);
+        $this->pesanan('Dua', 'lain@example.com', $kode);
+
+        $url = route('admin.cashback-report.transactions-data', $kode);
+
+        // email tidak tampil di tabel: mencari "rahasia@example.com" tidak boleh menyaring baris
+        $benar = $this->cariKolom($url, $this->kolomTransaksi(), 'email', 'rahasia@example.com')['recordsFiltered'];
+        $ngawur = $this->cariKolom($url, $this->kolomTransaksi(), 'email', 'zzzzzzzzzzzz')['recordsFiltered'];
+        $this->assertSame($ngawur, $benar, 'Kolom yang tidak tampil tidak boleh bisa dicari');
+
+        // relasi program -> kolom yang tidak tampil juga tidak boleh bisa dicari
+        $benar = $this->cariKolom($url, $this->kolomTransaksi(), 'program.content', 'x')['recordsFiltered'];
+        $ngawur = $this->cariKolom($url, $this->kolomTransaksi(), 'program.content', 'zzzzzzzzzzzz')['recordsFiltered'];
+        $this->assertSame($ngawur, $benar);
+    }
+
+    public function test_pencarian_yang_sah_tetap_bekerja_di_ringkasan_dan_transaksi_cashback(): void
+    {
+        $budi = $this->pemilik('Budi Santoso', 'budi@example.com');
+        $sari = $this->pemilik('Sari Dewi', 'sari@example.com');
+        $kodeBudi = $this->kode(['code' => 'KODEBUDI', 'user_id' => $budi->id]);
+        $kodeSari = $this->kode(['code' => 'KODESARI', 'user_id' => $sari->id]);
+        $this->pesanan('Zaki', 'zaki@example.com', $kodeBudi, $this->program('Pelatihan K3'));
+        $this->pesanan('Rina', 'rina@example.com', $kodeBudi, $this->program('Kelas Excel'));
+        $this->pesanan('Tono', 'tono@example.com', $kodeSari);
+
+        $kodeDari = fn (array $res) => array_column($res['data'], 'code');
+        $urlRingkasan = route('admin.cashback-report.summary-data');
+
+        $this->assertSame(['KODEBUDI'], $kodeDari($this->dt($urlRingkasan, $this->kolomRingkasan(), 'KODEBUDI')));
+        $this->assertSame(['KODESARI'], $kodeDari($this->dt($urlRingkasan, $this->kolomRingkasan(), 'Sari Dewi')));
+        $this->assertSame(['KODEBUDI'], $kodeDari($this->dt($urlRingkasan, $this->kolomRingkasan(), 'budi@example.com')));
+
+        $urlTransaksi = route('admin.cashback-report.transactions-data', $kodeBudi);
+        $nama = fn (array $res) => array_column($res['data'], 'nama');
+
+        $this->assertSame(['Zaki'], $nama($this->dt($urlTransaksi, $this->kolomTransaksi(), 'Zaki')));
+        $this->assertSame(['Rina'], $nama($this->dt($urlTransaksi, $this->kolomTransaksi(), 'Kelas Excel')));
+    }
 }
