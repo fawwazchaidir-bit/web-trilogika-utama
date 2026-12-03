@@ -5,6 +5,7 @@ use App\Models\Category;
 use App\Models\Program;
 use App\Models\ProgramSchedule;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\LazyLoadingViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -287,47 +288,73 @@ test('content_category memakai nama anak saja bila induk sudah dihapus', functio
     expect(payloadViewContent($html)['content_category'])->toBe('Anak Tersisa');
 });
 
-test('detail program berkategori anak tidak memicu lazy loading', function () {
-    aktifkanPixelUji();
-    $induk = kategoriUji('Induk');
-    $anak = kategoriUji('Anak', $induk);
-    $program = programUji(['category_id' => $anak->id, 'schema_id' => null]);
+/**
+ * Catatan: Laravel hanya menyalakan preventsLazyLoading bila satu query memuat
+ * LEBIH DARI SATU model (Builder::hydrate). Satu model dari ->first()/find()
+ * tidak pernah melempar, jadi uji lazy loading harus memakai koleksi >= 2 program.
+ */
+test('kontrol: koleksi dua program memang melempar saat category di-lazy-load (uji tidak hampa)', function () {
+    $anak = kategoriUji('Anak', kategoriUji('Induk'));
+    $a = programUji(['category_id' => $anak->id]);
+    $b = programUji(['category_id' => $anak->id]);
     Model::preventLazyLoading(true);
 
-    $html = $this->get(route('program.slug', $program->slug))->assertOk()->getContent();
+    $programs = Program::whereIn('id', [$a->id, $b->id])->get();
 
-    expect(payloadViewContent($html)['content_category'])->toBe('Induk > Anak');
+    expect(fn () => $programs->first()->category)->toThrow(LazyLoadingViolationException::class);
 });
 
-test('helper programViewContent aman dipanggil tanpa eager load (tanpa pelanggaran lazy loading)', function () {
+test('helper programViewContent aman dari lazy loading pada program dari koleksi tanpa eager load', function () {
     $induk = kategoriUji('Induk');
     $anak = kategoriUji('Anak', $induk);
-    $program = programUji(['category_id' => $anak->id]);
+    $a = programUji(['category_id' => $anak->id]);
+    $b = programUji(['category_id' => $anak->id]);
     Model::preventLazyLoading(true);
 
-    $data = MetaPixelHelper::programViewContent(Program::find($program->id));
+    $programs = Program::whereIn('id', [$a->id, $b->id])->get();
+
+    // Tanpa loadMissing di helper, baris ini melempar LazyLoadingViolationException.
+    $data = MetaPixelHelper::programViewContent($programs->first());
 
     expect($data['content_category'])->toBe('Induk > Anak');
 });
 
-test('jumlah query halaman detail hanya bertambah konstan karena kategori', function () {
-    $hitung = function (Program $program): int {
-        DB::flushQueryLog();
-        DB::enableQueryLog();
-        $this->get(route('program.slug', $program->slug))->assertOk();
-        $n = count(DB::getQueryLog());
-        DB::disableQueryLog();
+test('helper programViewContent tetap memberi fallback Program pada koleksi tanpa kategori saat lazy loading dilarang', function () {
+    $a = programUji(['category_id' => null]);
+    $b = programUji(['category_id' => null]);
+    Model::preventLazyLoading(true);
 
-        return $n;
-    };
+    $programs = Program::whereIn('id', [$a->id, $b->id])->get();
 
+    expect(MetaPixelHelper::programViewContent($programs->first())['content_category'])->toBe('Program');
+});
+
+/** Hitung query ke tabel categories selama request ke halaman detail. */
+function queryCategoriesSaatDetail($uji, Program $program): int
+{
+    $jumlah = 0;
+    DB::listen(function ($q) use (&$jumlah) {
+        if (preg_match('/from [`"\[]?categories[`"\]]?/i', $q->sql)) {
+            $jumlah++;
+        }
+    });
+    $uji->get(route('program.slug', $program->slug))->assertOk();
+
+    return $jumlah;
+}
+
+test('detail program memuat kategori dengan query konstan: anak+induk = 2, tanpa induk = 1, tanpa kategori = 0', function () {
     $induk = kategoriUji('Induk');
     $anak = kategoriUji('Anak', $induk);
-    $tanpa = programUji(['category_id' => null]);
-    $dengan = programUji(['category_id' => $anak->id]);
 
-    // Eager load kategori + induk = paling banyak 2 query tambahan, tetap.
-    expect($hitung($dengan))->toBeLessThanOrEqual($hitung($tanpa) + 2);
+    $dengan = programUji(['category_id' => $anak->id, 'schema_id' => null]);
+    expect(queryCategoriesSaatDetail($this, $dengan))->toBe(2);
+
+    $tanpaInduk = programUji(['category_id' => $induk->id, 'schema_id' => null]);
+    expect(queryCategoriesSaatDetail($this, $tanpaInduk))->toBe(1);
+
+    $tanpa = programUji(['category_id' => null, 'schema_id' => null]);
+    expect(queryCategoriesSaatDetail($this, $tanpa))->toBe(0);
 });
 
 test('nama kategori dengan kutip, tag, dan karakter khusus di-encode aman di script inline', function () {
