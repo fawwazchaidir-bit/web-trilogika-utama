@@ -17,7 +17,8 @@ use App\Services\Payment\MidtransPaymentService;
  *  2. Promo mengurangi harga; referral hanya mencatat cashback untuk pemilik kode.
  *  3. Biaya admin dihitung dari harga SETELAH diskon (AdminFeeCalculator), sama dengan
  *     yang ditampilkan form dan yang dipotong Midtrans dari total bayar.
- *  4. Total = harga setelah diskon + biaya admin.
+ *  4. Total = harga setelah diskon + biaya admin. Harga Rp0 tidak dikenai biaya admin, dan
+ *     total Rp0 berarti pesanan langsung lunas tanpa Midtrans (PriceQuote::isFree).
  */
 class PricingService
 {
@@ -48,6 +49,12 @@ class PricingService
     /** Biaya admin untuk harga (setelah diskon) dan metode bayar; lihat AdminFeeCalculator. */
     public function adminFee(mixed $harga, string $paymentMethod): int
     {
+        // Harga Rp0 (promo 100%, program gratis) tidak ditagih sama sekali: tanpa ini
+        // biaya flat transfer bank membuat total tidak pernah Rp0. Form JS mengikuti aturan ini.
+        if ((int) $harga <= 0) {
+            return 0;
+        }
+
         return $this->fees->calculate((int) $harga, $paymentMethod);
     }
 

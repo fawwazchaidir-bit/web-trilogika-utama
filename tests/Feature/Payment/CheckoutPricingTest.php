@@ -234,11 +234,18 @@ class CheckoutPricingTest extends TestCase
     {
         [$program, $schedule] = $this->program();
         $promo = $this->promo(['value' => 2000000, 'is_percentage' => false]);
-        [$order, $snap] = $this->pesan($this->payload($program, $schedule, ['promo_code' => 'HEMAT10', 'promo_code_id' => $promo->id]));
 
-        // diskon dibatasi sebesar harga; biaya admin tetap ditagihkan
-        $this->assertTagihan($order, $snap, 0, 4440, 4440, 'process_full');
+        $this->postJson(route('pesan.program.store'), $this->payload($program, $schedule, ['promo_code' => 'HEMAT10', 'promo_code_id' => $promo->id]))
+            ->assertOk()->assertJson(['success' => true, 'free' => true]);
+
+        // diskon dibatasi sebesar harga; total Rp0 -> tanpa biaya admin, langsung lunas, tanpa Snap
+        // (alur lengkapnya dikunci di Checkout\FreeRegistrationTest)
+        $order = PesanProgram::firstOrFail();
+        $this->assertEquals(0, $order->harga);
+        $this->assertEquals(0, $order->admin_fee);
+        $this->assertSame('paid_full', $order->status);
         $this->assertEquals(1000000, $order->discount_amount);
+        $this->assertNull(MT_Tests::$lastHttpRequest);
     }
 
     public function test_biaya_admin_qris_dihitung_dari_harga_setelah_diskon(): void

@@ -78,10 +78,14 @@ test('diskon promo: persen, nominal, pecahan, dan batas harga', function (float 
 
     $hasil = $this->pricing->applyPromo($quote, kode(PromoCode::class, $nilai, $persen));
 
+    // Harga akhir Rp0 tidak dikenai biaya layanan (total Rp0 -> langsung lunas)
+    $biaya = $hargaAkhir > 0 ? 4440 : 0;
+
     expect($hasil->discountAmount)->toEqual($diskon)
         ->and($hasil->harga)->toEqual($hargaAkhir)
-        ->and($hasil->adminFee)->toEqual(4440)
-        ->and($hasil->total())->toEqual($hargaAkhir + 4440)
+        ->and($hasil->adminFee)->toEqual($biaya)
+        ->and($hasil->total())->toEqual($hargaAkhir + $biaya)
+        ->and($hasil->isFree())->toBe($hargaAkhir === 0)
         ->and($hasil->cashbackAmount)->toEqual(0);
 })->with([
     'persen 10' => [10, true, 1000000, 100000, 900000],

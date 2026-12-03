@@ -676,7 +676,20 @@
 
                 const data = await response.json();
 
-                if (data.success && data.snap_token) {
+                if (data.success && data.free) {
+                    // Total Rp0: pesanan sudah lunas di server, tidak ada popup Midtrans
+                    Swal.fire({
+                        title: 'Pendaftaran Berhasil!',
+                        text: 'Pendaftaran Anda gratis dan sudah lunas. Silahkan konfirmasi admin untuk informasi selanjutnya.',
+                        icon: 'success',
+                        allowOutsideClick: false,
+                        confirmButtonText: 'Lanjut',
+                        customClass: { confirmButton: 'btn btn-success' },
+                        buttonsStyling: false,
+                    }).then(() => {
+                        window.location.href = data.redirect_url;
+                    });
+                } else if (data.success && data.snap_token) {
                     // Langsung buka Midtrans popup
                     snap.pay(data.snap_token, {
                         onSuccess: function (result) {
@@ -1188,6 +1201,9 @@
             function calculateFee(harga) {
                 const selectedMethod = document.querySelector('input[name="payment_method"]:checked');
                 if (!selectedMethod) return 0;
+
+                // Harga Rp0 tidak dikenai biaya layanan (sama dengan PricingService::adminFee di server)
+                if (harga <= 0) return 0;
 
                 // Rumus ada di partial admin-fee-script (sama dengan AdminFeeCalculator di server)
                 return adminFeeFor(

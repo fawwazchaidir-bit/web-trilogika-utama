@@ -31,6 +31,12 @@ class MidtransPaymentService
 
     public const STATUS_CANCELED = 'canceled';
 
+    /**
+     * payment_type (dan midtrans_status) pesanan total Rp0 yang langsung lunas tanpa Midtrans.
+     * Pesanan seperti ini tidak punya transaksi di Midtrans, jadi tidak boleh disinkronkan.
+     */
+    public const PAYMENT_TYPE_FREE = 'free';
+
     /** Status pesanan yang masih menunggu pembayaran. */
     public const PENDING_STATUSES = [self::STATUS_PROCESS_FULL, self::STATUS_PROCESS_DP];
 
@@ -44,6 +50,9 @@ class MidtransPaymentService
     public const RESULT_PAID = 'paid';
 
     public const RESULT_ALREADY_PAID = 'already_paid';
+
+    /** Pesanan gratis (Rp0): tidak ada transaksi Midtrans, tidak diproses. */
+    public const RESULT_FREE = 'free';
 
     public const RESULT_PENDING = 'pending';
 
@@ -117,6 +126,11 @@ class MidtransPaymentService
      */
     public function sync(PesanProgram $order): string
     {
+        // Pesanan gratis tidak punya transaksi di Midtrans; jangan tanya API dan jangan ubah apa pun.
+        if ($order->payment_type === self::PAYMENT_TYPE_FREE) {
+            return self::RESULT_FREE;
+        }
+
         if (empty($order->order_id)) {
             return self::RESULT_NOT_FOUND;
         }
@@ -143,6 +157,12 @@ class MidtransPaymentService
         return DB::transaction(function () use ($order, $transaction) {
             /** @var PesanProgram $locked */
             $locked = PesanProgram::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+
+            // Dicek ulang pada baris terkunci: payload Midtrans tidak boleh menimpa pesanan gratis.
+            if ($locked->payment_type === self::PAYMENT_TYPE_FREE) {
+                return self::RESULT_FREE;
+            }
+
             $locked->payment_synced_at = now();
 
             if ($transaction === null) {

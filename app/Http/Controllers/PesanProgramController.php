@@ -237,12 +237,17 @@ class PesanProgramController extends Controller
         // $tags = $pesanProgram->tags ? $pesanProgram->tags->pluck('name')->toArray() : [];
         // $tags = implode(',', $tags);
 
-        try {
-            $transaction = Transaction::status($pesanProgram->order_id);
-            $status = $transaction->transaction_status;
-            // dd($transaction);
-        } catch (\Exception $e) {
-            $status = 'not found';
+        if ($pesanProgram->payment_type === MidtransPaymentService::PAYMENT_TYPE_FREE) {
+            // Pesanan gratis (Rp0) tidak punya transaksi di Midtrans
+            $status = MidtransPaymentService::PAYMENT_TYPE_FREE;
+        } else {
+            try {
+                $transaction = Transaction::status($pesanProgram->order_id);
+                $status = $transaction->transaction_status;
+                // dd($transaction);
+            } catch (\Exception $e) {
+                $status = 'not found';
+            }
         }
 
         // dd($transaction->transaction_status);
