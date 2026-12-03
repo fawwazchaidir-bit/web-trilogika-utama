@@ -80,13 +80,13 @@ class ImageReplacementTest extends TestCase
         $article = $this->article('');
 
         $this->actingAs($this->admin)
-            ->put(route('article.update', $article), [
+            ->put(route('admin.article.update', $article), [
                 'title' => 'Judul Baru',
                 'content' => 'Isi baru',
                 'created_at' => '2026-01-01 00:00:00',
                 'image' => UploadedFile::fake()->image('baru.jpg'),
             ])
-            ->assertRedirect(route('article.index'));
+            ->assertRedirect(route('admin.article.index'));
 
         $article->refresh();
         $this->assertNotSame('', $article->image);
@@ -99,13 +99,13 @@ class ImageReplacementTest extends TestCase
         $article = $this->article('lama.jpg');
 
         $this->actingAs($this->admin)
-            ->put(route('article.update', $article), [
+            ->put(route('admin.article.update', $article), [
                 'title' => 'Judul Baru',
                 'content' => 'Isi baru',
                 'created_at' => '2026-01-01 00:00:00',
                 'image' => UploadedFile::fake()->image('baru.jpg'),
             ])
-            ->assertRedirect(route('article.index'));
+            ->assertRedirect(route('admin.article.index'));
 
         $this->assertFileDoesNotExist($old);
         $this->assertCount(1, $this->files('article'));
@@ -116,13 +116,13 @@ class ImageReplacementTest extends TestCase
         $article = $this->article('hilang.jpg');
 
         $this->actingAs($this->admin)
-            ->put(route('article.update', $article), [
+            ->put(route('admin.article.update', $article), [
                 'title' => 'Judul Baru',
                 'content' => 'Isi baru',
                 'created_at' => '2026-01-01 00:00:00',
                 'image' => UploadedFile::fake()->image('baru.jpg'),
             ])
-            ->assertRedirect(route('article.index'));
+            ->assertRedirect(route('admin.article.index'));
 
         $this->assertCount(1, $this->files('article'));
     }
@@ -132,7 +132,7 @@ class ImageReplacementTest extends TestCase
         $article = $this->article('');
 
         $this->actingAs($this->admin)
-            ->delete(route('article.destroy', $article))
+            ->delete(route('admin.article.destroy', $article))
             ->assertRedirect();
 
         $this->assertDatabaseMissing('articles', ['id' => $article->id]);
@@ -148,13 +148,13 @@ class ImageReplacementTest extends TestCase
         $portofolio = $this->portofolio('lama.jpg');
 
         $this->actingAs($this->admin)
-            ->put(route('portofolio.update', $portofolio), [
+            ->put(route('admin.portofolio.update', $portofolio), [
                 'title' => 'Judul Baru',
                 'content' => 'Isi baru',
                 'created_at' => '2026-01-01 00:00:00',
                 'image' => UploadedFile::fake()->image('baru.jpg'),
             ])
-            ->assertRedirect(route('portofolio.index'));
+            ->assertRedirect(route('admin.portofolio.index'));
 
         $this->assertFileDoesNotExist($old);
         $this->assertCount(1, $this->files('portofolio'));
@@ -167,13 +167,13 @@ class ImageReplacementTest extends TestCase
         $portofolio = $this->portofolio('lama.jpg');
 
         $this->actingAs($this->admin)
-            ->put(route('portofolio.update', $portofolio), [
+            ->put(route('admin.portofolio.update', $portofolio), [
                 'title' => 'Judul Baru',
                 'content' => 'Isi baru',
                 'created_at' => '2026-01-01 00:00:00',
                 'image' => UploadedFile::fake()->image('baru.jpg'),
             ])
-            ->assertRedirect(route('portofolio.index'));
+            ->assertRedirect(route('admin.portofolio.index'));
 
         $this->assertFileExists($other);
     }
@@ -183,13 +183,13 @@ class ImageReplacementTest extends TestCase
         $portofolio = $this->portofolio('');
 
         $this->actingAs($this->admin)
-            ->put(route('portofolio.update', $portofolio), [
+            ->put(route('admin.portofolio.update', $portofolio), [
                 'title' => 'Judul Baru',
                 'content' => 'Isi baru',
                 'created_at' => '2026-01-01 00:00:00',
                 'image' => UploadedFile::fake()->image('baru.jpg'),
             ])
-            ->assertRedirect(route('portofolio.index'));
+            ->assertRedirect(route('admin.portofolio.index'));
 
         $this->assertCount(1, $this->files('portofolio'));
     }
@@ -199,7 +199,7 @@ class ImageReplacementTest extends TestCase
         $portofolio = $this->portofolio('');
 
         $this->actingAs($this->admin)
-            ->delete(route('portofolio.destroy', $portofolio))
+            ->delete(route('admin.portofolio.destroy', $portofolio))
             ->assertRedirect();
 
         $this->assertDatabaseMissing('portofolios', ['id' => $portofolio->id]);

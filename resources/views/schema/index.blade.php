@@ -52,7 +52,7 @@
     <div class="me-1 mb-1 d-inline-block">
         <!-- Button trigger for large size modal -->
         <!--large size Modal -->
-        <form action="{{ route('schema.store') }}" method="post" id="">
+        <form action="{{ route('admin.schema.store') }}" method="post" id="">
             @csrf
             <div class="modal fade text-left" id="large" tabindex="-1" role="dialog" aria-labelledby="myModalLabel17"
                 aria-hidden="true">
@@ -197,7 +197,7 @@
                 var id = $(this).data('id');
                 // Kirim permintaan AJAX untuk memperbarui status
                 $.ajax({
-                    // url: '{{ route("schema.status", ":id") }}'.replace(':id', id),
+                    // url: '{{ route("admin.schema.status", ":id") }}'.replace(':id', id),
                     url: '/admin/schema-status/' + id,
                     type: 'POST',
                     headers: {
@@ -227,7 +227,7 @@
                 processing: true,
                 serverSide: true,
                 ajax: {
-                    url: "{{ route('getSchema') }}",
+                    url: "{{ route('admin.schema.get-schema') }}",
                     type: 'GET',
                 },
                 order: [[0, "desc"]],

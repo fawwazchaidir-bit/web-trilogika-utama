@@ -31,7 +31,7 @@ class PortofolioController extends Controller
                     return '<img src="' . asset("image/portofolio/" . $row->image) . '" alt="Image" width="100" height="100">';
                 })
                 ->addColumn('action', function ($row) {
-                    $button = '<a href="'.route('portofolio.edit',$row->id).'" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a> 
+                    $button = '<a href="'.route('admin.portofolio.edit',$row->id).'" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a> 
                     <a href="" class="btn btn-sm btn-danger" onclick="deletePost('.$row->id.')"><i class="bi bi-trash"></i></a>
                     ';
                     return new HtmlString($button);
@@ -79,7 +79,7 @@ class PortofolioController extends Controller
             'created_at'=> $request['created_at'],
         ]);
 
-        return redirect()->route('portofolio.index')->with('success', 'Portofolio berhasil ditambahkan');
+        return redirect()->route('admin.portofolio.index')->with('success', 'Portofolio berhasil ditambahkan');
     }
 
     /**
@@ -129,7 +129,7 @@ class PortofolioController extends Controller
         $portofolio->slug = null;
         $portofolio->update($validatedData);
         $portofolio->update(['created_at'=>$request['created_at']]);
-        return redirect()->route('portofolio.index')->with('success', 'Portofolio berhasil diperbarui');
+        return redirect()->route('admin.portofolio.index')->with('success', 'Portofolio berhasil diperbarui');
     }
 
     /**

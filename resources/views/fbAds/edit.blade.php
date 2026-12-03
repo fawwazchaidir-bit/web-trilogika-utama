@@ -27,7 +27,7 @@
                 </div>
             @endif
 
-            <form id="form" action="{{ route('fbAds.update', $fbAd->id) }}" method="POST" enctype="multipart/form-data">
+            <form id="form" action="{{ route('admin.fbAds.update', $fbAd->id) }}" method="POST" enctype="multipart/form-data">
                 @csrf
                 @method('PUT')
                 <div class="row">
@@ -91,7 +91,7 @@
                 <div class="row">
                     <div class="d-flex justify-content-end mt-3">
                         <button class="btn btn-primary me-2" id="submit-button" type="submit">Simpan</button>
-                        <a class="btn btn-primary" href="{{ route('fbAds.index') }}">Kembali</a>
+                        <a class="btn btn-primary" href="{{ route('admin.fbAds.index') }}">Kembali</a>
                     </div>
                 </div>
             </form>

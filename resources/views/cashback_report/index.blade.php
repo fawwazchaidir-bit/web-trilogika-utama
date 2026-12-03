@@ -152,7 +152,7 @@
                 processing: true,
                 serverSide: true,
                 ajax: {
-                    url: "{{ route('cashback-report.summary-data') }}",
+                    url: "{{ route('admin.cashback-report.summary-data') }}",
                     type: 'GET'
                 },
                 columns: [

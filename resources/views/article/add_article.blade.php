@@ -15,7 +15,7 @@
             <h4 class="card-title">New Article</h4>
         </div>
         <div class="card-body">
-            <form id="form" action="{{route('article.store')}}" method="post" enctype="multipart/form-data">
+            <form id="form" action="{{route('admin.article.store')}}" method="post" enctype="multipart/form-data">
                 @csrf
                 @method('POST')
                 <div class="row">

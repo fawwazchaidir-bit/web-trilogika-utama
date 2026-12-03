@@ -23,7 +23,7 @@
                 <div class="card-header">
                     <h3>Manajemen Data Peserta</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <a href="{{ route('peserta.create') }}" class="btn btn-primary mb-3">
+                    <a href="{{ route('admin.peserta.create') }}" class="btn btn-primary mb-3">
                         <i class="bi bi-plus-circle"></i> Tambah Peserta
                     </a>
                 </div>
@@ -239,7 +239,7 @@
                     processing: true,
                     serverSide: true,
                     ajax: {
-                        url: "{{ route('peserta.index') }}",
+                        url: "{{ route('admin.peserta.index') }}",
                         type: 'GET'
                     },
                     order: [[0, 'desc']],
@@ -376,7 +376,7 @@
                     }
 
                     try {
-                        const res = await fetch("{{ route('esertif.store') }}", {
+                        const res = await fetch("{{ route('admin.esertif.store') }}", {
                             method: 'POST',
                             headers: {
                                 'X-CSRF-TOKEN': csrfToken,
@@ -455,7 +455,7 @@
                     if (wasDisabled) programSelect.prop('disabled', true);
 
                     try {
-                        const res = await fetch("{{ route('sertifikat-kompetensi.store') }}", {
+                        const res = await fetch("{{ route('admin.sertifikat-kompetensi.store') }}", {
                             method: 'POST',
                             headers: {
                                 'X-CSRF-TOKEN': csrfToken,

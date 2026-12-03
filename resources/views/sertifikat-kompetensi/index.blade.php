@@ -47,7 +47,7 @@
                 <div class="card-header">
                     <h3>Daftar Sertifikat Kompetensi</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <a href="{{ route('sertifikat-kompetensi.create') }}" class="btn btn-primary">
+                    <a href="{{ route('admin.sertifikat-kompetensi.create') }}" class="btn btn-primary">
                         <i class="bi bi-plus-circle"></i> Buat Sertifikat
                     </a>
                     <button type="button" class="btn btn-secondary ms-2" data-bs-toggle="modal" data-bs-target="#modalPengaturan">
@@ -129,7 +129,7 @@
             $('#table-sertifikat-kompetensi').DataTable({
                 processing: true,
                 serverSide: true,
-                ajax: "{{ route('sertifikat-kompetensi.index') }}",
+                ajax: "{{ route('admin.sertifikat-kompetensi.index') }}",
                 columns: [{
                     data: 'DT_RowIndex',
                     name: 'DT_RowIndex',
@@ -169,7 +169,7 @@
             // Load settings when modal is opened
             $('#modalPengaturan').on('show.bs.modal', function () {
                 $.ajax({
-                    url: "{{ route('sertifikat-kompetensi.settings.get') }}",
+                    url: "{{ route('admin.sertifikat-kompetensi.settings.get') }}",
                     method: 'GET',
                     success: function (res) {
                         $('#pejabat_nama').val(res.pejabat_nama);
@@ -186,7 +186,7 @@
                 btn.prop('disabled', true).text('Menyimpan...');
 
                 $.ajax({
-                    url: "{{ route('sertifikat-kompetensi.settings.save') }}",
+                    url: "{{ route('admin.sertifikat-kompetensi.settings.save') }}",
                     method: 'POST',
                     data: $(this).serialize() + "&_token={{ csrf_token() }}",
                     success: function (res) {

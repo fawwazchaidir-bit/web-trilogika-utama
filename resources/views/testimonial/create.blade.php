@@ -14,7 +14,7 @@
                 <hr style="border: 2px solid #007bff;">
                     <div class="row g-4">
                         <div class="col-12">
-                                <form id="form" action="{{ route('testimonial.store') }}"
+                                <form id="form" action="{{ route('admin.testimonial.store') }}"
                                     method="POST"
                                     enctype="multipart/form-data">
                                     @csrf
@@ -86,7 +86,7 @@
 
 
                                      <div class="d-flex justify-content-end mt-4 gap-2">
-                                        <a href="{{ route('testimonial.index') }}" class="btn btn-outline-secondary">
+                                        <a href="{{ route('admin.testimonial.index') }}" class="btn btn-outline-secondary">
                                             Batal
                                         </a>
                                         <button type="submit" class="btn btn-primary px-4" id="submit-button">

@@ -17,8 +17,8 @@
             @endif
         </div>
         <div class="card-footer">
-            <a href="{{ route('fbAds.index') }}" class="btn btn-secondary">Kembali</a>
-            <a href="{{ route('fbAds.edit', $fbAd->id) }}" class="btn btn-primary">Edit</a>
+            <a href="{{ route('admin.fbAds.index') }}" class="btn btn-secondary">Kembali</a>
+            <a href="{{ route('admin.fbAds.edit', $fbAd->id) }}" class="btn btn-primary">Edit</a>
         </div>
     </div>
 @endsection

@@ -17,7 +17,7 @@
             <h4 class="card-title">Portofolio Edit</h4>
         </div>
         <div class="card-body">
-            <form id="form" action="{{route('portofolio.update',$portofolio->id)}}" method="post" enctype="multipart/form-data">
+            <form id="form" action="{{route('admin.portofolio.update',$portofolio->id)}}" method="post" enctype="multipart/form-data">
                 @csrf
                 @method('PUT')
                 <div class="row">
