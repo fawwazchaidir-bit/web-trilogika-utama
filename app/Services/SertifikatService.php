@@ -490,39 +490,51 @@ class SertifikatService
     /**
      * Search sertifikat (untuk publik)
      */
+    /**
+     * Pencarian sertifikat PUBLIK (tanpa login).
+     *
+     * Aturan keamanan (data pribadi, UU PDP):
+     * - wajib minimal satu kriteria spesifik: nomor sertifikat (exact) ATAU NIK (exact);
+     *   tanpa itu hasil kosong (mencegah scraping daftar peserta).
+     * - hanya sertifikat berstatus 'published' (draft belum di-ACC super-admin).
+     * - tidak ada pencarian LIKE pada nama; parameter 'nama_peserta' sengaja diabaikan.
+     * - hanya kolom yang dibutuhkan tampilan yang dimuat (NIK tidak ikut dimuat).
+     *
+     * @return \Illuminate\Contracts\Pagination\LengthAwarePaginator
+     */
     public function searchSertifikat(array $params)
     {
-        $query = ESertif::with(['peserta', 'program', 'schema']);
+        $noSertifikat = $this->normalisasiKriteria($params['no_sertifikat'] ?? null);
+        $nik = $this->normalisasiKriteria($params['nik'] ?? null);
 
-        if (!empty($params['no_sertifikat'])) {
-            $query->where('no_sertifikat', 'LIKE', "%{$params['no_sertifikat']}%");
+        if ($noSertifikat === null && $nik === null) {
+            return ESertif::query()->whereRaw('1 = 0')->paginate(10);
         }
 
-        if (!empty($params['nama_peserta'])) {
-            $query->whereHas('peserta', function ($q) use ($params) {
-                $q->where('nama', 'LIKE', "%{$params['nama_peserta']}%");
-            });
+        return ESertif::with(['peserta:id,nama', 'program:id,title'])
+            ->where('status', 'published')
+            ->when($noSertifikat !== null, fn ($q) => $q->where('no_sertifikat', $noSertifikat))
+            ->when($nik !== null, fn ($q) => $q->whereHas('peserta', fn ($p) => $p->where('nik', $nik)))
+            ->orderBy('tanggal_terbit', 'desc')
+            ->paginate(10);
+    }
+
+    /**
+     * Kriteria pencarian harus string non-kosong (array/objek dari query string diabaikan).
+     */
+    private function normalisasiKriteria($nilai): ?string
+    {
+        if (! is_string($nilai)) {
+            return null;
         }
 
-        if (!empty($params['nik'])) {
-            $query->whereHas('peserta', function ($q) use ($params) {
-                $q->where('nik', $params['nik']);
-            });
+        $nilai = trim($nilai);
+
+        if ($nilai === '' || mb_strlen($nilai) > 100) {
+            return null;
         }
 
-        if (!empty($params['program_id'])) {
-            $query->where('program_id', $params['program_id']);
-        }
-
-        if (!empty($params['tanggal_dari'])) {
-            $query->whereDate('tanggal_terbit', '>=', $params['tanggal_dari']);
-        }
-
-        if (!empty($params['tanggal_sampai'])) {
-            $query->whereDate('tanggal_terbit', '<=', $params['tanggal_sampai']);
-        }
-
-        return $query->orderBy('tanggal_terbit', 'desc')->paginate(10);
+        return $nilai;
     }
 
     // =========================================================================

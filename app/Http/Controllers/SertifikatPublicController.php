@@ -20,18 +20,27 @@ class SertifikatPublicController extends Controller
     public function search(Request $request)
     {
         $sertifikats = null;
+        $kriteriaKosong = false;
 
         if ($request->has('search')) {
+            // Hanya nomor sertifikat (exact) atau NIK (exact); pencarian nama tidak didukung lagi.
             $params = [
                 'no_sertifikat' => $request->input('no_sertifikat'),
-                'nama_peserta' => $request->input('nama_peserta'),
                 'nik' => $request->input('nik'),
             ];
+
+            $kriteriaKosong = ! $this->adaKriteria($params['no_sertifikat'])
+                && ! $this->adaKriteria($params['nik']);
 
             $sertifikats = $this->sertifikatService->searchSertifikat($params);
         }
 
-        return view('certificates.search', compact('sertifikats'));
+        return view('certificates.search', compact('sertifikats', 'kriteriaKosong'));
+    }
+
+    private function adaKriteria($nilai): bool
+    {
+        return is_string($nilai) && trim($nilai) !== '';
     }
 
     /**
