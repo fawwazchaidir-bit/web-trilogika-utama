@@ -146,6 +146,39 @@ class SeederBackupPasswordTest extends TestCase
         $this->assertSame(0, User::count());
     }
 
+    public function test_backup_berisi_user_tanpa_password_tidak_menghentikan_seeder(): void
+    {
+        $akunGoogle = $this->barisBackup(9, 'google@example.test', 'tidak-dipakai');
+        $akunGoogle['password'] = null;
+        $akunGoogleTanpaKunci = $this->barisBackup(10, 'google2@example.test', 'tidak-dipakai');
+        unset($akunGoogleTanpaKunci['password']);
+
+        $this->backupBerisi([
+            $akunGoogle,
+            $akunGoogleTanpaKunci,
+            $this->barisBackup(11, 'biasa@example.test', 'Sandi-Backup-Uji-8'),
+        ]);
+
+        $this->jalankanSeeder();
+
+        $this->assertSame(3, User::whereIn('id', [9, 10, 11])->count());
+        $this->assertNull(User::find(9)->password);
+        $this->assertNull(User::find(10)->password);
+        $this->assertTrue(Hash::check('Sandi-Backup-Uji-8', User::find(11)->password));
+    }
+
+    public function test_production_user_tanpa_password_di_backup_tetap_lolos(): void
+    {
+        $this->app['env'] = 'production';
+        $akunGoogle = $this->barisBackup(9, 'google@example.test', 'tidak-dipakai');
+        $akunGoogle['password'] = null;
+        $this->backupBerisi([$akunGoogle]);
+
+        $this->jalankanSeeder();
+
+        $this->assertNull(User::find(9)->password);
+    }
+
     public function test_non_production_akun_non_default_dengan_hash_lama_diganti_password_acak(): void
     {
         $this->backupBerisi([$this->barisBackup(8, 'lemah@example.test', 'password')]);

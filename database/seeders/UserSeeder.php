@@ -71,7 +71,7 @@ class UserSeeder extends Seeder
      * ditimpa password/remember_token-nya (rotasi lewat users:audit-default-passwords
      * --rotate tidak boleh terbalik oleh seeding ulang). Hash di backup yang cocok dengan
      * password bawaan lama (bocor) tidak dipakai: diganti password env (akun bawaan) atau
-     * password acak (non-production).
+     * password acak (non-production). Akun tanpa password (mis. Google) tetap tanpa password.
      */
     private function seedUsers(): void
     {
@@ -120,10 +120,11 @@ class UserSeeder extends Seeder
      *
      * @param  array<string, mixed>  $data
      */
-    private function passwordForNewBackupUser(array $data): string
+    private function passwordForNewBackupUser(array $data): ?string
     {
         if (! LeakedDefaultPasswords::matches($data['password'] ?? null)) {
-            return $data['password'];
+            // Akun tanpa password (mis. login Google) tetap null: tidak ada hash yang perlu dipertahankan.
+            return $data['password'] ?? null;
         }
 
         $account = $this->defaultAccountByEmail($data['email']);
