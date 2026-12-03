@@ -155,6 +155,11 @@ class MidtransPaymentService
             $fraudStatus = (string) ($transaction->fraud_status ?? 'accept');
             $locked->midtrans_status = $trxStatus;
 
+            // Jenis pembayaran aktual (qris, gopay, bank_transfer, ...) untuk rekonsiliasi
+            if (! empty($transaction->payment_type)) {
+                $locked->payment_type = (string) $transaction->payment_type;
+            }
+
             $isPaid = $trxStatus === 'settlement'
                 || ($trxStatus === 'capture' && $fraudStatus === 'accept');
 

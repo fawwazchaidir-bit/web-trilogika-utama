@@ -47,7 +47,13 @@ class PesanProgramExport implements FromCollection, WithHeadings
                 'status'=>$data->status,
                 'alamat_ktp'=>$data->alamat_ktp,
                 'alamat_domisili'=>$data->alamat_domisili,
-                'created_at'=>$data->created_at
+                'created_at'=>$data->created_at,
+                // Kolom rekonsiliasi dengan laporan settlement Midtrans
+                'jenis_pembayaran'=>$data->payment_type ?? '-',
+                'biaya_layanan'=>$data->admin_fee ?? 0,
+                'total_bayar'=>$data->harga + ($data->admin_fee ?? 0),
+                'tanggal_lunas'=>$data->paid_at,
+                'order_id'=>$data->order_id,
             ];
     });
     }
@@ -72,6 +78,11 @@ class PesanProgramExport implements FromCollection, WithHeadings
             'Alamat KTP',
             'Alamat Domisili',
             'Created At',
+            'Jenis Pembayaran',
+            'Biaya Layanan',
+            'Total Bayar',
+            'Tanggal Lunas',
+            'Order ID',
         ];
     }
 }

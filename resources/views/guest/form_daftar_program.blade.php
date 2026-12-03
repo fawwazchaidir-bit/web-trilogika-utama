@@ -350,6 +350,7 @@
                                     {{-- Pilih Metode Pembayaran --}}
                                     @php
                                         $channels = config('payment.channels');
+                                        $feeCalculator = app(\App\Services\Payment\AdminFeeCalculator::class);
                                     @endphp
                                     <div class="mb-4 payment text-bg-secondary p-4 rounded">
                                         <label class="form-label fs-5">Metode Pembayaran *</label>
@@ -359,14 +360,20 @@
                                             @foreach ($channels as $key => $channel)
                                                 <input type="radio" class="btn-check" id="method-{{ $key }}" autocomplete="off"
                                                     name="payment_method" value="{{ $key }}" {{ $loop->first ? 'checked' : '' }}
-                                                    data-fee="{{ $channel['fee'] }}" data-type="{{ $channel['type'] }}">
+                                                    data-type="{{ $channel['type'] }}"
+                                                    data-label="{{ $channel['type'] === 'flat' ? 'Biaya Layanan' : 'Biaya layanan '.$channel['label'].' (termasuk PPN)' }}"
+                                                    @if ($channel['type'] === 'flat')
+                                                        data-fee="{{ $channel['fee'] }}"
+                                                    @else
+                                                        data-rate="{{ json_encode($feeCalculator->rate($channel)) }}"
+                                                    @endif>
                                                 <label class="btn btn-outline-light" for="method-{{ $key }}">
                                                     {{ $channel['label'] }}
                                                     @if ($channel['type'] === 'flat')
                                                         <small>(+ Rp
                                                             {{ number_format($channel['fee'], 0, ',', '.') }})</small>
                                                     @else
-                                                        <small>(+ {{ $channel['fee'] * 100 }}%)</small>
+                                                        <small>(+ {{ number_format($feeCalculator->rate($channel) * 100, 3, ',', '.') }}% termasuk PPN)</small>
                                                     @endif
                                                 </label>
                                             @endforeach
@@ -407,7 +414,7 @@
                                             <span id="nilai-diskon" class="text-success">- Rp 0</span>
                                         </div>
                                         <div class="d-flex justify-content-between mb-1">
-                                            <span>Biaya Layanan:</span>
+                                            <span id="label-biaya-layanan">Biaya Layanan:</span>
                                             <span id="biaya-layanan">Rp 0</span>
                                         </div>
                                         <hr class="my-2">
@@ -584,6 +591,7 @@
 @section('script')
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="{{ config('midtrans.snap_url') }}" data-client-key="{{ config('midtrans.client_key') }}"></script>
+    @include('guest.partials.admin-fee-script')
     <script>
         // State untuk promo code
         let currentPromo = null;
@@ -1181,14 +1189,13 @@
                 const selectedMethod = document.querySelector('input[name="payment_method"]:checked');
                 if (!selectedMethod) return 0;
 
-                const feeValue = parseFloat(selectedMethod.dataset.fee);
-                const feeType = selectedMethod.dataset.type;
-
-                if (feeType === 'percent') {
-                    return Math.ceil(harga * feeValue);
-                } else {
-                    return feeValue;
-                }
+                // Rumus ada di partial admin-fee-script (sama dengan AdminFeeCalculator di server)
+                return adminFeeFor(
+                    harga,
+                    selectedMethod.dataset.type,
+                    parseFloat(selectedMethod.dataset.fee),
+                    parseFloat(selectedMethod.dataset.rate)
+                );
             }
 
             // Toggle promo section visibility based on payment type
@@ -1229,6 +1236,9 @@
 
                 const hargaEl = document.getElementById('harga-program');
                 const feeEl = document.getElementById('biaya-layanan');
+                const feeLabelEl = document.getElementById('label-biaya-layanan');
+                const checkedMethod = document.querySelector('input[name="payment_method"]:checked');
+                if (feeLabelEl && checkedMethod) feeLabelEl.textContent = checkedMethod.dataset.label + ':';
                 const totalEl = document.getElementById('total-bayar');
                 const rowDiskon = document.getElementById('row-diskon');
                 const nilaiDiskon = document.getElementById('nilai-diskon');

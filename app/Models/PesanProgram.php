@@ -16,7 +16,7 @@ class PesanProgram extends Model
      * di-mass-assign. Kolom sensitif (uuid, status, harga, admin_fee,
      * discount_amount, cashback_amount, cashback_transferred(_at), is_alumni,
      * alumni_user_id, promo_code_id, referral_code_id, snap_token, order_id,
-     * midtrans_status, payment_synced_at, paid_at, code_usage_counted_at,
+     * midtrans_status, payment_type, payment_synced_at, paid_at, code_usage_counted_at,
      * lms_enrolled_at) sengaja TIDAK ada di sini: set secara eksplisit di
      * sisi server dengan forceFill([...])->save() atau atribut + save().
      */
