@@ -20,6 +20,12 @@ class CertificateImage
     public static function path(string $path, bool $isPdfView): string
     {
         if ($isPdfView) {
+            // realpath() melempar ValueError (PHP 8) bila path memuat byte NUL; path berasal
+            // dari kolom DB, jadi perlakukan sebagai berkas tidak ditemukan.
+            if (str_contains($path, "\0")) {
+                return '';
+            }
+
             $realPath = realpath(public_path($path));
 
             // realpath() mengembalikan false bila berkas tidak ada. is_file(), bukan

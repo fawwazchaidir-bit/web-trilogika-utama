@@ -121,6 +121,11 @@ it('CertificateImage::path menolak path traversal keluar dari public_path()', fu
     'naik via subfolder' => ['image/../../composer.json'],
 ]);
 
+it('CertificateImage::path mengembalikan string kosong untuk PDF bila path mengandung byte NUL', function () {
+    expect(CertificateImage::path("image/lpkk.png\0../../.env", true))->toBe('')
+        ->and(CertificateImage::path("\0", true))->toBe('');
+});
+
 it('CertificateImage::path menolak symlink di public yang menunjuk ke luar public_path()', function () {
     $outside = sys_get_temp_dir().'/cert-outside-'.uniqid();
     mkdir($outside);
