@@ -14,7 +14,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 |---|---|---|---|
 | **0** | Deploy perbaikan pembayaran otomatis (C1) & kuota promo (C2) | 0,5 hari | ✅ Kode sudah jadi, tinggal deploy & konfigurasi |
 | **1** | Celah kritis sisa: C3, C4, C5, bug namespace LMS, perbaikan test | 2–3 hari | ✅ Kode sudah jadi (lihat *Status Fase 1*), tinggal deploy + sisi LMS + rotasi secret |
-| **2** | Hardening (Warning W1–W10) | 4–5 hari | ⏳ Belum |
+| **2** | Hardening (Warning W1–W10) | 4–5 hari | ✅ Kode sudah jadi & teruji (lihat *Status Fase 2*); tinggal deploy + langkah di [`CHECKLIST-TIM.md`](./CHECKLIST-TIM.md) |
 | **3** | Refactor & maintainability (Suggestion S1–S6) | 1–2 minggu | ⏳ Backlog |
 
 ### Keputusan bisnis yang sudah ditetapkan
@@ -367,6 +367,37 @@ LMS_API_KEY=...            # hasil rotasi
 ## FASE 2 — Hardening (Warning)
 
 Detail masalah & contoh kode Before/After ada di laporan audit, bagian W1–W10.
+
+### Status Fase 2 (3 Des 2026)
+
+Dikerjakan 6 kelompok paralel, tiap kelompok direview 2 reviewer independen (regresi vs keamanan/DoD) lalu diperbaiki. Hasil gabungan: **272 test lulus**, `route:cache`/`config:cache` aman, tidak ada `env()` di luar `config/`, tidak ada `dd()`/`getClientOriginal`.
+**Semua langkah manual untuk tim (Fase 0+1+2, urut deploy) ada di [`CHECKLIST-TIM.md`](./CHECKLIST-TIM.md).**
+
+| Tugas | Status | Catatan penting |
+|---|---|---|
+| 2.1 Rate limit | ✅ | Form publik 5/menit & 60/jam per IP (dokumen: 30/jam; dinaikkan karena kantor/kampus berbagi IP), promo 10/menit, sertifikat 30/menit. Pesan kode promo/referral seragam ("Kode tidak valid", 422). **Wajib tentukan `TRUSTED_PROXIES`** (lihat bagian *Syarat Deploy: Reverse Proxy*), dan `CACHE_DRIVER` bukan `array`. |
+| 2.2 Otorisasi | ✅ | Route `/programs/{id}/edit` & `/cek-imagick` dihapus (404). Grup alumni `role:alumni` (admin biasa kini 403 di `/alumni/*`). `UserPolicy` + `authorize` di `UserController` store/edit/update/destroy. |
+| 2.3 Sanitasi HTML | ✅ | `mews/purifier`, sanitasi saat simpan (Program, Article, Portofolio, Surat). Data lama baru bersih setelah `php artisan content:sanitize --force`. Partner.content tidak ikut (bukan WYSIWYG) — lihat risiko di checklist. |
+| 2.4 Pencarian sertifikat | ✅ | Wajib nomor sertifikat (exact) atau NIK, hanya `published`. Kolom pencarian "Nama Peserta" dihapus dari form. |
+| 2.5 Upload berkas | ✅ | `type` whitelist (cocok dengan kenyataan), nama file acak, `firstOrNew` per type, file lama dihapus setelah file baru aman tersimpan. View `bukti_persyaratan_edit` ikut diperbaiki (indeks posisi → per type). |
+| 2.6 DataTables | ✅ | 8 endpoint server-side. Ukur 50.000 baris: halaman admin 17,7 dtk & ±1,6 GB → ~0,06 dtk. **Browser perlu `serverSide: true`** (ditambahkan di 4 view). Belum diuji di MySQL — uji di staging. |
+| 2.7 Sisa `env()` | ✅ | Sudah bersih sejak Fase 1; `config:cache` terverifikasi. |
+| 2.8 Socialite | ✅ | Hanya `google` (tombol GitHub dihapus), state OAuth aktif, tidak ada auto-link ke akun admin, pre-hijacking ditutup (akun lokal belum-terverifikasi yang di-link: password lokal dicabut). |
+| 2.9 Bug kecil | ✅ | `articleSlug`→404, schema sertifikasi per id, `dd()` dibuang, method mati dihapus, `status` & tanggal export divalidasi, redirect destroy valid. |
+| 2.10 Mass assignment | ✅ | `$fillable` eksplisit di 5 model. **Kolom sensitif kini diabaikan diam-diam di production** bila ditulis lewat `create()/update()` — kode di luar repo (seeder, tinker, job) harus pakai `forceFill()`. Guard otomatis aktif di test. |
+
+**Ditemukan reviewer & sudah diperbaiki (jangan sampai hilang saat refactor):**
+- DataTables: blacklist yajra bawaan tertimpa → hash `password` bisa ditebak lewat parameter pencarian. Sekarang pakai `->whitelist([...])` (UserController, DataSertifikasiController).
+- `fb_messages.no_tlp` dirender mentah di atribut `href` → stored XSS dari form publik `/meta/sukses`. Sekarang dinormalkan jadi angka + validasi regex di `metaStore`.
+- Socialite pre-hijacking (lihat 2.8).
+- `daftarSertifikasi`: input array → 500.
+
+**Bug lama yang ditemukan, belum diperbaiki (butuh keputusan, tidak ditebak):**
+- `routes/web.php`: `PesanProgramController@updateStatus` **tidak ada** padahal dipanggil JS di halaman `pesan_program/index` & `webinar_index` (ubah status inline).
+- `routes/web.php`: `/admin/getDataSertifikasi` menunjuk ke `getDataSertifikasi` (yang ada `getDataSertifikasis`).
+- `FbAdsController::update`: `$fileName` tidak terdefinisi saat tidak ada gambar baru; pola `file_exists` yang sama dengan bug artikel.
+- `GET /sertifikat/validasi/{uuid}` tidak memfilter `published` (risiko kecil: UUID acak).
+- Registrasi lokal tidak memverifikasi email (akar masalah pre-hijacking).
 
 | ID | Tugas | File utama | Estimasi | Selesai jika |
 |---|---|---|---|---|
