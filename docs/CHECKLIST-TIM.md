@@ -134,7 +134,7 @@ Uji di **staging dengan hosting yang sama** dulu bila memungkinkan; ulangi cepat
 - [ ] Satu transaksi riil kecil (mis. webinar murah): status berubah `paid_*` otomatis tanpa sentuhan admin; `storage/logs/laravel.log` memuat `Midtrans notification diproses`; `payment_synced_at` terisi.
 - [ ] Daftar → tutup popup → bayar VA belakangan: tetap `paid_*` lewat webhook.
 - [ ] Kuota promo bertambah tepat 1 saat lunas (bukan saat daftar).
-- [ ] **Race kuota promo (uji di MySQL; SQLite tidak punya kunci baris).** Buat kode promo `max_usage = 1`, lalu kirim dua pendaftaran serentak dengan kode yang sama (mis. dua tab/`curl` paralel). Hasil yang benar: satu sukses, satu ditolak *kuota habis* (422).
+- [ ] **Race kuota promo (uji di MySQL; SQLite tidak punya kunci baris).** Buat kode promo `max_usage = 1`, lalu kirim dua pendaftaran serentak dengan kode yang sama (mis. dua tab/`curl` paralel). Hasil yang benar: satu sukses, satu ditolak *kuota habis* (422). Uji yang paling ketat memakai dua sesi MySQL: sesi 1 `BEGIN` → `SELECT ... FROM promo_codes WHERE id=X FOR UPDATE` → hitung & `INSERT` pesanan → **tahan sebelum `COMMIT`**; sesi 2 menjalankan pendaftaran lewat aplikasi (harus menunggu); setelah sesi 1 `COMMIT`, sesi 2 harus ditolak. Catatan kode: query pertama di dalam transaksi `pesanProgramStore` harus tetap `lockForUpdate` (jangan menaruh SELECT biasa di atasnya), karena snapshot REPEATABLE READ InnoDB terbentuk pada SELECT biasa pertama.
 - [ ] Matikan koneksi ke Midtrans (mis. server key salah di staging) lalu daftar: tampil pesan *Pembayaran belum bisa diproses*, pesanan berstatus `canceled`, dan kuota promo tidak ikut tertahan.
 
 ### E2. Folder upload (`.htaccess`) — **tidak bisa diuji dari kode, wajib di hosting nyata**

@@ -373,7 +373,28 @@ class PageController extends Controller
         $useCode = $status === 'process_full'
             && ($request->filled('promo_code_id') || $request->filled('referral_code_id'));
 
-        $pesanProgram = DB::transaction(function () use ($request, $validate, $program, $schedule, $paymentMethod, $status, $useCode, $adminFee, &$harga) {
+        // Apakah kode ini ber-kuota? Dicek DI LUAR transaksi (autocommit), karena
+        // di InnoDB (REPEATABLE READ) SELECT biasa pertama di dalam transaksi
+        // membentuk snapshot. Jika SELECT itu terjadi sebelum kunci diperoleh,
+        // count() reservasi setelah kunci tetap memakai snapshot lama dan tidak
+        // melihat pesanan yang baru di-commit pendaftar lain, sehingga kuota
+        // tetap bisa jebol. Karena itu, di dalam transaksi query PERTAMA harus
+        // langsung lockForUpdate (locking read tidak membentuk snapshot) dan
+        // JANGAN menaruh SELECT biasa di atasnya.
+        $isPromo = $request->filled('promo_code_id');
+        $codeModelClass = $isPromo ? \App\Models\PromoCode::class : \App\Models\ReferralCode::class;
+        $codeId = $request->input($isPromo ? 'promo_code_id' : 'referral_code_id');
+        $codeText = strtoupper(trim((string) $request->input('promo_code')));
+
+        $findCode = fn (bool $lock) => $codeModelClass::query()
+            ->whereKey($codeId)
+            ->where('code', $codeText)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->first();
+
+        $needsLock = $useCode && (bool) optional($findCode(false))->max_usage;
+
+        $pesanProgram = DB::transaction(function () use ($validate, $program, $schedule, $paymentMethod, $status, $useCode, $needsLock, $isPromo, $findCode, $adminFee, &$harga) {
             $promoCodeId = null;
             $referralCodeId = null;
             $discountAmount = 0;
@@ -382,25 +403,9 @@ class PageController extends Controller
             if ($useCode) {
                 // Kode (teks) wajib dikirim dan harus cocok dengan ID hasil validasi,
                 // supaya ID promo tidak bisa ditebak-tebak tanpa mengetahui kodenya.
-                $code = strtoupper(trim((string) $request->input('promo_code')));
-                $isPromo = $request->filled('promo_code_id');
-                $model = $isPromo ? \App\Models\PromoCode::class : \App\Models\ReferralCode::class;
-                $codeId = $request->input($isPromo ? 'promo_code_id' : 'referral_code_id');
-
-                $find = fn (bool $lock) => $model::query()
-                    ->whereKey($codeId)
-                    ->where('code', $code)
-                    ->when($lock, fn ($q) => $q->lockForUpdate())
-                    ->first();
-
-                $codeModel = $find(false);
-
-                // Kode ber-kuota: ambil ulang dengan kunci baris, sehingga
-                // pendaftar lain yang memakai kode sama menunggu transaksi ini
-                // selesai dan melihat slot yang sudah terpesan.
-                if ($codeModel && $codeModel->max_usage) {
-                    $codeModel = $find(true);
-                }
+                // Kode ber-kuota: pendaftar lain yang memakai kode sama menunggu
+                // transaksi ini selesai, lalu menghitung kuota dari data terbaru.
+                $codeModel = $findCode($needsLock);
 
                 $error = $codeModel
                     ? $codeModel->getValidationError($program->id)
