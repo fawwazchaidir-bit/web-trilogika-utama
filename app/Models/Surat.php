@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\HtmlSanitizer;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -33,6 +35,17 @@ class Surat extends Model
     protected $casts = [
         'tanggal_surat' => 'date',
     ];
+
+    /**
+     * Sanitasi HTML editor saat simpan (W1: stored XSS). Berlaku untuk create/update/fill.
+     * Isi surat dirender dengan {!! !!} di halaman show dan PDF, jadi harus sudah bersih.
+     */
+    protected function isiSurat(): Attribute
+    {
+        return Attribute::make(
+            set: fn ($value) => HtmlSanitizer::clean($value, HtmlSanitizer::PROFILE_SURAT),
+        );
+    }
 
     // Relationships
     public function creator()
