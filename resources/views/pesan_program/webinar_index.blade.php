@@ -308,36 +308,6 @@
                 $(this).toggleClass('active');
             });
 
-            // Event listener dengan delegasi untuk tombol updateStatusBtn
-            $('#tbl_list tbody').on('click', '.updateStatusBtn', function (event) {
-                event.preventDefault();
-                var id = $(this).data('id');
-
-                $.ajax({
-                    url: '{{ route("admin.pesan-program.update-status", ":id") }}'.replace(':id', id),
-                    type: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                    },
-                    data: {
-                        _method: 'PATCH'
-                    },
-                    success: function (response) {
-                        $(this).toggleClass('btn-success btn-secondary');
-                        $(this).find('i').toggleClass('bi-check-square bi-square');
-                        $(this)
-                            .closest('tr')
-                            .find('.status-column')
-                            .text(function (i, text) {
-                                return text === 'paid' ? 'unpaid' : 'paid'
-                            });
-                    }.bind(this),
-                    error: function (xhr, status, error) {
-                        console.error('There has been a problem with your AJAX request:', error);
-                    }
-                });
-            });
-
         });
 
         $('body').on('click', '#btn-edit', function () {

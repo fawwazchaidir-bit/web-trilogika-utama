@@ -310,42 +310,6 @@
                 $(this).toggleClass('active');
             });
 
-            // Event listener dengan delegasi untuk tombol updateStatusBtn
-            $('#tbl_list tbody').on('click', '.updateStatusBtn', function (event) {
-                event.preventDefault(); // Mencegah tindakan default dari link
-                var id = $(this).data('id');
-
-                // Kirim permintaan AJAX untuk memperbarui status
-                $.ajax({
-                    url: '{{ route("admin.pesan-program.update-status", ":id") }}'.replace(':id', id),
-                    type: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                    },
-                    data: {
-                        _method: 'PATCH' // Menggunakan metode PUT
-                    },
-                    success: function (response) {
-                        // Toggle kelas-kelas untuk tombol
-                        $(this).toggleClass('btn-success btn-secondary');
-                        // Toggle ikon tombol
-                        $(this).find('i').toggleClass('bi-check-square bi-square');
-                        $(this)
-                            .closest('tr')
-                            .find('.status-column')
-                            .text(function (i, text) {
-                                return text === 'paid' ? 'unpaid' : 'paid'
-                            });
-
-                        // Tampilkan pesan sukses atau perbarui tampilan jika perlu
-
-                    }.bind(this), // Mengikat konteks klik tombol
-                    error: function (xhr, status, error) {
-                        console.error('There has been a problem with your AJAX request:', error);
-                    }
-                });
-            });
-
         });
 
         $('body').on('click', '#btn-edit', function () {

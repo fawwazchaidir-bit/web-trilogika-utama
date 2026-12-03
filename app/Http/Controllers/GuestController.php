@@ -200,12 +200,12 @@ class GuestController extends Controller
         $data = DataSertifikasi::where('user_id', auth()->user()->id)->first();
         // dd($data);
         if ($data == null) {
-            $schemas = Schema::with('unitKompetensis')->where('id', $id)->first();
+            $schemas = Schema::with('unitKompetensis')->where('id', $id)->firstOrFail();
             return view('guest.show_sertifikasi', compact('schemas'));
         } else if ($data->status == 'daftar') {
             return redirect('dashboard')->with('success', 'anda sudah mendaftar sertifikasi tunggu konfirmasi dari admin');
         } else {
-            $schemas = Schema::with('unitKompetensis')->where('id', $id)->first();
+            $schemas = Schema::with('unitKompetensis')->where('id', $id)->firstOrFail();
             return view('guest.show_sertifikasi', compact('schemas'));
         }
     }

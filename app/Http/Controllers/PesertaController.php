@@ -82,11 +82,6 @@ class PesertaController extends Controller
             ->with('success', 'Peserta berhasil ditambahkan');
     }
 
-    public function show(Peserta $pesertum)
-    {
-        return view('peserta.show', compact('pesertum'));
-    }
-
     public function edit(Peserta $pesertum)
     {
         // Jika request AJAX, return JSON untuk modal edit

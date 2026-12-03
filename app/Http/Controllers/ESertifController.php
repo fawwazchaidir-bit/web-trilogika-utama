@@ -229,19 +229,6 @@ class ESertifController extends Controller
     }
 
     /**
-     * Show bulk create form
-     */
-    public function bulkCreate()
-    {
-        $pesertas = Peserta::orderBy('nama')->get();
-        // program uses 'title', schema uses 'judul'
-        $programs = Program::orderBy('title')->get();
-        $schemas = Schema::orderBy('judul')->get();
-
-        return view('esertif.bulk-create', compact('pesertas', 'programs', 'schemas'));
-    }
-
-    /**
      * Process bulk create
      */
     public function bulkStore(Request $request)

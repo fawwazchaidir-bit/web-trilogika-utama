@@ -73,7 +73,7 @@ function rhBuatData(User $admin): array
         'title' => 'Program Uji Rute', 'harga' => 1000000, 'content' => 'isi', 'status' => 'active',
         'link' => 'program-uji-rute',
     ]);
-    $jadwal = $buat(ProgramSchedule::class, ['program_id' => $program->id, 'status' => 'open']);
+    $jadwal = $buat(ProgramSchedule::class, ['program_id' => $program->id, 'status' => 'open', 'start_time' => '2026-02-01 09:00:00', 'end_time' => '2026-02-02 17:00:00']);
     $category = $buat(Category::class, ['name' => 'Kategori Uji', 'slug' => 'kategori-uji']);
     $schema = $buat(Schema::class, ['jenis' => 'KKNI', 'nomor' => 'SKM-1', 'judul' => 'Skema Uji']);
     $uk = $buat(UnitKompetensi::class, [
@@ -284,4 +284,70 @@ test('perbaikan 500: route yang tidak punya halamannya sekarang 404/405, bukan 5
     ] as $url) {
         expect($this->get($url)->getStatusCode())->toBeIn([404, 405], $url);
     }
+});
+
+test('unduh PDF data sertifikasi: 404 bila ID atau data diri tidak ada, PDF bila lengkap', function () {
+    $d = rhBuatData($this->admin);
+
+    $this->get('/admin/downloadPdf/999999')->assertNotFound();
+    $this->get('/admin/downloadPdf/'.$d['tanpaDataDiri']->id)->assertNotFound();
+
+    $res = $this->get('/admin/downloadPdf/'.$d['sertifikasi']->id);
+    $res->assertOk();
+    expect($res->headers->get('content-type'))->toContain('application/pdf');
+});
+
+test('data-sertifikasi.data menunjuk method yang ada dan mengembalikan JSON DataTables', function () {
+    rhBuatData($this->admin);
+
+    $this->getJson('/admin/getDataSertifikasi?draw=1&start=0&length=10', ['X-Requested-With' => 'XMLHttpRequest'])
+        ->assertOk()
+        ->assertJsonStructure(['draw', 'recordsTotal', 'data']);
+});
+
+test('halaman daftar sertifikasi dengan skema yang tidak ada 404, bukan 500', function () {
+    $this->get('/show-sertifikasi/999999')->assertNotFound();
+});
+
+test('sertifikat kompetensi: form edit terbuka (draft maupun terbit) dan update menyimpan perubahan', function () {
+    $d = rhBuatData($this->admin);
+
+    foreach (['komp', 'kompDraft'] as $kunci) {
+        $this->get(route('admin.sertifikat-kompetensi.edit', $d[$kunci]->id))
+            ->assertOk()
+            ->assertSee('Edit Sertifikat Kompetensi');
+    }
+
+    $baru = Schema::unguarded(fn () => Schema::create(['jenis' => 'KKNI', 'nomor' => 'SKM-2', 'judul' => 'Skema Baru']));
+
+    $this->put(route('admin.sertifikat-kompetensi.update', $d['komp']->id), [
+        'peserta_id' => $d['peserta']->id,
+        'program_id' => $d['program']->id,
+        'schema_id' => $baru->id,
+        'predikat' => 'BELUM KOMPETEN',
+        'predikat_en' => 'NOT YET COMPETENT',
+        // Field yang tidak boleh diubah lewat form ini harus diabaikan.
+        'no_sertifikat' => 'DIUBAH',
+        'status' => 'draft',
+    ])->assertRedirect(route('admin.sertifikat-kompetensi.show', $d['komp']->id));
+
+    $komp = $d['komp']->fresh();
+    expect($komp->schema_id)->toBe($baru->id)
+        ->and($komp->predikat)->toBe('BELUM KOMPETEN')
+        ->and($komp->no_sertifikat)->toBe('SK/001')
+        ->and($komp->status)->toBe('published');
+
+    // Validasi: skema yang tidak ada ditolak.
+    $this->put(route('admin.sertifikat-kompetensi.update', $d['komp']->id), [
+        'peserta_id' => $d['peserta']->id, 'program_id' => $d['program']->id, 'schema_id' => 999999,
+        'predikat' => 'KOMPETEN', 'predikat_en' => 'COMPETENT',
+    ])->assertSessionHasErrors('schema_id');
+});
+
+test('halaman indeks pesanan tidak lagi memuat route update-status yang tidak ada', function () {
+    foreach (['admin.pesan-program.index', 'admin.pesan-webinar.index'] as $nama) {
+        $this->get(route($nama))->assertOk()->assertDontSee('update-status');
+    }
+
+    expect(Route::has('admin.pesan-program.update-status'))->toBeFalse();
 });

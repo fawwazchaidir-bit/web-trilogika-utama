@@ -231,16 +231,20 @@
 <main class="main">
     {{-- embed youtube --}}
 @php
-function youtubeId($url) {
-    if (!$url) return null;
+// Dibungkus function_exists agar render kedua dalam satu proses PHP (test, Octane)
+// tidak fatal "Cannot redeclare youtubeId()".
+if (! function_exists('youtubeId')) {
+    function youtubeId($url) {
+        if (!$url) return null;
 
-    preg_match(
-        '/(youtu\.be\/|youtube\.com\/(watch\?v=|embed\/))([^\&\?\/]+)/',
-        $url,
-        $matches
-    );
+        preg_match(
+            '/(youtu\.be\/|youtube\.com\/(watch\?v=|embed\/))([^\&\?\/]+)/',
+            $url,
+            $matches
+        );
 
-    return $matches[3] ?? null;
+        return $matches[3] ?? null;
+    }
 }
 @endphp
 

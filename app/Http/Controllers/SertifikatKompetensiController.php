@@ -108,6 +108,46 @@ class SertifikatKompetensiController extends Controller
         return view('sertifikat-kompetensi.show', $data);
     }
 
+    public function edit(SertifikatKompetensi $sertifikatKompetensi)
+    {
+        $pesertas = Peserta::orderBy('nama')->get();
+        $programs = Program::orderBy('title')->get();
+        $schemas = Schema::orderBy('judul')->get();
+
+        // View edit memakai nama variabel $esertif (disalin dari form e-sertifikat).
+        return view('sertifikat-kompetensi.edit', [
+            'esertif' => $sertifikatKompetensi,
+            'pesertas' => $pesertas,
+            'programs' => $programs,
+            'schemas' => $schemas,
+        ]);
+    }
+
+    public function update(Request $request, SertifikatKompetensi $sertifikatKompetensi)
+    {
+        // Sama dengan ESertifController::update: nomor, UUID, QR, status, dan tanggal terbit
+        // tidak bisa diubah dari form ini.
+        $validated = $request->validate([
+            'peserta_id' => 'required|exists:pesertas,id',
+            'program_id' => 'required|exists:programs,id',
+            'schema_id' => 'required|exists:schemas,id',
+            'predikat' => 'required|string',
+            'predikat_en' => 'required|string',
+        ]);
+
+        try {
+            $sertifikatKompetensi->update($validated);
+
+            return redirect()
+                ->route('admin.sertifikat-kompetensi.show', $sertifikatKompetensi->id)
+                ->with('success', 'Sertifikat berhasil diupdate!');
+        } catch (\Exception $e) {
+            return back()
+                ->withInput()
+                ->with('error', 'Gagal mengupdate sertifikat: ' . $e->getMessage());
+        }
+    }
+
     public function publish($id)
     {
         try {
