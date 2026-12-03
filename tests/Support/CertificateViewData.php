@@ -26,7 +26,8 @@ class CertificateViewData
             'status' => 'draft',
             'no_sertifikat' => '001/TRI/2026',
             'tanggal_terbit' => '2026-03-15',
-            // Kosong agar view menampilkan "DRAFT" (berkas storage tidak ada di test).
+            // Kosong: view yang punya cabang QR menampilkan "DRAFT". sertif-template tidak punya
+            // cabang itu dan memanggil path('storage/'); aman karena is_file() menolak direktori.
             'qr_code_path' => null,
             'peserta' => (object) ['nama' => 'Budi Santoso', 'foto' => null],
             'program' => (object) [

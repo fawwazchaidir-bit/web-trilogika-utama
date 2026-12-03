@@ -22,7 +22,9 @@ class CertificateImage
         if ($isPdfView) {
             $realPath = public_path($path);
 
-            if (file_exists($realPath)) {
+            // is_file(), bukan file_exists(): direktori (mis. 'storage/' saat QR kosong)
+            // tidak boleh dibaca sebagai gambar.
+            if (is_file($realPath)) {
                 $type = pathinfo($realPath, PATHINFO_EXTENSION);
                 $data = file_get_contents($realPath);
 
