@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Casts\KurikulumJson;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -211,6 +212,10 @@ class JsonDataSeeder extends Seeder
             // Konversi null string ke actual null
             if ($value === 'null' || $value === '') {
                 $cleaned[$key] = null;
+            }
+            // programs.kurikulum: backup lama bisa berisi JSON ter-encode ganda
+            elseif ($key === 'kurikulum' && is_string($value) && KurikulumJson::kanonik($value) !== null) {
+                $cleaned[$key] = KurikulumJson::kanonik($value);
             }
             // Handle numeric strings
             elseif (is_string($value) && is_numeric($value) && !str_contains($value, ' ')) {
