@@ -12,10 +12,9 @@ use App\Models\FbMessage;
 use App\Models\Portofolio;
 use Illuminate\Support\Facades\View;
 use Midtrans\Snap;
-use Midtrans\Config as MidtransConfig;
-use Midtrans\Transaction as MidtransTransaction;
 use App\Models\Notification;
 use App\Models\Testimonial;
+use App\Services\Payment\MidtransPaymentService;
 
 class PageController extends Controller
 {
@@ -361,10 +360,7 @@ class PageController extends Controller
 
         $totalBayar = $harga + $adminFee;
 
-        MidtransConfig::$serverKey = env('MIDTRANS_SERVER_KEY');
-        MidtransConfig::$isProduction = env('MIDTRANS_IS_PRODUCTION');
-        MidtransConfig::$isSanitized = env('MIDTRANS_IS_SANITIZED');
-        MidtransConfig::$is3ds = env('MIDTRANS_IS_3DS');
+        // Konfigurasi Midtrans di-set sekali di AppServiceProvider (config/midtrans.php)
 
         // Handle promo code (discount) or referral code (cashback) - ONLY for FULL payment
         $promoCodeId = null;
@@ -372,27 +368,43 @@ class PageController extends Controller
         $discountAmount = 0;
         $cashbackAmount = 0;
 
-        // Promo/Referral code only applies to FULL payment, not DP
-        if ($status === 'process_full') {
-            // Check promo code first (direct discount)
+        // Promo/Referral code only applies to FULL payment, not DP.
+        // Kuota kode TIDAK dihitung di sini; dihitung saat pembayaran lunas
+        // (MidtransPaymentService::countCodeUsage). Selama belum dibayar,
+        // pesanan hanya "memesan" slot kuota (lihat ReservesUsageQuota).
+        if ($status === 'process_full' && ($request->filled('promo_code_id') || $request->filled('referral_code_id'))) {
+            // Kode (teks) wajib dikirim dan harus cocok dengan ID hasil validasi,
+            // supaya ID promo tidak bisa ditebak-tebak tanpa mengetahui kodenya.
+            $code = strtoupper(trim((string) $request->input('promo_code')));
+
             if ($request->filled('promo_code_id')) {
-                $promo = \App\Models\PromoCode::find($request->input('promo_code_id'));
-                if ($promo && $promo->isValid()) {
-                    $promoCodeId = $promo->id;
-                    $discountAmount = ceil($promo->calculateDiscount($harga));
-                    $harga = ceil(max(0, $harga - $discountAmount));
-                    $promo->incrementUsage();
+                $promo = \App\Models\PromoCode::query()
+                    ->whereKey($request->input('promo_code_id'))
+                    ->where('code', $code)
+                    ->first();
+
+                $error = $promo ? $promo->getValidationError($program->id) : 'Kode promo tidak valid, silakan terapkan ulang.';
+                if ($error) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['promo_code' => $error]);
                 }
-            }
-            // Check referral code (cashback for owner, no discount for user)
-            elseif ($request->filled('referral_code_id')) {
-                $referral = \App\Models\ReferralCode::find($request->input('referral_code_id'));
-                if ($referral && $referral->isValid()) {
-                    $referralCodeId = $referral->id;
-                    // Cashback dihitung untuk pemilik kode, bukan user yang mendaftar
-                    $cashbackAmount = ceil($referral->calculateDiscount($harga));
-                    $referral->incrementUsage();
+
+                $promoCodeId = $promo->id;
+                $discountAmount = ceil($promo->calculateDiscount($harga));
+                $harga = ceil(max(0, $harga - $discountAmount));
+            } else {
+                $referral = \App\Models\ReferralCode::query()
+                    ->whereKey($request->input('referral_code_id'))
+                    ->where('code', $code)
+                    ->first();
+
+                $error = $referral ? $referral->getValidationError($program->id) : 'Kode referral tidak valid, silakan terapkan ulang.';
+                if ($error) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['promo_code' => $error]);
                 }
+
+                $referralCodeId = $referral->id;
+                // Cashback dihitung untuk pemilik kode, bukan user yang mendaftar
+                $cashbackAmount = ceil($referral->calculateDiscount($harga));
             }
         }
 
@@ -471,7 +483,6 @@ class PageController extends Controller
                 'snap_token' => $snapToken,
                 'redirect_url' => route('pay.program', $pesanProgram->uuid),
                 'order_id' => $pesanProgram->uuid,
-                'pesan_program_id' => $pesanProgram->id,
             ]);
         }
 
@@ -497,40 +508,21 @@ class PageController extends Controller
         return view('guest.payment', compact(['pesanProgram', 'program']));
     }
 
-    public function paySuccess(PesanProgram $pesanProgram)
+    /**
+     * Dipanggil browser setelah popup Midtrans selesai (onSuccess/onPending).
+     * Status TIDAK diambil dari browser; server mengecek langsung ke API
+     * Midtrans, sehingga status langsung ter-update tanpa verifikasi manual
+     * walaupun webhook Midtrans terlambat/gagal terkirim.
+     */
+    public function paySuccess(PesanProgram $pesanProgram, MidtransPaymentService $payments)
     {
-        $statusBefore = $pesanProgram->status;
+        $result = $payments->sync($pesanProgram);
 
-        if ($pesanProgram->status == 'process_full') {
-            $pesanProgram->update([
-                'status' => 'paid_full',
-            ]);
-        } else {
-            $pesanProgram->update([
-                'status' => 'paid_dp',
-            ]);
-        }
-
-        // --- LMS Integration Logic (DISABLED - Admin handles enrollment manually) ---
-        // Auto-enrollment dimatikan agar admin bisa melihat credentials user baru
-        // dan memberikannya ke user secara manual via halaman LMS Enrollment.
-        // 
-        // if (in_array($pesanProgram->status, ['paid_full', 'paid_dp']) && !in_array($statusBefore, ['paid_full', 'paid_dp'])) {
-        //     $program = $pesanProgram->program;
-        //     if ($program && $program->lms_course_id) {
-        //         try {
-        //             $lmsService = new \App\Services\LmsService();
-        //             $result = $lmsService->enrollUser([...]);
-        //         } catch (\Exception $e) {
-        //             \Log::error('Auto enrollment error: ' . $e->getMessage());
-        //         }
-        //     }
-        // }
-        // -----------------------------
-
-        // $pesanProgram->update([
-        //     'status' => $pesanProgram->status == 'process_dp' ? 'paid_dp' : 'paid_full',
-        // ]);
+        return response()->json([
+            'result' => $result,
+            'status' => $pesanProgram->status,
+            'paid' => in_array($pesanProgram->status, MidtransPaymentService::PAID_STATUSES, true),
+        ]);
     }
 
     public function paymentMethod()

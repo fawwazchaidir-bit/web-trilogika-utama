@@ -47,3 +47,11 @@ Route::get('/lms/certificates/validate/{uuid}', [\App\Http\Controllers\API\LmsCe
 // LMS Webhook - receive course updates from LMS (secured by X-LMS-Signature header)
 Route::post('/webhooks/lms/course-update', [\App\Http\Controllers\Api\LmsWebhookController::class, 'handleCourseUpdate']);
 
+// Midtrans HTTP Notification (webhook). Diverifikasi dengan signature_key,
+// lalu status diambil ulang dari API Midtrans. Tanpa CSRF/session.
+// Limit default grup api (60/menit) diganti limit khusus supaya notifikasi
+// Midtrans tidak tertahan saat trafik ramai.
+Route::post('/payments/midtrans/notification', \App\Http\Controllers\Payment\MidtransNotificationController::class)
+    ->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class.':api')
+    ->middleware('throttle:600,1')
+    ->name('midtrans.notification');

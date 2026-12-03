@@ -382,7 +382,7 @@
                                         <input type="hidden" name="referral_code_id" id="referral_code_id" value="">
                                         <input type="hidden" name="promo_code_id" id="promo_code_id" value="">
                                         <div class="input-group">
-                                            <input type="text" class="form-control" id="promo_code_input"
+                                            <input type="text" class="form-control" id="promo_code_input" name="promo_code"
                                                 placeholder="Masukkan kode promo" maxlength="50"
                                                 style="text-transform: uppercase;">
                                             <button type="button" class="btn btn-outline-primary" id="btn-apply-promo"
@@ -583,7 +583,7 @@
 @endsection
 @section('script')
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="{{ env('MIDTRANS_URI') }}" data-client-key="{{ env('MIDTRANS_CLIENT_KEY') }}"></script>
+    <script src="{{ config('midtrans.snap_url') }}" data-client-key="{{ config('midtrans.client_key') }}"></script>
     <script>
         // State untuk promo code
         let currentPromo = null;
@@ -695,7 +695,7 @@
                             }
 
                             // Update status pembayaran
-                            fetch(`/pay-success/${data.pesan_program_id}`, {
+                            fetch(`/pay-success/${data.order_id}`, {
                                 method: 'POST',
                                 headers: {
                                     'Content-Type': 'application/json',

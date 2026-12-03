@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Models\PesanProgram;
+use App\Observers\PesanProgramObserver;
+use App\Services\Payment\MidtransPaymentService;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\ServiceProvider;
 
@@ -12,7 +15,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(MidtransPaymentService::class);
     }
 
     /**
@@ -20,7 +23,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
         Paginator::useBootstrapFive();
+
+        MidtransPaymentService::configure();
+
+        PesanProgram::observe(PesanProgramObserver::class);
     }
 }

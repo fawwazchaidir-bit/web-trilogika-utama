@@ -3,12 +3,13 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Models\Concerns\ReservesUsageQuota;
 use Illuminate\Database\Eloquent\Model;
 use Carbon\Carbon;
 
 class ReferralCode extends Model
 {
-    use HasFactory;
+    use HasFactory, ReservesUsageQuota;
 
     protected $fillable = [
         'code',
@@ -87,12 +88,9 @@ class ReferralCode extends Model
         return min($this->value, $price); // Tidak boleh lebih dari harga
     }
 
-    /**
-     * Increment used_count
-     */
-    public function incrementUsage()
+    protected function usageForeignKey(): string
     {
-        $this->increment('used_count');
+        return 'referral_code_id';
     }
 
     /**
@@ -104,17 +102,6 @@ class ReferralCode extends Model
             return false;
         }
         return Carbon::now()->greaterThan($this->expired_at);
-    }
-
-    /**
-     * Check if usage limit reached
-     */
-    public function isUsageLimitReached()
-    {
-        if (!$this->max_usage) {
-            return false; // No limit
-        }
-        return $this->used_count >= $this->max_usage;
     }
 
     /**

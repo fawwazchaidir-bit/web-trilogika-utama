@@ -88,7 +88,11 @@ Route::get('/metamassage', function () {
 Route::get('/daftar/{link}', [PageController::class, 'mendaftarProgram'])->name('mendaftar.program');
 Route::post('/pesan-program/store', [PageController::class, 'pesanProgramStore'])->name('pesan.program.store');
 Route::get('/pay-program/{uuid}', [PageController::class, 'payProgram'])->name('pay.program');
-Route::post('/pay-success/{pesanProgram}', [PageController::class, 'paySuccess'])->name('pay.success');
+// Dipanggil browser setelah popup Midtrans selesai. Endpoint ini TIDAK lagi
+// mempercayai browser: server mengecek status langsung ke API Midtrans.
+Route::post('/pay-success/{pesanProgram:uuid}', [PageController::class, 'paySuccess'])
+    ->middleware('throttle:20,1')
+    ->name('pay.success');
 Route::get('/payment-method', [PageController::class, 'paymentMethod'])->name('payment.method');
 Route::get('/gallery', [PageController::class, 'gallery'])->name('page.gallery');
 // API untuk validasi kode promo (publik, tanpa auth)
