@@ -213,8 +213,8 @@ class GuestController extends Controller
     public function daftarSertifikasi(Request $request)
     {
         $sertifikasi = $request->validate([
-            'tujuan' => 'required',
-            'schema_id' => ['required', Rule::exists('schemas', 'id')->whereNull('deleted_at')],
+            'tujuan' => 'required|string|max:255',
+            'schema_id' => ['required', 'integer', Rule::exists('schemas', 'id')->whereNull('deleted_at')],
         ]);
 
         // Ambil schema sesuai id yang dipilih (bukan schema pertama di tabel)

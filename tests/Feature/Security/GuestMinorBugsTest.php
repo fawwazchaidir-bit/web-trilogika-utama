@@ -98,6 +98,24 @@ class GuestMinorBugsTest extends TestCase
         $this->assertSame(0, DataSertifikasi::count());
     }
 
+    public function test_daftar_sertifikasi_input_array_ditolak_422_bukan_500(): void
+    {
+        $user = User::factory()->create();
+        $schema = $this->buatSchema('Skema Array');
+
+        $this->actingAs($user)->postJson(route('daftar.sertifikasi'), [
+            'tujuan' => 'sertifikasi',
+            'schema_id' => [$schema->id, $schema->id],
+        ])->assertStatus(422)->assertJsonValidationErrors('schema_id');
+
+        $this->actingAs($user)->postJson(route('daftar.sertifikasi'), [
+            'tujuan' => ['x'],
+            'schema_id' => $schema->id,
+        ])->assertStatus(422)->assertJsonValidationErrors('tujuan');
+
+        $this->assertDatabaseCount('data_sertifikasis', 0);
+    }
+
     public function test_method_mati_page_controller_sudah_dihapus(): void
     {
         $this->assertFalse(method_exists(PageController::class, 'edit'));
