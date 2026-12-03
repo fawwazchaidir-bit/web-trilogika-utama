@@ -108,8 +108,22 @@ class SertifikatKompetensiController extends Controller
         return view('sertifikat-kompetensi.show', $data);
     }
 
+    /**
+     * Sertifikat yang sudah di-ACC (published) nomor, UUID, dan QR-nya dipakai verifikasi
+     * publik, jadi isinya hanya boleh diubah super-admin (pihak yang berwenang ACC).
+     * Admin biasa tetap boleh mengubah draft.
+     */
+    private function pastikanBolehDiubah(SertifikatKompetensi $sertifikat): void
+    {
+        if ($sertifikat->status === 'published' && ! auth()->user()?->hasRole('super-admin')) {
+            abort(403, 'Sertifikat yang sudah terbit hanya dapat diubah oleh super-admin.');
+        }
+    }
+
     public function edit(SertifikatKompetensi $sertifikatKompetensi)
     {
+        $this->pastikanBolehDiubah($sertifikatKompetensi);
+
         $pesertas = Peserta::orderBy('nama')->get();
         $programs = Program::orderBy('title')->get();
         $schemas = Schema::orderBy('judul')->get();
@@ -125,6 +139,8 @@ class SertifikatKompetensiController extends Controller
 
     public function update(Request $request, SertifikatKompetensi $sertifikatKompetensi)
     {
+        $this->pastikanBolehDiubah($sertifikatKompetensi);
+
         // Sama dengan ESertifController::update: nomor, UUID, QR, status, dan tanggal terbit
         // tidak bisa diubah dari form ini.
         $validated = $request->validate([
