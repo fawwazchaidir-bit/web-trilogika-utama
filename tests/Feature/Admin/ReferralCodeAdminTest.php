@@ -101,7 +101,7 @@ class ReferralCodeAdminTest extends TestCase
         $this->assertSame(
             '<div class="btn-group">'
             .'<a href="'.route('admin.referral-code.edit', $budi['id']).'" class="btn btn-sm btn-warning" title="Edit"><i class="bi bi-pencil"></i></a>'
-            .'<button type="button" class="btn btn-sm btn-info" onclick="resetPassword('.$pemilik->id.', \'Budi Santoso\')" title="Reset Password"><i class="bi bi-key"></i></button>'
+            .'<button type="button" class="btn btn-sm btn-info" data-id="'.$pemilik->id.'" data-name="Budi Santoso" onclick="resetPassword(this.dataset.id, this.dataset.name)" title="Reset Password"><i class="bi bi-key"></i></button>'
             .'<button type="button" class="btn btn-sm btn-danger" onclick="deleteReferral('.$budi['id'].')" title="Hapus"><i class="bi bi-trash"></i></button>'
             .'</div>',
             $budi['action']

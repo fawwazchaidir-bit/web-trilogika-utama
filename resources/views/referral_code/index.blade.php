@@ -122,7 +122,7 @@
                         { data: 'code', name: 'code' },
                         { data: 'name', name: 'name' },
                         { data: 'value_formatted', name: 'value' },
-                        { data: 'owner_name', name: 'owner.nama' },
+                        { data: 'owner_name', name: 'user.name' },
                         { data: 'used_count', name: 'used_count' },
                         { data: 'status_badge', name: 'is_active' },
                         { data: 'creator_name', name: 'creator.name' },

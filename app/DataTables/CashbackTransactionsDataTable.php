@@ -21,8 +21,15 @@ class CashbackTransactionsDataTable
 
         return DataTables::of($data)
             ->addIndexColumn()
+            // Whitelist (bukan blacklist): hanya kolom yang tampil yang boleh dicari/diurutkan, sehingga
+            // hash password (referralCode.user.password, dst.) tidak bisa dijadikan oracle pencarian
+            ->whitelist([
+                'nama', 'email', 'program.title', 'referralCode.code',
+                'referralCode.user.name', 'referralCode.user.email',
+                'cashback_amount', 'status', 'cashback_transferred', 'created_at',
+            ])
             ->addColumn('user_info', function ($row) {
-                return $row->nama.'<br><small class="text-muted">'.$row->email.'</small>';
+                return e($row->nama).'<br><small class="text-muted">'.e($row->email).'</small>';
             })
             ->addColumn('program_name', function ($row) {
                 return $row->program->title ?? '-';
@@ -34,7 +41,7 @@ class CashbackTransactionsDataTable
                 if ($row->referralCode && $row->referralCode->user) {
                     $owner = $row->referralCode->user;
 
-                    return $owner->name.'<br><small class="text-muted">'.$owner->email.'</small>';
+                    return e($owner->name).'<br><small class="text-muted">'.e($owner->email).'</small>';
                 }
 
                 return '<span class="text-muted">Belum ditentukan</span>';

@@ -16,6 +16,12 @@ class ReferralCodeDataTable
 
         return DataTables::of($data)
             ->addIndexColumn()
+            // Whitelist (bukan blacklist): hanya kolom yang tampil yang boleh dicari/diurutkan, sehingga
+            // hash password (user.password, creator.password) tidak bisa dijadikan oracle lewat nama berprefiks
+            ->whitelist([
+                'code', 'name', 'value', 'used_count', 'is_active',
+                'user.name', 'user.email', 'creator.name',
+            ])
             ->addColumn('type_badge', function ($row) {
                 if ($row->type === 'discount') {
                     return '<span class="badge bg-success">Diskon</span>';
@@ -42,7 +48,7 @@ class ReferralCodeDataTable
             })
             ->addColumn('owner_name', function ($row) {
                 if ($row->user) {
-                    return $row->user->name.'<br><small class="text-muted">'.$row->user->email.'</small>';
+                    return e($row->user->name).'<br><small class="text-muted">'.e($row->user->email).'</small>';
                 }
 
                 return '<span class="text-muted">-</span>';
@@ -52,7 +58,8 @@ class ReferralCodeDataTable
                 $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" onclick="deleteReferral('.$row->id.')" title="Hapus"><i class="bi bi-trash"></i></button>';
                 $resetPwdBtn = '';
                 if ($row->user) {
-                    $resetPwdBtn = '<button type="button" class="btn btn-sm btn-info" onclick="resetPassword('.$row->user->id.', \''.addslashes($row->user->name).'\')" title="Reset Password"><i class="bi bi-key"></i></button>';
+                    // Nama pemilik tidak boleh disisipkan ke JavaScript inline: lewat atribut data-* yang di-escape
+                    $resetPwdBtn = '<button type="button" class="btn btn-sm btn-info" data-id="'.(int) $row->user->id.'" data-name="'.e($row->user->name).'" onclick="resetPassword(this.dataset.id, this.dataset.name)" title="Reset Password"><i class="bi bi-key"></i></button>';
                 }
 
                 return '<div class="btn-group">'.$editBtn.$resetPwdBtn.$deleteBtn.'</div>';

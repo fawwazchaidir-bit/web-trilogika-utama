@@ -69,7 +69,7 @@ class CashbackReportController extends Controller
             ->addIndexColumn()
             ->addColumn('owner_name', function ($row) {
                 if ($row->user) {
-                    return $row->user->name ?? '-';
+                    return e($row->user->name ?? '-');
                 }
                 return '<span class="text-muted">Tidak ada pemilik</span>';
             })
