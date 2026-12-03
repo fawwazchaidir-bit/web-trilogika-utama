@@ -51,7 +51,7 @@ class FbMessageController extends Controller
             ->addColumn('action', function ($row) {
                 $button = '
                 <div class="btn-group">
-                <a href="https://wa.me/'.$row->no_tlp.'?text=' . urlencode("Halo, Selamat Pagi Bapak/Ibu " . $row->name . ", perkenalkan saya <<Nama CS>> , apakah ada yang bisa kami bantu untuk informasi program " . $row->fbads?->title) . '" target="_blank" class="btn icon btn-success" target="_blank"><i class="bi bi-whatsapp"></i></a>';
+                <a href="https://wa.me/'.preg_replace('/\D+/', '', (string) $row->no_tlp).'?text=' . urlencode("Halo, Selamat Pagi Bapak/Ibu " . $row->name . ", perkenalkan saya <<Nama CS>> , apakah ada yang bisa kami bantu untuk informasi program " . $row->fbads?->title) . '" target="_blank" class="btn icon btn-success" target="_blank"><i class="bi bi-whatsapp"></i></a>';
                 if ($row->status == 'uncheck') {
                     $button .= '<a href="#" class="btn icon btn-secondary btn-status" data-id=' . $row->id . '><i class="bi bi-x-circle"></i></a>';
                 } else {

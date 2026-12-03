@@ -123,6 +123,32 @@ class FbMessageDataTableTest extends TestCase
         $this->assertStringContainsString('wa.me/62811', $rows[0]['action']);
     }
 
+    public function test_no_tlp_berisi_payload_atribut_tidak_menjadi_xss_di_kolom_aksi(): void
+    {
+        FbMessage::create([
+            'fbads_id' => 9999, 'name' => 'Lead Jahat',
+            'no_tlp' => '6281" onmouseover="alert(document.cookie)" x="', 'instansi' => 'PT X',
+        ]);
+
+        $rows = $this->assertStrukturDt($this->ambilDt('/admin/fbMessage', $this->paramDt($this->kolom(), 0, 50, 'Jahat')), 15, 1, 1);
+
+        $this->assertStringContainsString('href="https://wa.me/6281?text=', $rows[0]['action']);
+        $this->assertStringNotContainsString('onmouseover', $rows[0]['action']);
+    }
+
+    public function test_meta_store_menolak_nomor_telepon_bukan_angka(): void
+    {
+        $iklan = \App\Models\FbAds::first();
+        $payload = ['fbads_id' => $iklan->id, 'name' => 'Penyerang', 'institution' => 'PT X'];
+
+        $this->postJson('/meta/sukses', $payload + ['phone' => '6281" onmouseover="alert(1)" x="'])
+            ->assertStatus(422)->assertJsonValidationErrors('phone');
+        $this->assertDatabaseMissing('fb_messages', ['name' => 'Penyerang']);
+
+        $this->postJson('/meta/sukses', $payload + ['phone' => '+6281234567890'])->assertOk();
+        $this->assertDatabaseHas('fb_messages', ['name' => 'Penyerang', 'no_tlp' => '+6281234567890']);
+    }
+
     public function test_non_ajax_menampilkan_view_dan_view_server_side(): void
     {
         $this->actingAs($this->admin)->get('/admin/fbMessage')->assertOk()->assertViewIs('fbMessage.index');

@@ -92,6 +92,43 @@ class AdminDataTablesTest extends TestCase
         $this->assertStringNotContainsString('"password"', implode("\n", $this->sqlLog));
     }
 
+    public static function urlUserProvider(): array
+    {
+        return [
+            'index' => ['/admin/user'],
+            'get-user' => ['/admin/get-user'],
+        ];
+    }
+
+    /**
+     * Nama kolom berprefiks tabel (users.password) dulu lolos dari blacklist. Password
+     * diset lewat DB::table karena cast "hashed" di model meng-hash ulang nilai dari model.
+     *
+     * @dataProvider urlUserProvider
+     */
+    public function test_user_password_tidak_bisa_dicari_lewat_nama_kolom_berprefiks(string $url): void
+    {
+        $this->buatDataPengguna(6);
+        // Pengguna-03 (alumni) dan -02 (admin) -> role id 2 ikut terjangkau di /admin/get-user
+        \Illuminate\Support\Facades\DB::table('users')->where('email', 'pengguna3@example.com')
+            ->update(['password' => 'ZZQ-UNIQUE-HASH-123', 'remember_token' => 'ZZQ-UNIQUE-TOKEN-456']);
+
+        foreach (['password', 'users.password', '`users`.`password`', 'remember_token', 'users.remember_token'] as $nama) {
+            $kolom = array_merge($this->kolomUser(), [['data' => $nama]]);
+            $res = $this->ambilDt($url, $this->paramDt($kolom, 0, 10, 'ZZQ-UNIQUE'));
+            $res->assertOk();
+            $this->assertSame(0, $res->json('recordsFiltered'), "kolom {$nama} tidak boleh bisa dicari");
+            $this->assertEmpty($res->json('data'));
+
+            // Pencarian per kolom (columns[i][search][value]) juga ditutup
+            $param = $this->paramDt($kolom, 0, 10);
+            $param['columns'][count($kolom) - 1]['search']['value'] = 'ZZQ-UNIQUE';
+            // Kolom terlarang diabaikan: hasil tidak boleh menyempit (menyempit = oracle hash)
+            $res = $this->ambilDt($url, $param);
+            $this->assertSame($res->json('recordsTotal'), $res->json('recordsFiltered'), "pencarian per kolom {$nama}");
+        }
+    }
+
     public function test_get_user_hanya_user_dengan_role_id_2(): void
     {
         $this->buatDataPengguna(12);
@@ -365,5 +402,26 @@ class AdminDataTablesTest extends TestCase
         // Pengurutan/pencarian tidak mengacu ke kolom turunan
         $this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 10, 'Asesi', 6, 'asc'));
         $this->assertSqlTanpaKolomTurunan(['DT_RowIndex', '"action"']);
+    }
+
+    /** Query memakai users.* lewat join: hash password tidak boleh ikut bisa dicari. */
+    public function test_data_sertifikasi_password_tidak_bisa_dicari(): void
+    {
+        $this->buatDataSertifikasi(4);
+        \Illuminate\Support\Facades\DB::table('users')->where('email', 'asesi2@example.com')
+            ->update(['password' => 'ZZQ-UNIQUE-HASH-123', 'remember_token' => 'ZZQ-UNIQUE-TOKEN-456']);
+        Route::middleware(['web', 'auth'])->get('/_uji/data-sertifikasi', [DataSertifikasiController::class, 'getDataSertifikasis']);
+
+        foreach (['password', 'users.password', 'remember_token', 'users.remember_token'] as $nama) {
+            $kolom = [['data' => 'DT_RowIndex'], ['data' => 'name'], ['data' => $nama]];
+            $res = $this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 10, 'ZZQ-UNIQUE'));
+            $res->assertOk();
+            $this->assertSame(0, $res->json('recordsFiltered'), "kolom {$nama} tidak boleh bisa dicari");
+
+            $param = $this->paramDt($kolom, 0, 10);
+            $param['columns'][2]['search']['value'] = 'ZZQ-UNIQUE';
+            $res = $this->ambilDt('/_uji/data-sertifikasi', $param);
+            $this->assertSame($res->json('recordsTotal'), $res->json('recordsFiltered'), "pencarian per kolom {$nama}");
+        }
     }
 }

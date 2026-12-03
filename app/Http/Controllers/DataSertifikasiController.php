@@ -96,7 +96,8 @@ class DataSertifikasiController extends Controller
 
             return datatables()->eloquent($datas)
                 ->addIndexColumn()
-                ->blacklist(['DT_RowIndex'])
+                // Whitelist: query memakai users.* lewat join, jadi password/remember_token tidak boleh bisa dicari
+                ->whitelist(['name', 'email', 'judul_schema', 'nomor_schema', 'tujuan', 'status'])
                 // Kolom alias hasil join tidak ada di tabel users: cari/urutkan lewat kolom aslinya
                 ->filterColumn('judul_schema', fn ($q, $k) => $q->where('schemas.judul', 'like', "%{$k}%"))
                 ->filterColumn('nomor_schema', fn ($q, $k) => $q->where('schemas.nomor', 'like', "%{$k}%"))

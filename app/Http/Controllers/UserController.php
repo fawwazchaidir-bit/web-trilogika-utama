@@ -19,7 +19,9 @@ class UserController extends Controller
             $users = User::with('roles')->select('users.*');
             return datatables()->eloquent($users)
             ->addIndexColumn()
-            ->blacklist(['DT_RowIndex', 'password', 'remember_token'])
+            // Whitelist (bukan blacklist): hanya kolom yang tampil yang boleh dicari, sehingga
+            // password/remember_token tidak bisa dijadikan oracle lewat nama berprefiks (users.password)
+            ->whitelist(['name', 'email'])
             ->order(function ($q) {
                 DataTableOrder::apply($q, [
                     'name' => 'users.name $1',
@@ -219,7 +221,9 @@ class UserController extends Controller
 
             return datatables()->eloquent($users)
                 ->addIndexColumn()
-                ->blacklist(['DT_RowIndex', 'password', 'remember_token'])
+                // Whitelist (bukan blacklist): hanya kolom yang tampil yang boleh dicari, sehingga
+            // password/remember_token tidak bisa dijadikan oracle lewat nama berprefiks (users.password)
+            ->whitelist(['name', 'email'])
                 ->order(function ($q) {
                     DataTableOrder::apply($q, [
                         'name' => 'users.name $1',
