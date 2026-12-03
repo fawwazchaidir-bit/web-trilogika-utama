@@ -180,28 +180,16 @@
                                     <div class="mb-3">
                                         <label class="form-label">Jadwal *</label>
 
-                                        @php
-                                            use Carbon\Carbon;
-                                            $now = Carbon::now();
-                                        @endphp
-
                                         <select name="program_schedule_id" class="form-select" required>
                                             <option value="" disabled {{ !$selectedScheduleId ? 'selected' : '' }}>
                                                 Pilih jadwal</option>
 
+                                            {{-- $schedules sudah difilter di CheckoutController::form (hanya jadwal yang masih terbuka). --}}
                                             @foreach ($schedules as $schedule)
-                                                @php
-                                                    $isExpired =
-                                                        $schedule->end_time &&
-                                                        Carbon::parse($schedule->end_time)->lt($now);
-                                                    $isSelected = $selectedScheduleId == $schedule->id;
-                                                @endphp
-
-                                                <option value="{{ $schedule->id }}" {{ $isExpired ? 'disabled' : '' }} {{ $isSelected && !$isExpired ? 'selected' : '' }}>
+                                                <option value="{{ $schedule->id }}" {{ $selectedScheduleId == $schedule->id ? 'selected' : '' }}>
                                                     {{ optional($schedule->start_time)->format('d M Y H:i') }}
                                                     -
                                                     {{ optional($schedule->end_time)->format('d M Y H:i') }}
-                                                    {{ $isExpired ? '(Ditutup)' : '' }}
                                                 </option>
                                             @endforeach
                                         </select>

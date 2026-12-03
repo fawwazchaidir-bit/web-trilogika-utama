@@ -29,14 +29,15 @@ class CreateRegistration
         $program = Program::with('schedules')->find($data['id_program']);
         $schedule = $program?->schedules->firstWhere('id', $data['program_schedule_id']);
 
-        if (! $program || ! $schedule || $schedule->status !== 'open') {
+        if (! $program || ! $schedule) {
             abort(404);
         }
 
-        // Program nonaktif tidak bisa didaftar: sama dengan halaman publik (CheckoutController::form)
-        // yang menutup pendaftaran bila status bukan 'active'. Tanpa ini request langsung ke server
-        // tetap membuat pesanan (termasuk lunas gratis lewat promo 100%) pada program yang ditutup.
-        if ($program->status !== 'active') {
+        // Pendaftaran ditolak bila program nonaktif ATAU jadwal yang dipilih tidak terbuka
+        // (status bukan 'open' atau end_time sudah lewat). Aturannya sama dengan halaman publik
+        // (Program::isScheduleOpenForRegistration); tanpa ini request langsung ke server tetap
+        // membuat pesanan (termasuk lunas gratis lewat promo 100%) pada program/jadwal yang ditutup.
+        if (! $program->isScheduleOpenForRegistration($schedule)) {
             abort(404);
         }
 

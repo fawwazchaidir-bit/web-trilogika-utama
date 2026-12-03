@@ -96,10 +96,8 @@ class Program extends Model
      */
     public function getNearestScheduleAttribute(): ?ProgramSchedule
     {
-        $now = Carbon::now();
-
         return $this->activeSchedules
-            ->filter(fn ($schedule) => $schedule->end_time && $now->lte($schedule->end_time))
+            ->filter(fn (ProgramSchedule $schedule) => $schedule->isOpenForRegistration())
             ->sortBy('start_time')
             ->first();
     }
@@ -124,11 +122,28 @@ class Program extends Model
     }
 
     /**
-     * Apakah pendaftaran untuk jadwal ini masih dibuka (program aktif dan jadwal belum berakhir).
+     * Apakah pendaftaran untuk jadwal ini masih dibuka: program aktif DAN jadwal terbuka
+     * (ProgramSchedule::isOpenForRegistration: status open, end_time NULL atau belum lewat).
+     * Dipakai server (CreateRegistration) dan halaman publik agar aturannya satu.
      */
     public function isScheduleOpenForRegistration(ProgramSchedule $schedule): bool
     {
-        return $this->status === 'active' && $schedule->end_time && Carbon::now()->lte($schedule->end_time);
+        return $this->status === 'active' && $schedule->isOpenForRegistration();
+    }
+
+    /**
+     * Jadwal yang boleh ditawarkan pada form pendaftaran, urut start_time.
+     *
+     * @return \Illuminate\Support\Collection<int, ProgramSchedule>
+     */
+    public function registrationSchedules(): \Illuminate\Support\Collection
+    {
+        return $this->schedules()
+            ->where('status', 'open')
+            ->orderBy('start_time')
+            ->get()
+            ->filter(fn (ProgramSchedule $schedule) => $this->isScheduleOpenForRegistration($schedule))
+            ->values();
     }
 
     /**
