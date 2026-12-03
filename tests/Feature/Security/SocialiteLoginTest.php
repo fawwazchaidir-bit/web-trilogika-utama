@@ -179,6 +179,42 @@ class SocialiteLoginTest extends TestCase
         $this->assertSame(1, User::count());
     }
 
+    public function test_akun_lokal_belum_terverifikasi_di_link_dengan_password_dicabut(): void
+    {
+        // Skenario pre-hijacking: penyerang mendaftar lokal dengan email korban.
+        $akun = User::factory()->unverified()->create([
+            'email' => 'korban@example.test',
+            'password' => 'password-penyerang',
+        ]);
+        $akun->assignRole('guest');
+
+        $this->mockGoogle($this->googleUser('korban@example.test', true, 'g-korban'));
+        $this->get('/auth/google/callback')->assertRedirect(route('dashboard'));
+
+        $akun->refresh();
+        $this->assertAuthenticatedAs($akun);
+        $this->assertNotNull($akun->email_verified_at);
+        $this->assertNull($akun->password);
+        $this->assertDatabaseHas('social_accounts', ['user_id' => $akun->id, 'provider_id' => 'g-korban']);
+
+        // Penyerang tidak bisa lagi login dengan password lama.
+        auth()->logout();
+        $this->post('/login', ['email' => 'korban@example.test', 'password' => 'password-penyerang']);
+        $this->assertGuest();
+    }
+
+    public function test_akun_lokal_terverifikasi_di_link_tanpa_mencabut_password(): void
+    {
+        $akun = User::factory()->create(['email' => 'sah@example.test', 'password' => 'password-sah']);
+        $akun->assignRole('guest');
+        $hash = $akun->password;
+
+        $this->mockGoogle($this->googleUser('sah@example.test', true, 'g-sah'));
+        $this->get('/auth/google/callback')->assertRedirect(route('dashboard'));
+
+        $this->assertSame($hash, $akun->fresh()->password);
+    }
+
     public function test_akun_lama_tanpa_role_di_link_tapi_tidak_dapat_role_guest(): void
     {
         $lama = User::factory()->create(['email' => 'tanparole@example.test']);

@@ -7,6 +7,7 @@ use App\Models\SocialAccount;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
 
 class SocialiteController extends Controller
@@ -81,6 +82,19 @@ class SocialiteController extends Controller
                 // (admin, super-admin, dll.) dan TIDAK diberi role tambahan apa pun.
                 if ($user->roles->pluck('name')->diff(self::LINKABLE_ROLES)->isNotEmpty()) {
                     return null;
+                }
+
+                // Pencegahan pre-hijacking: pendaftaran lokal tidak memverifikasi email,
+                // jadi akun yang belum terverifikasi bisa dibuat pihak lain dengan email
+                // korban. Saat di-link ke Google (email terverifikasi di sisi provider),
+                // akun ditandai terverifikasi dan password lokal dicabut (pemilik sah
+                // bisa mengatur ulang lewat "Lupa password"), serta token remember dirotasi.
+                if ($user->email_verified_at === null) {
+                    $user->forceFill([
+                        'email_verified_at' => now(),
+                        'password' => null,
+                        'remember_token' => Str::random(60),
+                    ])->save();
                 }
             } else {
                 $user = User::create([
