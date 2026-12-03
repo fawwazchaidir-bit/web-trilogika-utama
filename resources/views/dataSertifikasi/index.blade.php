@@ -46,7 +46,7 @@
                             <a href="#" class="btn icon btn-danger updateStatusBtn "  data-id={{ $data->id }}><i class="bi bi-eye"></i></a>
                             @endif --}}
                                     {{-- <a href="#" class="btn icon btn-primary"><i class="bi bi-eye"></i></a> --}}
-                                    <a href="{{ route('sertifikasi.pdf', $data->data_id) }}"
+                                    <a href="{{ route('admin.data-sertifikasi.pdf', $data->data_id) }}"
                                         class="btn icon btn-primary {{ $data->status == 'diterima' ? '' : 'disabled' }}"><i
                                             class="bi bi-printer"></i></a>
                                     <a href="" class="btn icon btn-danger"

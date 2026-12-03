@@ -121,7 +121,7 @@ class SchemaController extends Controller
                     $button .= '
                     <a href="javascript:void(0)" id="btn-edit-post" class="btn btn-sm icon btn-warning btn-edit" data-id=' . $row->id . '><i class="bi bi-pencil"></i></a>
                     <a href="" class="btn btn-sm icon btn-danger" onclick="deleteSchema(' . $row->id . ')"><i class="bi bi-trash"></i></a>
-                    <a href="' . route('unit-kompetensi.index', $row->id) . '" class="btn btn-sm icon btn-info">UK</a>
+                    <a href="' . route('admin.unit-kompetensi.index', $row->id) . '" class="btn btn-sm icon btn-info">UK</a>
                     ';
                     return new HtmlString($button);
                 })

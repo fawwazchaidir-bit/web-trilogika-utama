@@ -92,7 +92,7 @@
                             <h3 class="mb-1">Buat Surat Baru</h3>
                             <small class="text-muted">Lengkapi semua bagian untuk membuat surat</small>
                         </div>
-                        <!-- <a href="{{ route('surat.index') }}" class="btn btn-outline-secondary btn-sm">
+                        <!-- <a href="{{ route('admin.surat.index') }}" class="btn btn-outline-secondary btn-sm">
                                                                                 <i class="bi bi-arrow-left"></i> Kembali
                                                                             </a> -->
                     </div>
@@ -106,7 +106,7 @@
                         </div>
                     @endif
 
-                    <form action="{{ route('surat.store') }}" method="POST" id="suratForm">
+                    <form action="{{ route('admin.surat.store') }}" method="POST" id="suratForm">
                         @csrf
 
                         <div class="accordion pb-5" id="suratAccordion">
@@ -413,7 +413,7 @@
                         </div>
 
                         <div class="d-flex justify-content-between align-items-center pb-5">
-                            <a href="{{ route('surat.index') }}" class="btn btn-secondary">
+                            <a href="{{ route('admin.surat.index') }}" class="btn btn-secondary">
                                 <i class="bi bi-arrow-left"></i> Kembali
                             </a>
                             <div class="text-muted"><small>
@@ -587,7 +587,7 @@
                     let sequence = $('#sequence').val();
                     let customNumber = $('#custom_number').val();
 
-                    $.post("{{ route('surat.check-nomor') }}", {
+                    $.post("{{ route('admin.surat.check-nomor') }}", {
                         _token: "{{ csrf_token() }}",
                         tipe: tipe,
                         tanggal_surat: tanggal,

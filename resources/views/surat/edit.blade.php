@@ -39,7 +39,7 @@
                         </div>
                     @endif
 
-                    <form action="{{ route('surat.update', $surat->id) }}" method="POST">
+                    <form action="{{ route('admin.surat.update', $surat->id) }}" method="POST">
                         @csrf
                         @method('PUT')
 
@@ -245,7 +245,7 @@
                             <hr class="mt-5">
 
                             <div class="d-flex justify-content-between">
-                                <a href="{{ route('surat.index') }}" class="btn btn-secondary">
+                                <a href="{{ route('admin.surat.index') }}" class="btn btn-secondary">
                                     <i class="bi bi-arrow-left"></i> Kembali
                                 </a>
                                 <button type="submit" class="btn btn-primary">
@@ -355,7 +355,7 @@
                     let customNumber = $('#custom_number').val();
                     let ignoreId = "{{ $surat->id }}";
 
-                    $.post("{{ route('surat.check-nomor') }}", {
+                    $.post("{{ route('admin.surat.check-nomor') }}", {
                         _token: "{{ csrf_token() }}",
                         tipe: tipe,
                         tanggal_surat: tanggal,

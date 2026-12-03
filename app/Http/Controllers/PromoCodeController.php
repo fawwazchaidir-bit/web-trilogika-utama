@@ -47,7 +47,7 @@ class PromoCodeController extends Controller
                     return $row->creator->name ?? '-';
                 })
                 ->addColumn('action', function ($row) {
-                    $editBtn = '<a href="' . route('promo-code.edit', $row->id) . '" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>';
+                    $editBtn = '<a href="' . route('admin.promo-code.edit', $row->id) . '" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>';
                     $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" onclick="deletePromo(' . $row->id . ')"><i class="bi bi-trash"></i></button>';
                     return '<div class="btn-group">' . $editBtn . $deleteBtn . '</div>';
                 })
@@ -101,7 +101,7 @@ class PromoCodeController extends Controller
             $promoCode->programs()->sync($request->programs);
         }
 
-        return redirect()->route('promo-code.index')
+        return redirect()->route('admin.promo-code.index')
             ->with('success', 'Kode promo berhasil dibuat');
     }
 
@@ -148,7 +148,7 @@ class PromoCodeController extends Controller
         // Sync programs
         $promoCode->programs()->sync($request->programs ?? []);
 
-        return redirect()->route('promo-code.index')
+        return redirect()->route('admin.promo-code.index')
             ->with('success', 'Kode promo berhasil diupdate');
     }
 
@@ -163,7 +163,7 @@ class PromoCodeController extends Controller
             return response()->json(['success' => 'Kode promo berhasil dihapus']);
         }
 
-        return redirect()->route('promo-code.index')
+        return redirect()->route('admin.promo-code.index')
             ->with('success', 'Kode promo berhasil dihapus');
     }
 

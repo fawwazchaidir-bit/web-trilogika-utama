@@ -72,7 +72,7 @@
     <div class="modal fade text-left" id="default" tabindex="-1" role="dialog" aria-labelledby="myModalLabel1"
         aria-hidden="true">
         <div class="modal-dialog modal-dialog-scrollable" role="document">
-            <form action="{{ route('pesan.webinar.export') }}" method="POST">
+            <form action="{{ route('admin.pesan-webinar.export') }}" method="POST">
                 @csrf
                 <div class="modal-content">
                     <div class="modal-header">
@@ -188,7 +188,7 @@
                 serverSide: true, // paging, pencarian, dan sorting dikerjakan di SQL
                 ordering: true,
                 ajax: {
-                    url: '{{ route("pesan.webinar.index") }}',
+                    url: '{{ route("admin.pesan-webinar.index") }}',
                     data: function (d) {
                         d.lms_type = $('#filter-lms-type').val();
                     }
@@ -246,7 +246,7 @@
                 if (!confirm('Export data pendaftar ini ke tabel peserta?')) return;
 
                 $.ajax({
-                    url: '{{ route("pesan-program.export-to-peserta", [":id"]) }}'.replace(':id', id),
+                    url: '{{ route("admin.pesan-program.export-to-peserta", [":id"]) }}'.replace(':id', id),
                     type: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
@@ -274,7 +274,7 @@
                 if (!confirm('Jadikan peserta ini sebagai Alumni? Akun user akan dibuat/diaktifkan.')) return;
 
                 $.ajax({
-                    url: '{{ route("pesan-program.promote-to-alumni", [":id"]) }}'.replace(':id', id),
+                    url: '{{ route("admin.pesan-program.promote-to-alumni", [":id"]) }}'.replace(':id', id),
                     type: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
@@ -314,7 +314,7 @@
                 var id = $(this).data('id');
 
                 $.ajax({
-                    url: '{{ route("pesan-program.update-status", ":id") }}'.replace(':id', id),
+                    url: '{{ route("admin.pesan-program.update-status", ":id") }}'.replace(':id', id),
                     type: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': '{{ csrf_token() }}',

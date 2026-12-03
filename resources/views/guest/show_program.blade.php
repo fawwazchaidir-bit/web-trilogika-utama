@@ -1,21 +1,4 @@
 @extends('layouts.front.main')
-@php
-    // Meta Pixel: ViewContent event untuk detail program
-    if ($program ?? null) {
-        $metaPixelEvent = 'ViewContent';
-        $metaPixelData = [
-            'content_name' => $program->title ?? 'Unknown Program',
-            'content_ids' => [strval($program->id ?? 'unknown')],
-            'content_type' => 'product',
-            'content_category' => trim($program->category->name ?? 'Program'),
-            'value' => (float) ($program->harga ?? 0), // Cast to float for proper JSON number type
-            'currency' => 'IDR',
-        ];
-    } else {
-        $metaPixelEvent = null;
-        $metaPixelData = [];
-    }
-@endphp
 @section('style')
     <style>
         ul.custom-list {
@@ -357,16 +340,7 @@
                                 </div>
                                 <div>
 
-                                    @php
-                                        $tipePelaksanaan = $program->tipe_pelaksanaan ?? 'online';
-                                        $tipeLabels = [
-                                            'online' => ['icon' => 'bi-camera-video', 'label' => 'Full Online'],
-                                            'offline' => ['icon' => 'bi-building', 'label' => 'Full Offline'],
-                                            'hybrid' => ['icon' => 'bi-arrows-angle-expand', 'label' => 'Hybrid (Online & Offline)'],
-                                        ];
-                                        $tipeInfo = $tipeLabels[$tipePelaksanaan] ?? $tipeLabels['online'];
-                                    @endphp
-                                    <i class="bi {{ $tipeInfo['icon'] }}"></i> {{ $tipeInfo['label'] }}
+                                    <i class="bi {{ $program->tipe_pelaksanaan_info['icon'] }}"></i> {{ $program->tipe_pelaksanaan_info['label'] }}
 
                                  
                                 </div>
@@ -482,13 +456,9 @@
                                 </div>
                             @else
                                 {{-- Fallback ke kurikulum JSON lama --}}
-                                @php
-                                    $kurikulum = json_decode($program->kurikulum, true);
-                                @endphp
-
-                                @if ($kurikulum && is_array($kurikulum) && count($kurikulum) > 0)
+                                @if (count($program->kurikulum_sections) > 0)
                                     <div class="accordion" id="accordionKurikulum">
-                                        @foreach ($kurikulum as $index => $section)
+                                        @foreach ($program->kurikulum_sections as $index => $section)
                                             <div class="accordion-item">
                                                 <h2 class="accordion-header">
                                                     <button class="accordion-button {{ $index > 0 ? 'collapsed' : '' }}"
@@ -535,20 +505,6 @@
                 </div>
             </section>
 
-            {{-- coba start --}}
-            @php
-                use Carbon\Carbon;
-
-                $now = Carbon::now();
-
-                $nearestSchedule = $program->activeSchedules
-                    ->filter(function ($schedule) use ($now) {
-                        return $schedule->end_time && $now->lte($schedule->end_time);
-                    })
-                    ->sortBy('start_time')
-                    ->first();
-            @endphp
-            {{-- coba end --}}
 
             <section id="jadwal" class="section mt-4">
                 <div class="container">
@@ -563,12 +519,8 @@
                                         <div class="col-md-6">
                                             <div class="card h-100 shadow-sm">
                                                 <div class="card-body">
-                                                    @php
-                                                        $today = \Carbon\Carbon::now();
-                                                        $isOpenForRegistration = $program->status === 'active' && $schedule->end_time && $today->lte($schedule->end_time);
-                                                    @endphp
                                                     <div class="d-flex justify-content-between align-items-center mb-2">
-                                                        @if ($isOpenForRegistration)
+                                                        @if ($program->isScheduleOpenForRegistration($schedule))
                                                             <span class="badge bg-primary text-uppercase">{{ $schedule->status }}</span>
                                                         @else
                                                             <span class="badge bg-secondary text-uppercase">CLOSED</span>
@@ -579,7 +531,7 @@
                                                         {{ optional($schedule->start_time)->format('d M Y H:i') }} -
                                                         {{ optional($schedule->end_time)->format('d M Y H:i') }}</p>
 
-                                                    @if ($isOpenForRegistration)
+                                                    @if ($program->isScheduleOpenForRegistration($schedule))
                                                         <a class="btn btn-outline-primary w-100"
                                                             href="{{ route('mendaftar.program', $program->link) }}?schedule_id={{ $schedule->id }}">
                                                             Pilih Jadwal Ini
@@ -599,9 +551,9 @@
                                 {{-- CTA GLOBAL DI BAWAH JADWAL --}}
                                 <div class="text-center mt-4">
 
-                                    @if ($program->status === 'active' && $nearestSchedule)
+                                    @if ($program->status === 'active' && $program->nearest_schedule)
 
-                                        <a href="{{ route('mendaftar.program', $program->link) }}?schedule_id={{ $nearestSchedule->id }}"
+                                        <a href="{{ route('mendaftar.program', $program->link) }}?schedule_id={{ $program->nearest_schedule->id }}"
                                         class="btn-daftar btn-lg px-5">
                                             <i class="bi bi-check-circle me-2"></i>
                                             Daftar Sekarang
@@ -610,7 +562,7 @@
                                         {{-- <div class="text-muted mt-2">
                                             Jadwal terdekat:
                                             <strong>
-                                                {{ optional($nearestSchedule->start_time)->format('d M Y') }}
+                                                {{ optional($program->nearest_schedule->start_time)->format('d M Y') }}
                                             </strong>
                                         </div> --}}
 

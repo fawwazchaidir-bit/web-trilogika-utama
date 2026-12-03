@@ -8,7 +8,7 @@
                     <h4>Edit Data Peserta</h4>
                 </div>
                 <div class="card-body">
-                    <form action="{{ route('peserta.update', $pesertum->id) }}" method="POST" enctype="multipart/form-data">
+                    <form action="{{ route('admin.peserta.update', $pesertum->id) }}" method="POST" enctype="multipart/form-data">
                         @csrf
                         @method('PUT')
 
@@ -190,7 +190,7 @@
                         </div>
 
                         <div class="d-flex justify-content-end gap-2">
-                            <a href="{{ route('peserta.index') }}" class="btn btn-secondary">Batal</a>
+                            <a href="{{ route('admin.peserta.index') }}" class="btn btn-secondary">Batal</a>
                             <button type="submit" class="btn btn-primary">Update</button>
                         </div>
                     </form>

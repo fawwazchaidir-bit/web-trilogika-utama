@@ -1,0 +1,144 @@
+<?php
+
+namespace App\Actions\Checkout;
+
+use App\Models\PesanProgram;
+use App\Models\Program;
+use App\Services\Checkout\PriceQuote;
+use App\Services\Checkout\PricingService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Membuat pesanan pendaftaran dalam satu transaksi, termasuk pengecekan kuota
+ * kode promo/referral. Pemanggilan Snap (Midtrans) SENGAJA bukan bagian dari
+ * sini: jaringan lambat tidak boleh menahan kunci baris (lihat RequestSnapToken).
+ */
+class CreateRegistration
+{
+    public function __construct(private PricingService $pricing) {}
+
+    /**
+     * @param  array<string, mixed>  $data  hasil validasi StoreRegistrationRequest
+     *
+     * @throws ValidationException bila kode promo/referral tidak valid atau kuotanya penuh
+     */
+    public function handle(array $data, ?CodeSelection $selection): Registration
+    {
+        $program = Program::with('schedules')->find($data['id_program']);
+        $schedule = $program?->schedules->firstWhere('id', $data['program_schedule_id']);
+
+        if (! $program || ! $schedule || $schedule->status !== 'open') {
+            abort(404);
+        }
+
+        $paymentMethod = $data['payment_method'];
+        $quote = $this->pricing->quote($program, $data['harga'], $paymentMethod);
+        $status = $quote->status;
+
+        // Konfigurasi Midtrans di-set sekali di AppServiceProvider (config/midtrans.php)
+
+        // Promo/Referral code only applies to FULL payment, not DP.
+        // Kuota kode TIDAK dihitung di sini; dihitung saat pembayaran lunas
+        // (MidtransPaymentService::countCodeUsage). Selama belum dibayar,
+        // pesanan hanya "memesan" slot kuota (lihat ReservesUsageQuota).
+        //
+        // Cek kuota + simpan pesanan dilakukan dalam SATU transaksi, dan baris
+        // kode dikunci (lockForUpdate) bila punya max_usage. Pesanan juga
+        // langsung disimpan dengan status process_*, supaya langsung menahan
+        // slot kuota sebelum request berikutnya mengecek. Tanpa ini, dua
+        // pendaftar bersamaan sama-sama melihat "sisa 1" lalu keduanya lolos.
+        $useCode = $quote->acceptsCode() && $selection !== null;
+
+        // Apakah kode ini ber-kuota? Dicek DI LUAR transaksi (autocommit), karena
+        // di InnoDB (REPEATABLE READ) SELECT biasa pertama di dalam transaksi
+        // membentuk snapshot. Jika SELECT itu terjadi sebelum kunci diperoleh,
+        // count() reservasi setelah kunci tetap memakai snapshot lama dan tidak
+        // melihat pesanan yang baru di-commit pendaftar lain, sehingga kuota
+        // tetap bisa jebol. Karena itu, di dalam transaksi query PERTAMA harus
+        // langsung lockForUpdate (locking read tidak membentuk snapshot) dan
+        // JANGAN menaruh SELECT biasa di atasnya.
+        $isPromo = $selection?->isPromo ?? false;
+        $codeModelClass = $selection?->modelClass() ?? \App\Models\ReferralCode::class;
+
+        $findCode = fn (bool $lock) => $codeModelClass::query()
+            ->whereKey($selection?->id)
+            ->where('code', $selection?->text)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->first();
+
+        $needsLock = $useCode && (bool) optional($findCode(false))->max_usage;
+
+        return DB::transaction(function () use ($data, $program, $schedule, $paymentMethod, $quote, $useCode, $needsLock, $isPromo, $findCode) {
+            $promoCodeId = null;
+            $referralCodeId = null;
+
+            if ($useCode) {
+                // Kode (teks) wajib dikirim dan harus cocok dengan ID hasil validasi,
+                // supaya ID promo tidak bisa ditebak-tebak tanpa mengetahui kodenya.
+                // Kode ber-kuota: pendaftar lain yang memakai kode sama menunggu
+                // transaksi ini selesai, lalu menghitung kuota dari data terbaru.
+                $codeModel = $findCode($needsLock);
+
+                $error = $codeModel
+                    ? $codeModel->getValidationError($program->id)
+                    : ($isPromo ? 'Kode promo tidak valid, silakan terapkan ulang.' : 'Kode referral tidak valid, silakan terapkan ulang.');
+                if ($error) {
+                    throw ValidationException::withMessages(['promo_code' => $error]);
+                }
+
+                if ($isPromo) {
+                    $promoCodeId = $codeModel->id;
+                    $quote = $this->pricing->applyPromo($quote, $codeModel);
+                } else {
+                    $referralCodeId = $codeModel->id;
+                    // Cashback dihitung untuk pemilik kode, bukan user yang mendaftar
+                    $quote = $this->pricing->applyReferral($quote, $codeModel);
+                }
+            }
+
+            $order = $this->saveOrder($data, $schedule->id, $paymentMethod, $quote, $promoCodeId, $referralCodeId);
+
+            return new Registration($order, $program, $schedule, $quote);
+        });
+    }
+
+    private function saveOrder(array $data, int $scheduleId, string $paymentMethod, PriceQuote $quote, ?int $promoCodeId, ?int $referralCodeId): PesanProgram
+    {
+        $order = new PesanProgram([
+            'nama' => $data['nama'],
+            'email' => $data['email'],
+            'no_hp' => $data['no_hp'],
+            'tempat_lahir' => $data['tempat_lahir'],
+            'tgl_lahir' => $data['tgl_lahir'],
+            'jenis_kelamin' => $data['jenis_kelamin'],
+            'profesi' => $data['profesi'],
+            'instansi' => $data['instansi'],
+            'alamat_ktp' => $data['alamat_ktp'],
+            'alamat_domisili' => $data['alamat_domisili'],
+            'pendidikan' => $data['pendidikan'],
+            'nama_sekolah' => $data['nama_sekolah'],
+            'id_program' => $data['id_program'],
+            'program_schedule_id' => $scheduleId,
+            'payment_method' => $paymentMethod,
+        ]);
+
+        // Kolom sensitif (harga, biaya, status, promo/referral) dihitung server dan
+        // sengaja bukan $fillable, jadi di-set eksplisit dengan forceFill.
+        $order->forceFill([
+            'harga' => $quote->harga,
+            'admin_fee' => $quote->adminFee,
+            'status' => $quote->status,
+            // Promo and Referral code data
+            'promo_code_id' => $promoCodeId,
+            'referral_code_id' => $referralCodeId,
+            'discount_amount' => $quote->discountAmount,
+            'cashback_amount' => $quote->cashbackAmount,
+        ])->save();
+
+        // uuid dibuat di event creating; order_id Midtrans = uuid
+        $order->forceFill(['order_id' => $order->uuid])->save();
+
+        return $order;
+    }
+}

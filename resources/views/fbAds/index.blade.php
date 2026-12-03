@@ -31,7 +31,7 @@
             </div>
             <div class="card-body">
                 <!-- Tambahkan tombol untuk menambah data -->
-                <a href="{{ route('fbAds.create') }}" class="btn btn-success mb-3">Tambah Iklan</a>
+                <a href="{{ route('admin.fbAds.create') }}" class="btn btn-success mb-3">Tambah Iklan</a>
 
                 <!-- Tabel data -->
                 <table id="tbl_list" class="table table-striped" cellspacing="0" width="100%">
@@ -63,7 +63,7 @@
     $('#tbl_list').DataTable({
         processing: true,
         serverSide: true,
-        ajax: '{{ route('fbAds.index') }}', // Mengambil data dari controller index()
+        ajax: '{{ route('admin.fbAds.index') }}', // Mengambil data dari controller index()
         order: [[0, 'asc']], // Mengurutkan berdasarkan kolom pertama
         columns: [
         { data: 'DT_RowIndex', orderable: false },  // Kolom nomor urut

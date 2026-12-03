@@ -17,7 +17,7 @@
             <div class="card-header">
                 <h3>Partner</h3>
                 <hr style="border: 2px solid #94bde9;">
-                <a href="{{ route('partner.create') }}" class="btn btn-primary mt-2">
+                <a href="{{ route('admin.partner.create') }}" class="btn btn-primary mt-2">
                     + Tambah Partner
                 </a>
             </div>
@@ -53,7 +53,7 @@ $(document).ready(function () {
 
     $('#dataTable').DataTable({
         processing: true,
-        ajax: "{{ route('partner.index') }}",
+        ajax: "{{ route('admin.partner.index') }}",
         columns: [
             { data: 'DT_RowIndex', name: 'DT_RowIndex' },
             { data: 'title', name: 'title' },
