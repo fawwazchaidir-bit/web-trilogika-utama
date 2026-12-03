@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\PesanProgram;
 use App\Observers\PesanProgramObserver;
 use App\Services\Payment\MidtransPaymentService;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\ServiceProvider;
 
@@ -36,6 +37,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->ensureRequiredSecrets();
+
+        // Lazy loading (N+1) dilarang di lokal & test: setiap N+1 langsung jadi error
+        // supaya ketahuan sebelum rilis. Produksi tidak terdampak.
+        Model::preventLazyLoading(! $this->app->isProduction());
 
         Paginator::useBootstrapFive();
 
