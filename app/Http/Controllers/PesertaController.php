@@ -15,7 +15,7 @@ class PesertaController extends Controller
     {
         // If AJAX request, return DataTables JSON
         if (request()->ajax()) {
-            $data = Peserta::orderBy('created_at', 'desc');
+            $data = Peserta::denganStatusSertifikatTerbit()->orderBy('created_at', 'desc');
 
             return DataTables::of($data)
                 ->addIndexColumn()
@@ -30,7 +30,13 @@ class PesertaController extends Controller
                 })
                 ->addColumn('action', function ($row) {
                     $editBtn = '<a href="' . route('admin.peserta.edit', $row->id) . '" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>';
-                    $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" onclick="deletePeserta(' . $row->id . ')"><i class="bi bi-trash"></i></button>';
+                    // Peserta bersertifikat terbit hanya boleh dihapus super-admin (hapus peserta ikut
+                    // menghapus sertifikatnya lewat FK cascade).
+                    if ($row->punyaSertifikatTerbit() && ! auth()->user()?->hasRole('super-admin')) {
+                        $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" disabled title="Peserta memiliki sertifikat terbit, hanya dapat dihapus oleh super-admin"><i class="bi bi-trash"></i></button>';
+                    } else {
+                        $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" onclick="deletePeserta(' . $row->id . ')"><i class="bi bi-trash"></i></button>';
+                    }
                     $programId = $row->program_id ?? '';
                     $sertifBtn = '<button type="button" class="btn btn-sm btn-info btn-submit-sertif" data-id="' . $row->id . '" data-nama="' . $row->nama . '" data-program-id="' . $programId . '" title="Pengajuan E-Sertifikat (Pelatihan)"><i class="bi bi-file-earmark-plus"></i></button>';
                     $sertifKompetensiBtn = '<button type="button" class="btn btn-sm btn-primary btn-submit-sertif-kompetensi" data-id="' . $row->id . '" data-nama="' . $row->nama . '" data-program-id="' . $programId . '" title="Pengajuan Sertifikat Kompetensi"><i class="bi bi-patch-check"></i></button>';
@@ -132,6 +138,12 @@ class PesertaController extends Controller
 
     public function destroy(Peserta $pesertum)
     {
+        // FK sertifikat memakai onDelete('cascade'): menghapus peserta menghapus semua sertifikatnya.
+        // Sertifikat terbit hanya boleh dihapus super-admin, jadi peserta yang memilikinya juga.
+        if ($pesertum->punyaSertifikatTerbit() && ! auth()->user()?->hasRole('super-admin')) {
+            abort(403, 'Peserta yang memiliki sertifikat terbit hanya dapat dihapus oleh super-admin.');
+        }
+
         $pesertum->delete();
 
         if (request()->ajax() || request()->wantsJson()) {

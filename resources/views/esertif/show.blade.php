@@ -32,10 +32,13 @@
                             @else
                                 <button class="btn btn-secondary" disabled>Draft (Belum Published)</button>
                             @endif
-                        <a href="{{ route('admin.esertif.edit', $sertifikat->id) }}"
-                           class="btn btn-warning">
-                            <i class="bi bi-pencil"></i> Edit
-                        </a>
+                        {{-- Sertifikat terbit hanya boleh diubah super-admin (selain itu 403). --}}
+                        @if($sertifikat->status != 'published' || auth()->user()->hasRole('super-admin'))
+                            <a href="{{ route('admin.esertif.edit', $sertifikat->id) }}"
+                               class="btn btn-warning">
+                                <i class="bi bi-pencil"></i> Edit
+                            </a>
+                        @endif
                     </div>
                 </div>
             </div>
