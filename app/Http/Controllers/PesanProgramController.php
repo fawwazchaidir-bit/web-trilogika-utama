@@ -7,9 +7,12 @@ use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Models\Tag;
 use App\Models\Peserta;
+use App\Services\Payment\MidtransPaymentService;
+use App\Support\DataTableOrder;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
 use Midtrans\Transaction;
@@ -17,13 +20,23 @@ use Midtrans\CoreApi as MidtransCoreApi;
 
 class PesanProgramController extends Controller
 {
-    private $index = 0;
-
     /**
      * Category ID for Webinar programs.
      * Used to filter PBK vs Webinar registrations.
      */
     const WEBINAR_CATEGORY_ID = 13;
+
+    /**
+     * Status pesanan yang boleh diset admin lewat form edit. Sama dengan status yang
+     * dikenal MidtransPaymentService: menunggu bayar (process_*), lunas (paid_*), dibatalkan.
+     */
+    const STATUS_VALID = [
+        MidtransPaymentService::STATUS_PROCESS_DP,
+        MidtransPaymentService::STATUS_PROCESS_FULL,
+        MidtransPaymentService::STATUS_PAID_DP,
+        MidtransPaymentService::STATUS_PAID_FULL,
+        MidtransPaymentService::STATUS_CANCELED,
+    ];
 
     // Konfigurasi Midtrans di-set sekali di AppServiceProvider (config/midtrans.php)
 
@@ -57,8 +70,7 @@ class PesanProgramController extends Controller
      */
     private function buildDatatable(bool $isWebinar)
     {
-        $this->index = 0;
-        $query = PesanProgram::with(['program', 'schedule']);
+        $query = PesanProgram::with(['program.schedules', 'schedule'])->select('pesan_programs.*');
 
         // Scope by Webinar or PBK category
         $webinarCategoryId = self::WEBINAR_CATEGORY_ID;
@@ -67,11 +79,11 @@ class PesanProgramController extends Controller
                 $q->where('category_id', $webinarCategoryId);
             });
         } else {
-            $query->where(function ($q) use ($webinarCategoryId) {
-                $q->whereHas('program', function ($sub) use ($webinarCategoryId) {
-                    $sub->where('category_id', '!=', $webinarCategoryId)
-                        ->orWhereNull('category_id');
-                })->orWhereDoesntHave('program');
+            // PBK = semua yang BUKAN webinar: program berkategori lain, tanpa kategori,
+            // atau programnya sudah tidak ada. (Setara dengan "tidak punya program
+            // berkategori webinar", tetapi hanya satu subquery sehingga ringan di tabel besar.)
+            $query->whereDoesntHave('program', function ($q) use ($webinarCategoryId) {
+                $q->where('category_id', $webinarCategoryId);
             });
         }
 
@@ -89,14 +101,32 @@ class PesanProgramController extends Controller
             }
         }
 
-        $query->orderBy('created_at', 'desc');
-        $data = $query->get();
-
-        return datatables()->of($data)
-            ->addColumn('DT_RowIndex', function ($row) {
-                return ++$this->index;
+        // Paging, pencarian, dan sorting dikerjakan di SQL (LIMIT/OFFSET), bukan di PHP.
+        return datatables()->eloquent($query)
+            ->addIndexColumn()
+            // No. bukan kolom tabel: jangan ikut dicari di SQL
+            ->blacklist(['DT_RowIndex'])
+            // Pencarian program.title lewat relasi (termasuk program yang sudah dihapus/soft delete)
+            ->filterColumn('program.title', function ($q, $keyword) {
+                $q->whereHas('program', function ($p) use ($keyword) {
+                    $p->where('title', 'like', '%' . $keyword . '%');
+                });
             })
-            ->addColumn('program.title', function ($data) {
+            ->order(function ($q) {
+                DataTableOrder::apply($q, [
+                    'nama' => 'pesan_programs.nama $1',
+                    'created_at' => 'pesan_programs.created_at $1',
+                    'status' => 'pesan_programs.status $1',
+                    // Subquery (bukan join) agar program yang di-soft-delete tetap bisa diurutkan
+                    'program.title' => function ($q, $dir) {
+                        $q->orderBy(
+                            Program::withTrashed()->select('title')->whereColumn('programs.id', 'pesan_programs.id_program')->limit(1),
+                            $dir
+                        );
+                    },
+                ], 'pesan_programs.created_at desc, pesan_programs.id desc'); // terbaru di atas
+            })
+            ->editColumn('program.title', function ($data) {
                 return $data->program ? $data->program->title : '<span class="text-muted">(Program terhapus)</span>';
             })
             ->addColumn('jadwal', function ($data) {
@@ -114,10 +144,10 @@ class PesanProgramController extends Controller
                 return '<span class="badge bg-secondary">Non-LMS</span>';
             })
             ->rawColumns(['created_at', 'status', 'program.title', 'jadwal', 'tipe_lms'])
-            ->addColumn('created_at', function ($data) {
+            ->editColumn('created_at', function ($data) {
                 return date('d-m-Y', strtotime($data->created_at));
             })
-            ->addColumn('status', function ($data) {
+            ->editColumn('status', function ($data) {
                 $dataCreatedAt = $data->created_at;
                 if ($data->status == 'canceled') {
                     return '<span class="badge bg-danger">canceled</span>';
@@ -221,9 +251,11 @@ class PesanProgramController extends Controller
      */
     public function update(Request $request, PesanProgram $pesanProgram)
     {
-        // Validasi data
+        // Validasi data: hanya status nyata yang dikenal sistem pembayaran
+        // (lihat MidtransPaymentService). Perubahan manual ke status lunas tetap
+        // memicu PesanProgramObserver (kuota promo/referral dihitung sekali).
         $validatedData = $request->validate([
-            'status' => 'required'
+            'status' => ['required', Rule::in(self::STATUS_VALID)],
         ]);
 
         // Update data program
@@ -252,22 +284,19 @@ class PesanProgramController extends Controller
         }
 
         $pesanProgram->delete();
-        return redirect()->route('home')->with('success', 'Program berhasil di hapus');
+        return redirect()->route('pesan-program.index')->with('success', 'Program berhasil di hapus');
     }
 
     public function export(Request $request)
     {
+        // Tanggal wajib valid; nilai yang sudah tervalidasi juga dipakai untuk nama file
+        $validated = $request->validate([
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after_or_equal:start_date',
+        ]);
 
-        $startDate = $request->start_date;
-        $endDate = $request->end_date;
-        // $data = PesanProgram::with('program')
-        // ->whereBetween('created_at', [$startDate, $endDate])
-        // ->get();
-        // dd($data);
-        // $request->validate([
-        //     'start_date' => 'required|date',
-        //     'end_date' => 'required|date|after_or_equal:start_date',
-        // ]);
+        $startDate = $validated['start_date'];
+        $endDate = $validated['end_date'];
         $date = $startDate . '_' . $endDate;
 
         return Excel::download(new PesanProgramExport($startDate, $endDate), 'pesan_program' . $date . '.xlsx');

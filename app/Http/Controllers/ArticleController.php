@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Article;
 use App\Models\Tag;
+use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Yajra\DataTables\Facades\DataTables;
 use Illuminate\Support\HtmlString;
@@ -17,11 +18,14 @@ class ArticleController extends Controller
     public function index()
     {
         if (request()->ajax()) {
-            $articles = Article::orderBy('created_at','desc');
-            $counter = 1;
-            return datatables()->of($articles)
-                ->addColumn('DT_RowIndex',  function() use (&$counter){
-                    return $counter++;
+            $articles = Article::select('articles.*');
+            return datatables()->eloquent($articles)
+                ->addIndexColumn()
+                ->blacklist(['DT_RowIndex'])
+                ->order(function ($q) {
+                    DataTableOrder::apply($q, [
+                        'title' => 'articles.title $1',
+                    ], 'articles.created_at desc, articles.id desc'); // terbaru di atas
                 })
                 ->addColumn('image', function ($row) {
                     return '<img src="' . asset("image/article/" . $row->image) . '" alt="Image" width="100" height="100">';
