@@ -82,6 +82,13 @@ Setelah itu:
 
 Daftar lengkap langkah dan uji manual ada di [`docs/CHECKLIST-TIM.md`](docs/CHECKLIST-TIM.md).
 
+### Peringatan paket wilayah (`azishapidin/indoregion`)
+
+Berlaku setelah PR paket indoregion (#22) di-merge:
+
+- **Jangan menjalankan `php artisan indoregion:publish`.** Perintah itu menimpa model `Province`, `Regency`, `District`, dan `Village` milik proyek dan menambah migrasi ganda. Paket cukup dipasang lewat `composer install`.
+- Bila folder `vendor/` di-upload manual ke cPanel (tanpa `composer install` di server), sertakan juga `vendor/composer/autoload_files.php` dan `bootstrap/cache/packages.php` yang baru.
+
 ### Cron
 
 Tambahkan di cPanel, *Cron Jobs*, tiap menit (cek path PHP dengan `which php`):
