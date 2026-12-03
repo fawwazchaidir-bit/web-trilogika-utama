@@ -164,6 +164,25 @@ test('tombol hapus peserta bersertifikat terbit disembunyikan untuk admin biasa,
     expect($super[$dilindungi->id])->toContain('deletePeserta('.$dilindungi->id.')');
 });
 
+test('nama peserta bermuatan atribut HTML di-escape pada tombol aksi DataTable (bukan stored XSS)', function () {
+    $payload = 'a" onmouseover="alert(1)';
+    $peserta = Peserta::unguarded(fn () => Peserta::create([
+        'nama' => $payload, 'email' => 'xss-nama@example.test', 'alamat' => 'Jl. Uji 4',
+    ]));
+
+    $aksi = $this->actingAs($this->adminBiasa)
+        ->getJson(route('admin.peserta.index'), ['X-Requested-With' => 'XMLHttpRequest'])
+        ->assertOk()
+        ->json('data');
+    $html = collect($aksi)->firstWhere('id', $peserta->id)['action'];
+
+    expect($html)->not->toContain('onmouseover="alert(1)"')
+        ->and($html)->toContain('data-nama="'.e($payload).'"');
+    // Tanda kutip tidak boleh lolos menutup atribut (tidak ada atribut onmouseover hasil injeksi).
+    expect($html)->not->toContain('data-nama="a"')
+        ->and(substr_count($html, 'data-nama="'.e($payload).'"'))->toBe(2);
+});
+
 /**
  * Penelusuran celah serupa pada Program dan Schema: keduanya SoftDeletes dan tidak ada forceDelete
  * di kode aplikasi, jadi UPDATE deleted_at tidak memicu FK cascade. Test ini membuktikan sertifikat
