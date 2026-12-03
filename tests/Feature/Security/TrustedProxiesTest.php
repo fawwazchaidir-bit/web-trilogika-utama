@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Security;
 
+use App\Providers\RouteServiceProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -26,8 +27,8 @@ class TrustedProxiesTest extends TestCase
         config(['app.trusted_proxies' => null]);
 
         // Penyerang memutar X-Forwarded-For, tetapi tetap satu counter (REMOTE_ADDR sama).
-        for ($i = 1; $i <= 5; $i++) {
-            $this->kirim('198.51.100.7', "203.0.113.$i")->assertStatus(422);
+        for ($i = 1; $i <= RouteServiceProvider::PUBLIC_FORM_PER_MINUTE; $i++) {
+            $this->kirim('198.51.100.7', "203.0.113.".($i % 250 + 1))->assertStatus(422);
         }
 
         $this->kirim('198.51.100.7', '203.0.113.99')->assertStatus(429);
@@ -38,7 +39,7 @@ class TrustedProxiesTest extends TestCase
         config(['app.trusted_proxies' => self::PROXY]);
 
         // Satu pengunjung menghabiskan jatahnya...
-        for ($i = 1; $i <= 5; $i++) {
+        for ($i = 1; $i <= RouteServiceProvider::PUBLIC_FORM_PER_MINUTE; $i++) {
             $this->kirim(self::PROXY, '203.0.113.10')->assertStatus(422);
         }
         $this->kirim(self::PROXY, '203.0.113.10')->assertStatus(429);
@@ -52,8 +53,8 @@ class TrustedProxiesTest extends TestCase
         config(['app.trusted_proxies' => self::PROXY]);
 
         // REMOTE_ADDR bukan proxy yang terdaftar -> header dari klien diabaikan.
-        for ($i = 1; $i <= 5; $i++) {
-            $this->kirim('198.51.100.7', "203.0.113.$i")->assertStatus(422);
+        for ($i = 1; $i <= RouteServiceProvider::PUBLIC_FORM_PER_MINUTE; $i++) {
+            $this->kirim('198.51.100.7', "203.0.113.".($i % 250 + 1))->assertStatus(422);
         }
 
         $this->kirim('198.51.100.7', '203.0.113.99')->assertStatus(429);

@@ -74,6 +74,15 @@ SESSION_SECURE_COOKIE=true             # state OAuth Google disimpan di session;
 
 ## B. Deploy
 
+> **Sebelum `migrate`:** cek sertifikat lama di produksi (migrasi `publish_legacy_issued_e_sertifs` memindahkan sertifikat lama yang berstatus `draft` tapi sudah bernomor ke `published`):
+> ```sql
+> SELECT status, COUNT(*) FROM e_sertifs GROUP BY status;
+> SELECT COUNT(*) FROM e_sertifs WHERE status = 'draft'
+>   AND no_sertifikat IS NOT NULL AND no_sertifikat <> ''
+>   AND uuid IS NOT NULL AND uuid <> '' AND tanggal_terbit IS NOT NULL;   -- jumlah yang akan diperbaiki
+> ```
+> Draft sungguhan (belum di-ACC) tidak tersentuh. Setelah migrate, jumlah `draft` harus turun sebesar angka kedua.
+
 Jalankan berurutan di server (gunakan binary PHP yang sama dengan website):
 
 ```bash
@@ -143,8 +152,9 @@ Uji di **staging dengan hosting yang sama** dulu bila memungkinkan; ulangi cepat
 - [ ] Jika gambar jadi 500: hapus blok `<IfModule mod_mime.c>` di `.htaccess` itu (hosting tidak mengizinkan `RemoveHandler`); `FilesMatch` saja sudah memblokir script.
 
 ### E3. Rate limit & proxy
-- [ ] Dari **dua jaringan berbeda**, kirim beberapa pendaftaran: limit (5/menit) dihitung **per pengunjung**, bukan satu counter untuk semua.
-- [ ] Request ke-6 dalam semenit ke `/pesan-program/store` → 429.
+- [ ] Dari **dua jaringan berbeda**, kirim beberapa pendaftaran: limit (60/menit, 500/jam) dihitung **per pengunjung**, bukan satu counter untuk semua.
+- [ ] Beberapa pendaftar sekaligus lewat satu WiFi/IP (simulasi rombongan, ≥ 10 orang dalam semenit) → semuanya lolos, tidak ada yang kena 429.
+- [ ] Request ke-61 dalam semenit dari satu IP ke `/pesan-program/store` → 429 dengan pesan berbahasa Indonesia (*Terlalu banyak permintaan dari jaringan Anda...*), bukan *Too Many Attempts.*
 - [ ] Kode promo salah / nonaktif / habis → semuanya menampilkan pesan yang sama: **"Kode tidak valid"**; kode benar tetap diterima.
 
 ### E4. Login & otorisasi
@@ -176,7 +186,7 @@ Uji di **staging dengan hosting yang sama** dulu bila memungkinkan; ulangi cepat
 - [ ] Admin: *Jadikan Alumni*, tandai cashback ditransfer.
 - [ ] Form lead Meta (`/meta/sukses`) tersimpan; toggle status di `/admin/fbMessage` jalan. Form fb_ads di produksi harus tetap mengirim `phone` format E.164 (intlTelInput) agar lolos validasi regex baru.
 - [ ] Pendaftaran sertifikasi (`/daftar-sertifikasi`) mencatat user & status `daftar`.
-- [ ] `/sertifikat/search?search=1` tanpa parameter → pesan *Masukkan nomor sertifikat atau NIK*. Cari sertifikat `published` dengan nomor exact → muncul; yang `draft` → tidak muncul.
+- [ ] `/sertifikat/search?search=1` tanpa parameter → pesan *Masukkan nomor sertifikat atau NIK*. Cari sertifikat `published` dengan nomor exact → muncul; yang `draft` → tidak muncul. **Cari juga 2–3 sertifikat batch lama (sebelum Des 2025) dengan nomornya → harus muncul** (hasil migrasi `publish_legacy_issued_e_sertifs`).
 - [ ] `/bukti-persyaratan`: unggah berkas, ganti berkasnya → file lama hilang dari `storage/app/private/bukti_persyaratan/<type>/` dan nama file baru acak.
 - [ ] Edit artikel/portofolio **tanpa gambar lama** dan hapus artikel/portofolio tanpa gambar → tidak error.
 

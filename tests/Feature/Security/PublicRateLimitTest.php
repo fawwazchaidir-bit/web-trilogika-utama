@@ -6,6 +6,7 @@ use App\Models\Program;
 use App\Models\PromoCode;
 use App\Models\ReferralCode;
 use App\Models\User;
+use App\Providers\RouteServiceProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -21,29 +22,70 @@ class PublicRateLimitTest extends TestCase
         return User::factory()->create();
     }
 
-    public function test_pesan_program_store_request_ke_6_per_menit_kena_429(): void
+    private const PER_MENIT = RouteServiceProvider::PUBLIC_FORM_PER_MINUTE;
+
+    public function test_limit_form_cukup_longgar_untuk_rombongan_satu_ip(): void
+    {
+        // Peserta seminar satu venue (WiFi/NAT yang sama) mendaftar bersamaan:
+        // semuanya harus lolos, bukan terblokir pada pendaftar ke-6.
+        $this->assertGreaterThanOrEqual(60, self::PER_MENIT);
+        $this->assertGreaterThanOrEqual(500, RouteServiceProvider::PUBLIC_FORM_PER_HOUR);
+
+        for ($i = 1; $i <= 50; $i++) {
+            $this->postJson(route('pesan.program.store'), [])->assertStatus(422);
+        }
+    }
+
+    public function test_pesan_program_store_melewati_batas_per_menit_kena_429(): void
     {
         // Payload kosong -> 422 validasi; yang diuji adalah throttle-nya.
-        for ($i = 1; $i <= 5; $i++) {
+        for ($i = 1; $i <= self::PER_MENIT; $i++) {
             $this->postJson(route('pesan.program.store'), [])->assertStatus(422);
         }
 
         $this->postJson(route('pesan.program.store'), [])->assertStatus(429);
     }
 
-    public function test_meta_sukses_request_ke_6_per_menit_kena_429(): void
+    public function test_meta_sukses_melewati_batas_per_menit_kena_429(): void
     {
-        for ($i = 1; $i <= 5; $i++) {
+        for ($i = 1; $i <= self::PER_MENIT; $i++) {
             $this->postJson(route('meta.store'), [])->assertStatus(422);
         }
 
         $this->postJson(route('meta.store'), [])->assertStatus(429);
     }
 
+    public function test_pesan_429_berbahasa_indonesia_untuk_ajax(): void
+    {
+        for ($i = 1; $i <= self::PER_MENIT; $i++) {
+            $this->postJson(route('pesan.program.store'), []);
+        }
+
+        $response = $this->postJson(route('pesan.program.store'), [])->assertStatus(429);
+
+        $pesan = $response->json('message');
+        $this->assertStringContainsString('Terlalu banyak permintaan', $pesan);
+        $this->assertStringContainsString('coba lagi', $pesan);
+        $this->assertStringNotContainsString('Too Many Attempts', $pesan);
+        $this->assertNotNull($response->headers->get('Retry-After'));
+    }
+
+    public function test_pesan_429_berbahasa_indonesia_untuk_halaman_biasa(): void
+    {
+        for ($i = 1; $i <= 30; $i++) {
+            $this->get(route('sertifikat.search'));
+        }
+
+        $this->get(route('sertifikat.search'))
+            ->assertStatus(429)
+            ->assertSee('Terlalu banyak permintaan')
+            ->assertDontSee('Too Many Attempts');
+    }
+
     public function test_limit_form_tidak_dibagi_antar_route(): void
     {
-        // 5 pesanan habis, tetapi form lead Meta dari IP yang sama masih boleh.
-        for ($i = 1; $i <= 5; $i++) {
+        // Jatah pesanan habis, tetapi form lead Meta dari IP yang sama masih boleh.
+        for ($i = 1; $i <= self::PER_MENIT; $i++) {
             $this->postJson(route('pesan.program.store'), [])->assertStatus(422);
         }
 
@@ -52,7 +94,7 @@ class PublicRateLimitTest extends TestCase
 
     public function test_limit_form_per_ip_ip_lain_tidak_terkena(): void
     {
-        for ($i = 1; $i <= 6; $i++) {
+        for ($i = 1; $i <= self::PER_MENIT; $i++) {
             $this->postJson(route('pesan.program.store'), []);
         }
         $this->postJson(route('pesan.program.store'), [])->assertStatus(429);

@@ -375,10 +375,10 @@ Dikerjakan 6 kelompok paralel, tiap kelompok direview 2 reviewer independen (reg
 
 | Tugas | Status | Catatan penting |
 |---|---|---|
-| 2.1 Rate limit | ✅ | Form publik 5/menit & 60/jam per IP (dokumen: 30/jam; dinaikkan karena kantor/kampus berbagi IP), promo 10/menit, sertifikat 30/menit. Pesan kode promo/referral seragam ("Kode tidak valid", 422). **Wajib tentukan `TRUSTED_PROXIES`** (lihat bagian *Syarat Deploy: Reverse Proxy*), dan `CACHE_DRIVER` bukan `array`. |
+| 2.1 Rate limit | ✅ | Form publik 60/menit & 500/jam per IP (awalnya 5/menit & 60/jam; dinaikkan karena peserta seminar/WiFi venue dan kantor klien berbagi satu IP, review PR #2). Pesan 429 kini berbahasa Indonesia, promo 10/menit, sertifikat 30/menit. Pesan kode promo/referral seragam ("Kode tidak valid", 422). **Wajib tentukan `TRUSTED_PROXIES`** (lihat bagian *Syarat Deploy: Reverse Proxy*), dan `CACHE_DRIVER` bukan `array`. |
 | 2.2 Otorisasi | ✅ | Route `/programs/{id}/edit` & `/cek-imagick` dihapus (404). Grup alumni `role:alumni` (admin biasa kini 403 di `/alumni/*`). `UserPolicy` + `authorize` di `UserController` store/edit/update/destroy. |
 | 2.3 Sanitasi HTML | ✅ | `mews/purifier`, sanitasi saat simpan (Program, Article, Portofolio, Surat). Data lama baru bersih setelah `php artisan content:sanitize --force`. Partner.content tidak ikut (bukan WYSIWYG) — lihat risiko di checklist. |
-| 2.4 Pencarian sertifikat | ✅ | Wajib nomor sertifikat (exact) atau NIK, hanya `published`. Kolom pencarian "Nama Peserta" dihapus dari form. |
+| 2.4 Pencarian sertifikat | ✅ | Wajib nomor sertifikat (exact) atau NIK, hanya `published`. Kolom pencarian "Nama Peserta" dihapus dari form. **Migrasi `2026_12_03_100000_publish_legacy_issued_e_sertifs`** memulihkan sertifikat lama yang ikut berstatus `draft` saat kolom `status` ditambahkan (hanya yang sudah punya nomor + UUID + tanggal terbit; draft sungguhan tidak tersentuh). |
 | 2.5 Upload berkas | ✅ | `type` whitelist (cocok dengan kenyataan), nama file acak, `firstOrNew` per type, file lama dihapus setelah file baru aman tersimpan. View `bukti_persyaratan_edit` ikut diperbaiki (indeks posisi → per type). |
 | 2.6 DataTables | ✅ | 8 endpoint server-side. Ukur 50.000 baris: halaman admin 17,7 dtk & ±1,6 GB → ~0,06 dtk. **Browser perlu `serverSide: true`** (ditambahkan di 4 view). Belum diuji di MySQL — uji di staging. |
 | 2.7 Sisa `env()` | ✅ | Sudah bersih sejak Fase 1; `config:cache` terverifikasi. |

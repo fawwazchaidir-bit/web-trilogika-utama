@@ -189,6 +189,10 @@
                         submitButton.disabled = true; // Disable submit button
                         // Track Facebook Pixel event for Lead/Registration success
                         fbq('track', 'CompleteRegistration'); // Event untuk tracking registrasi selesai
+                    } else if (response.status === 429) {
+                        // Jaringan (mis. WiFi venue) mengirim terlalu banyak permintaan sekaligus
+                        response.json().then(data => alert(data.message || 'Terlalu banyak permintaan. Mohon tunggu sebentar lalu coba lagi.'))
+                            .catch(() => alert('Terlalu banyak permintaan. Mohon tunggu sebentar lalu coba lagi.'));
                     } else {
                         alert('Terjadi kesalahan dalam pendaftaran');
                     }
