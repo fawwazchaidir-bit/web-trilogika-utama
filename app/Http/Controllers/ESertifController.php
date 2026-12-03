@@ -191,10 +191,25 @@ class ESertifController extends Controller
     }
 
     /**
+     * Sertifikat yang sudah di-ACC (published) nomor, UUID, dan QR-nya dipakai verifikasi
+     * publik, jadi hanya super-admin (pihak yang berwenang ACC) yang boleh menghapusnya.
+     * Admin biasa tetap boleh menghapus draft. Pola sama dengan SertifikatKompetensiController.
+     */
+    private function pastikanBolehDiubah(ESertif $esertif): void
+    {
+        if ($esertif->status === 'published' && ! auth()->user()?->hasRole('super-admin')) {
+            abort(403, 'Sertifikat yang sudah terbit hanya dapat diubah atau dihapus oleh super-admin.');
+        }
+    }
+
+    /**
      * Remove the specified resource from storage.
      */
     public function destroy(ESertif $esertif)
     {
+        // Di luar try: abort(403) adalah exception dan tidak boleh tertelan catch di bawah.
+        $this->pastikanBolehDiubah($esertif);
+
         try {
             // Hapus file QR code jika ada
             if ($esertif->qr_code_path) {
@@ -207,8 +222,10 @@ class ESertifController extends Controller
                 ->route('admin.esertif.index')
                 ->with('success', 'Sertifikat berhasil dihapus!');
         } catch (\Exception $e) {
+            report($e);
+
             return back()
-                ->with('error', 'Gagal menghapus sertifikat: ' . $e->getMessage());
+                ->with('error', 'Gagal menghapus sertifikat. Silakan coba lagi.');
         }
     }
 

@@ -110,13 +110,13 @@ class SertifikatKompetensiController extends Controller
 
     /**
      * Sertifikat yang sudah di-ACC (published) nomor, UUID, dan QR-nya dipakai verifikasi
-     * publik, jadi isinya hanya boleh diubah super-admin (pihak yang berwenang ACC).
-     * Admin biasa tetap boleh mengubah draft.
+     * publik, jadi isinya hanya boleh diubah (dan dihapus) super-admin (pihak yang berwenang ACC).
+     * Admin biasa tetap boleh mengubah dan menghapus draft.
      */
     private function pastikanBolehDiubah(SertifikatKompetensi $sertifikat): void
     {
         if ($sertifikat->status === 'published' && ! auth()->user()?->hasRole('super-admin')) {
-            abort(403, 'Sertifikat yang sudah terbit hanya dapat diubah oleh super-admin.');
+            abort(403, 'Sertifikat yang sudah terbit hanya dapat diubah atau dihapus oleh super-admin.');
         }
     }
 
@@ -176,6 +176,9 @@ class SertifikatKompetensiController extends Controller
 
     public function destroy(SertifikatKompetensi $sertifikatKompetensi)
     {
+        // Di luar try: abort(403) adalah exception dan tidak boleh tertelan catch di bawah.
+        $this->pastikanBolehDiubah($sertifikatKompetensi);
+
         try {
             if ($sertifikatKompetensi->qr_code_path) {
                 \Storage::disk('public')->delete($sertifikatKompetensi->qr_code_path);
@@ -187,8 +190,10 @@ class SertifikatKompetensiController extends Controller
                 ->route('admin.sertifikat-kompetensi.index')
                 ->with('success', 'Sertifikat berhasil dihapus!');
         } catch (\Exception $e) {
+            report($e);
+
             return back()
-                ->with('error', 'Gagal menghapus sertifikat: ' . $e->getMessage());
+                ->with('error', 'Gagal menghapus sertifikat. Silakan coba lagi.');
         }
     }
 

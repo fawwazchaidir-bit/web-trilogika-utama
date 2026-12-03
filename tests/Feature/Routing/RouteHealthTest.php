@@ -46,14 +46,6 @@ use Spatie\Permission\Models\Role;
 function rhRouteDilewati(): array
 {
     return [
-        // Redeklarasi fungsi imgPath() di Blade: memanggil view ini membuat PHP fatal error
-        // ("Cannot redeclare imgPath()") sehingga seluruh proses PHPUnit mati, bukan sekadar 500.
-        // Diperbaiki di tugas terpisah (branch claude/fix-imgpath-redeclare); hapus entri ini
-        // setelah branch itu digabung.
-        'certificate.sertif-dummy' => 'imgPath() redeclare (tugas terpisah)',
-        'admin.esertif.preview' => 'imgPath() redeclare (tugas terpisah)',
-        'admin.sertifikat-kompetensi.preview' => 'imgPath() redeclare (tugas terpisah)',
-        'admin.surat.preview' => 'imgPath() redeclare (tugas terpisah)',
         // GuestController::formApp memakai model Province/Regency yang `use`
         // AzisHapidin\IndoRegion\Traits\*. Paket itu tidak tercantum di composer.json/composer.lock
         // (dan tidak terpasang), sehingga memanggilnya menjadi PHP fatal error, bukan 500 biasa
@@ -297,12 +289,13 @@ test('unduh PDF data sertifikasi: 404 bila ID atau data diri tidak ada, PDF bila
     expect($res->headers->get('content-type'))->toContain('application/pdf');
 });
 
-test('data-sertifikasi.data menunjuk method yang ada dan mengembalikan JSON DataTables', function () {
-    rhBuatData($this->admin);
+test('admin.surat.preview tidak perlu dilewati: view surat tidak memakai imgPath() dan menampilkan 200', function () {
+    // Alasan skip lama ("imgPath() redeclare") keliru: surat.pdf_v2 tidak pernah memakai imgPath().
+    $d = rhBuatData($this->admin);
 
-    $this->getJson('/admin/getDataSertifikasi?draw=1&start=0&length=10', ['X-Requested-With' => 'XMLHttpRequest'])
-        ->assertOk()
-        ->assertJsonStructure(['draw', 'recordsTotal', 'data']);
+    expect(file_get_contents(resource_path('views/surat/pdf_v2.blade.php')))->not->toContain('imgPath');
+    $this->get(route('admin.surat.preview', $d['surat']->id))->assertOk();
+    expect(rhRouteDilewati())->not->toHaveKey('admin.surat.preview');
 });
 
 test('halaman daftar sertifikasi dengan skema yang tidak ada 404, bukan 500', function () {

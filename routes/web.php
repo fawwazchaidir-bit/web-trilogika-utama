@@ -178,7 +178,6 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
 
     Route::resource('data-sertifikasi', DataSertifikasiController::class);
     Route::patch('update_status_sertifikasi', [DataSertifikasiController::class, 'updateStatus'])->name('data-sertifikasi.update-status');
-    Route::get('getDataSertifikasi', [DataSertifikasiController::class, 'getDataSertifikasis'])->name('data-sertifikasi.data');
     Route::get('downloadPdf/{id}', [DataSertifikasiController::class, 'downloadPdf'])->name('data-sertifikasi.pdf');
 
     Route::get('unit-kompetensi/{schemaId}', [UnitKompetensiController::class, 'index'])->name('unit-kompetensi.index');

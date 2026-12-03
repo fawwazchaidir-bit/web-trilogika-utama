@@ -29,14 +29,17 @@
                 <i class="bi bi-pencil"></i>
             </button>
         @endif
-        <form action="{{ route('admin.esertif.destroy', $sertifikat->id) }}" method="POST" class="d-inline"
-            onsubmit="return confirm('Yakin ingin menghapus sertifikat ini?')">
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
-                <i class="bi bi-trash"></i>
-            </button>
-        </form>
+        {{-- Hapus: sertifikat terbit hanya boleh dihapus super-admin --}}
+        @if ($sertifikat->status !== 'published' || auth()->user()->hasRole('super-admin'))
+            <form action="{{ route('admin.esertif.destroy', $sertifikat->id) }}" method="POST" class="d-inline"
+                onsubmit="return confirm('Yakin ingin menghapus sertifikat ini?')">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </form>
+        @endif
 
         @if ($sertifikat->status == 'draft')
             @role('super-admin')
