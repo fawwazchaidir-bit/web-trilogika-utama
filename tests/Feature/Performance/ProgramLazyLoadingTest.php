@@ -19,7 +19,7 @@ beforeEach(function () {
     Schema::disableForeignKeyConstraints();
 });
 
-function buatProgram(string $judul, array $jadwal = []): Program
+function buatProgramLazy(string $judul, array $jadwal = []): Program
 {
     $program = Program::create([
         'title' => $judul,
@@ -49,7 +49,7 @@ test('preventLazyLoading aktif di luar produksi', function () {
 });
 
 test('start_date dan end_date diambil dari jadwal paling awal bila relasi sudah dimuat', function () {
-    $program = buatProgram('Program Jadwal', [
+    $program = buatProgramLazy('Program Jadwal', [
         ['2027-03-10 08:00:00', '2027-03-12 16:00:00'],
         ['2027-01-05 08:00:00', '2027-01-07 16:00:00'],
         ['2027-02-01 08:00:00', '2027-02-03 16:00:00'],
@@ -63,7 +63,7 @@ test('start_date dan end_date diambil dari jadwal paling awal bila relasi sudah 
 });
 
 test('start_date dan end_date null (tanpa query) bila relasi schedules belum dimuat', function () {
-    $program = buatProgram('Program Tanpa Eager', [['2027-01-05 08:00:00', '2027-01-07 16:00:00']]);
+    $program = buatProgramLazy('Program Tanpa Eager', [['2027-01-05 08:00:00', '2027-01-07 16:00:00']]);
 
     $mentah = Program::findOrFail($program->id);
 
@@ -79,7 +79,7 @@ test('start_date dan end_date null (tanpa query) bila relasi schedules belum dim
 });
 
 test('kolom start_date/end_date di tabel programs tetap diprioritaskan bila terisi', function () {
-    $program = buatProgram('Program Kolom', [['2027-01-05 08:00:00', '2027-01-07 16:00:00']]);
+    $program = buatProgramLazy('Program Kolom', [['2027-01-05 08:00:00', '2027-01-07 16:00:00']]);
     DB::table('programs')->where('id', $program->id)->update([
         'start_date' => '2026-12-24 09:00:00',
         'end_date' => '2026-12-25 17:00:00',
@@ -93,7 +93,7 @@ test('kolom start_date/end_date di tabel programs tetap diprioritaskan bila teri
 
 test('halaman katalog dan beranda tidak menambah query saat jumlah program bertambah', function () {
     foreach (range(1, 3) as $i) {
-        buatProgram("Program Awal $i", [['2027-01-0'.$i.' 08:00:00', '2027-01-0'.$i.' 16:00:00']]);
+        buatProgramLazy("Program Awal $i", [['2027-01-0'.$i.' 08:00:00', '2027-01-0'.$i.' 16:00:00']]);
     }
 
     $hitung = function (string $url): int {
@@ -110,7 +110,7 @@ test('halaman katalog dan beranda tidak menambah query saat jumlah program berta
     $berandaSedikit = $hitung('/');
 
     foreach (range(4, 30) as $i) {
-        buatProgram("Program Tambahan $i", [['2027-02-01 08:00:00', '2027-02-02 16:00:00']]);
+        buatProgramLazy("Program Tambahan $i", [['2027-02-01 08:00:00', '2027-02-02 16:00:00']]);
     }
 
     expect($hitung('/programs'))->toBe($katalogSedikit)
@@ -118,7 +118,7 @@ test('halaman katalog dan beranda tidak menambah query saat jumlah program berta
 });
 
 test('data sertifikat memuat tanggal program dari jadwal tanpa lazy loading', function () {
-    $program = buatProgram('Program Sertif', [
+    $program = buatProgramLazy('Program Sertif', [
         ['2027-03-10 08:00:00', '2027-03-12 16:00:00'],
         ['2027-01-05 08:00:00', '2027-01-07 16:00:00'],
     ]);
