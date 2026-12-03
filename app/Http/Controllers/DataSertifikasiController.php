@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\DataPekerjaan;
 use App\Models\DataSertifikasi;
+use App\Support\DataTableOrder;
 use App\Models\Schema;
 use App\Models\User;
 use App\Models\UserData;
@@ -91,14 +92,26 @@ class DataSertifikasiController extends Controller
         if (request()->ajax()) {
             $datas = User::select('users.*', 'schemas.judul as judul_schema', 'schemas.nomor as nomor_schema', 'data_sertifikasis.tujuan as tujuan', 'data_sertifikasis.status as status')
                 ->join('data_sertifikasis', 'users.id', '=', 'data_sertifikasis.user_id')
-                ->join('schemas', 'data_sertifikasis.schema_id', '=', 'schemas.id')
-                ->orderBy('data_sertifikasis.created_at', 'desc')
-                ->get();
+                ->join('schemas', 'data_sertifikasis.schema_id', '=', 'schemas.id');
 
-            $counter = 1;
-            return datatables()->of($datas)
-                ->addColumn('DT_RowIndex',  function () use (&$counter) {
-                    return $counter++;
+            return datatables()->eloquent($datas)
+                ->addIndexColumn()
+                // Whitelist: query memakai users.* lewat join, jadi password/remember_token tidak boleh bisa dicari
+                ->whitelist(['name', 'email', 'judul_schema', 'nomor_schema', 'tujuan', 'status'])
+                // Kolom alias hasil join tidak ada di tabel users: cari/urutkan lewat kolom aslinya
+                ->filterColumn('judul_schema', fn ($q, $k) => $q->where('schemas.judul', 'like', "%{$k}%"))
+                ->filterColumn('nomor_schema', fn ($q, $k) => $q->where('schemas.nomor', 'like', "%{$k}%"))
+                ->filterColumn('tujuan', fn ($q, $k) => $q->where('data_sertifikasis.tujuan', 'like', "%{$k}%"))
+                ->filterColumn('status', fn ($q, $k) => $q->where('data_sertifikasis.status', 'like', "%{$k}%"))
+                ->order(function ($q) {
+                    DataTableOrder::apply($q, [
+                        'name' => 'users.name $1',
+                        'email' => 'users.email $1',
+                        'judul_schema' => 'schemas.judul $1',
+                        'nomor_schema' => 'schemas.nomor $1',
+                        'tujuan' => 'data_sertifikasis.tujuan $1',
+                        'status' => 'data_sertifikasis.status $1',
+                    ], 'data_sertifikasis.created_at desc, data_sertifikasis.id desc'); // terbaru di atas
                 })
                 ->addColumn('action', function ($row) {
                     $button =  ($row->status == 'active') ?

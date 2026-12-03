@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Schema;
+use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 
@@ -101,11 +102,16 @@ class SchemaController extends Controller
     public function getSchema()
     {
         if (request()->ajax()) {
-            $schemas = Schema::orderBy('created_at', 'desc');
-            $counter = 1;
-            return datatables()->of($schemas)
-                ->addColumn('DT_RowIndex', function () use (&$counter) {
-                    return $counter++;
+            $schemas = Schema::select('schemas.*');
+            return datatables()->eloquent($schemas)
+                ->addIndexColumn()
+                ->blacklist(['DT_RowIndex'])
+                ->order(function ($q) {
+                    DataTableOrder::apply($q, [
+                        'judul' => 'schemas.judul $1',
+                        'nomor' => 'schemas.nomor $1',
+                        'jenis' => 'schemas.jenis $1',
+                    ], 'schemas.created_at desc, schemas.id desc'); // terbaru di atas
                 })
                 ->addColumn('action', function ($row) {
                     $button = ($row->status == 'active') ?

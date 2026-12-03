@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -43,6 +44,20 @@ class LoginRequest extends FormRequest
 
         if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
+
+            // Akun tanpa password yang TERHUBUNG ke Google (login lewat Google, atau
+            // password dicabut saat di-link) tidak akan pernah lolos dengan password.
+            // Arahkan pengguna daripada hanya "kredensial salah". Pesan ini sengaja
+            // dibatasi pada akun yang punya social account (admin tidak bisa di-link
+            // ke Google, jadi tidak ikut terbuka). Konsekuensinya tetap membuka bahwa
+            // email tsb terdaftar dan terhubung Google; percobaan dibatasi throttle login
+            // (5x per kombinasi email+IP, bukan per IP).
+            $akun = User::where('email', $this->input('email'))->first();
+            if ($akun && blank($akun->password) && $akun->socialAccounts()->exists()) {
+                throw ValidationException::withMessages([
+                    'email' => 'Akun ini tidak memiliki password karena masuk lewat Google. Silakan klik "Login Google", atau atur password lewat menu "Lupa Password".',
+                ]);
+            }
 
             throw ValidationException::withMessages([
                 'email' => trans('auth.failed'),

@@ -78,7 +78,7 @@ Route::get('/profil-lembaga', [PageController::class, 'profilLembaga'])->name('p
 Route::get('/meta/{link}', [PageController::class, 'meta'])->name('page.meta');
 
 
-Route::post('/meta/sukses', [PageController::class, 'metaStore'])->name('meta.store');
+Route::post('/meta/sukses', [PageController::class, 'metaStore'])->middleware('throttle:public-form')->name('meta.store');
 
 Route::get('/metamassage', function () {
     return view('layouts/meta/fb_massage');
@@ -86,7 +86,7 @@ Route::get('/metamassage', function () {
 // end
 
 Route::get('/daftar/{link}', [PageController::class, 'mendaftarProgram'])->name('mendaftar.program');
-Route::post('/pesan-program/store', [PageController::class, 'pesanProgramStore'])->name('pesan.program.store');
+Route::post('/pesan-program/store', [PageController::class, 'pesanProgramStore'])->middleware('throttle:public-form')->name('pesan.program.store');
 Route::get('/pay-program/{uuid}', [PageController::class, 'payProgram'])->name('pay.program');
 // Dipanggil browser setelah popup Midtrans selesai. Endpoint ini TIDAK lagi
 // mempercayai browser: server mengecek status langsung ke API Midtrans.
@@ -96,7 +96,7 @@ Route::post('/pay-success/{pesanProgram:uuid}', [PageController::class, 'paySucc
 Route::get('/payment-method', [PageController::class, 'paymentMethod'])->name('payment.method');
 Route::get('/gallery', [PageController::class, 'gallery'])->name('page.gallery');
 // API untuk validasi kode promo (publik, tanpa auth)
-Route::post('/api/promo-code/validate', [ReferralCodeController::class, 'validateCode'])->name('promo-code.validate');
+Route::post('/api/promo-code/validate', [ReferralCodeController::class, 'validateCode'])->middleware('throttle:promo-check')->name('promo-code.validate');
 // Route::patch('/pay-dp/{pesanProgram}', [PageController::class, 'payDP'])->name('down.payment.program');
 
 // Route::get('/pesan-program/{slug}', [PageController::class, 'pesanProgram'])->name('pesan.program');
@@ -113,8 +113,8 @@ Route::post('/api/promo-code/validate', [ReferralCodeController::class, 'validat
 // certificate end
 
 // socialite auth
-Route::get('auth/{provider}', [SocialiteController::class, 'redirectToProvider']);
-Route::get('auth/{provider}/callback', [SocialiteController::class, 'handleProvideCallback']);
+Route::get('auth/{provider}', [SocialiteController::class, 'redirectToProvider'])->whereIn('provider', ['google']);
+Route::get('auth/{provider}/callback', [SocialiteController::class, 'handleProvideCallback'])->whereIn('provider', ['google']);
 
 Route::get('/dashboard', [DashboardController::class, 'index'])->middleware(['auth', 'verified'])->name('dashboard');
 
@@ -135,8 +135,6 @@ Route::middleware('auth')->group(function () {
     // Route::get('/berkas',[GuestController::class,'berkas'])->name('berkas');
     // Route::post('/berkas',[GuestController::class,'berkasStore'])->name('berkas.store');
     // Route::patch('/berkas/{buktiPersyaratan}',[GuestController::class,'berkasUpdate'])->name('berkas.update');
-    Route::get('/programs/{program}/edit', [ProgramController::class, 'edit'])->name('program.edit');
-
     Route::get('/daftar-sertifikasi', [GuestController::class, 'allSertifikasi'])->name('all.sertifikasi');
     Route::get('/show-sertifikasi/{id}', [GuestController::class, 'showSertifikasi'])->name('show.sertifikasi');
     Route::post('/daftar-sertifikasi', [GuestController::class, 'daftarSertifikasi'])->name('daftar.sertifikasi');
@@ -275,7 +273,7 @@ Route::middleware(['auth', 'role:super-admin'])->group(function () {
 });
 
 // Public Certificate Routes (no auth required)
-Route::get('/sertifikat/search', [SertifikatPublicController::class, 'search'])->name('sertifikat.search');
+Route::get('/sertifikat/search', [SertifikatPublicController::class, 'search'])->middleware('throttle:sertifikat-search')->name('sertifikat.search');
 Route::get('/sertifikat/validasi/{uuid}', [SertifikatPublicController::class, 'validasi'])->name('sertifikat.validasi');
 Route::get('/sertifikat/scanner', [SertifikatPublicController::class, 'scanner'])->name('sertifikat.scanner');
 Route::get('/api/sertifikat/validate/{uuid}', [SertifikatPublicController::class, 'validateApi'])->name('sertifikat.validate.api');
@@ -289,10 +287,6 @@ Route::get('/program/{slug}', [PageController::class, 'programSlug'])->name('pro
 Route::get('/article/{slug}', [PageController::class, 'articleSlug'])->name('article.slug');
 Route::get('/portofolio/{slug}', [PageController::class, 'portofolioSlug'])->name('portofolio.slug');
 // Route::get('/data/create', 'DataController@create')->name('data.create');
-
-Route::get('/cek-imagick', function () {
-    return extension_loaded('imagick') ? 'Imagick Aktif!' : 'Imagick TIDAK Aktif';
-});
 
 require __DIR__ . '/auth.php';
 
@@ -321,7 +315,7 @@ if (app()->environment('local')) {
 }
 
 // Alumni Dashboard Routes
-Route::prefix('alumni')->middleware(['auth'])->name('alumni.')->group(function () {
+Route::prefix('alumni')->middleware(['auth', 'role:alumni'])->name('alumni.')->group(function () {
     Route::get('/', [AlumniController::class, 'dashboard'])->name('dashboard');
     Route::get('/settings', [AlumniController::class, 'settings'])->name('settings');
     Route::put('/update-password', [AlumniController::class, 'updatePassword'])->name('update-password');

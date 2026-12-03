@@ -56,6 +56,7 @@
 $(document).ready(function () {
     $('#dataTable').DataTable({
         processing: true,
+        serverSide: true, // paging, pencarian, dan sorting dikerjakan di SQL
         ajax: "{{ route('testimonial.index') }}",
         columns: [
             { data: 'DT_RowIndex', name: 'DT_RowIndex' },

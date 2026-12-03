@@ -10,6 +10,10 @@ class TrustProxies extends Middleware
     /**
      * The trusted proxies for this application.
      *
+     * Diisi lewat config('app.trusted_proxies') / env TRUSTED_PROXIES (lihat proxies()).
+     * Default kosong = tidak ada proxy tepercaya, sehingga X-Forwarded-For dari klien
+     * diabaikan dan rate limit tidak bisa dihindari dengan header palsu.
+     *
      * @var array<int, string>|string|null
      */
     protected $proxies;
@@ -25,4 +29,22 @@ class TrustProxies extends Middleware
         Request::HEADER_X_FORWARDED_PORT |
         Request::HEADER_X_FORWARDED_PROTO |
         Request::HEADER_X_FORWARDED_AWS_ELB;
+
+    /**
+     * IP/CIDR proxy tepercaya dari env TRUSTED_PROXIES (dipisah koma).
+     *
+     * @return array<int, string>|string|null
+     */
+    protected function proxies()
+    {
+        $configured = config('app.trusted_proxies');
+
+        if (is_string($configured)) {
+            $configured = trim($configured);
+
+            return $configured === '' ? null : $configured;
+        }
+
+        return $configured ?: $this->proxies;
+    }
 }

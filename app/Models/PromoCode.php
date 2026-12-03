@@ -116,16 +116,16 @@ class PromoCode extends Model
     public function getValidationError($programId = null)
     {
         if (!$this->is_active) {
-            return 'Kode promo tidak aktif';
+            return 'Kode ini sedang tidak aktif.';
         }
         if ($this->isExpired()) {
-            return 'Kode promo sudah expired';
+            return 'Kode ini sudah kedaluwarsa.';
         }
         if ($this->isUsageLimitReached()) {
-            return 'Kuota penggunaan kode sudah habis';
+            return 'Kuota kode ini sedang penuh. Coba lagi nanti atau gunakan kode lain.';
         }
         if ($programId && !$this->isValidForProgram($programId)) {
-            return 'Kode promo tidak berlaku untuk program ini';
+            return 'Kode ini tidak berlaku untuk program ini.';
         }
         return null;
     }

@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 class ValidateApiKey
@@ -20,6 +21,15 @@ class ValidateApiKey
     {
         $valid = (string) config('services.apl.api_key');
         $given = (string) $request->header('X-API-Key');
+
+        if ($valid === '') {
+            // Salah konfigurasi (bukan serangan): beri tahu operator tanpa
+            // mencetak secret apa pun, dan tetap tolak request.
+            Log::warning('API key server-to-server belum dikonfigurasi (PESERTA_API_KEY kosong); request ditolak', [
+                'path' => $request->path(),
+                'ip' => $request->ip(),
+            ]);
+        }
 
         if ($valid === '' || ! hash_equals($valid, $given)) {
             return response()->json([

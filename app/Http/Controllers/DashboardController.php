@@ -38,6 +38,9 @@ class DashboardController extends Controller
 
         // Check if user is alumni
         if (auth()->user()->hasRole('alumni')) {
+            // Pertahankan flash message (mis. info akun Google) melewati redirect ini.
+            session()->reflash();
+
             return redirect()->route('alumni.dashboard');
         }
 

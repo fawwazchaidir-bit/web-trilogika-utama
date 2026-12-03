@@ -7,6 +7,8 @@ use App\Models\Category;
 use App\Models\Program;
 use App\Models\ProgramSchedule;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -26,6 +28,26 @@ class LmsWebhookController extends Controller
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
+        // Signature sudah ditandai "terpakai" (anti-replay). Jika pemrosesan gagal,
+        // tandai itu dilepas supaya retry LMS dengan payload/signature yang sama
+        // tidak ditolak sebagai replay dan update course tidak hilang.
+        try {
+            $response = $this->process($request);
+        } catch (\Throwable $e) {
+            $this->releaseSignature($request);
+
+            throw $e;
+        }
+
+        if ($response->getStatusCode() >= 400) {
+            $this->releaseSignature($request);
+        }
+
+        return $response;
+    }
+
+    protected function process(Request $request)
+    {
         $event = $request->input('event');
         $course = $request->input('course');
 
@@ -51,6 +73,16 @@ class LmsWebhookController extends Controller
     }
 
     /**
+     * Lepas tanda anti-replay milik request ini (dipanggil saat pemrosesan gagal).
+     */
+    protected function releaseSignature(Request $request): void
+    {
+        if ($key = $request->attributes->get('lms_replay_key')) {
+            Cache::forget($key);
+        }
+    }
+
+    /**
      * Verifikasi HMAC-SHA256 dari LMS.
      *
      * Pengirim wajib mengirim:
@@ -59,6 +91,11 @@ class LmsWebhookController extends Controller
      *
      * Timestamp ikut ditandatangani sehingga tidak bisa diganti, dan request
      * yang lebih tua dari toleransi (default 300 detik) ditolak (anti-replay).
+     * Selain itu, signature yang sama hanya diterima SEKALI selama jendela
+     * toleransi (Cache::add atomik), jadi request yang disadap tidak bisa
+     * dikirim ulang. Tanda "terpakai" dilepas lagi bila pemrosesan gagal
+     * (exception atau respons >= 400), sehingga retry LMS atas request yang
+     * gagal diterima; request yang sudah SUKSES diproses tidak bisa diulang.
      */
     protected function hasValidSignature(Request $request): bool
     {
@@ -67,7 +104,13 @@ class LmsWebhookController extends Controller
         $signature = (string) $request->header('X-LMS-Signature');
         $tolerance = (int) config('services.lms.webhook_tolerance', 300);
 
-        if ($secret === '' || $signature === '' || ! ctype_digit($timestamp)) {
+        if ($secret === '') {
+            Log::warning('LMS webhook ditolak: LMS_WEBHOOK_SECRET belum dikonfigurasi', ['ip' => $request->ip()]);
+
+            return false;
+        }
+
+        if ($signature === '' || ! ctype_digit($timestamp)) {
             return false;
         }
 
@@ -77,7 +120,24 @@ class LmsWebhookController extends Controller
 
         $expected = hash_hmac('sha256', $timestamp.'.'.$request->getContent(), $secret);
 
-        return hash_equals($expected, strtolower($signature));
+        if (! hash_equals($expected, strtolower($signature))) {
+            return false;
+        }
+
+        // Tolak replay: signature valid yang sudah pernah dipakai. TTL dua kali
+        // toleransi supaya tetap tercatat selama timestamp-nya masih diterima
+        // (timestamp boleh di masa lalu maupun masa depan sejauh $tolerance).
+        $replayKey = 'lms-sig:'.strtolower($signature);
+
+        if (! Cache::add($replayKey, 1, 2 * max($tolerance, 1))) {
+            Log::warning('LMS webhook ditolak: signature sudah pernah dipakai (replay)', ['ip' => $request->ip()]);
+
+            return false;
+        }
+
+        $request->attributes->set('lms_replay_key', $replayKey);
+
+        return true;
     }
 
     /**
@@ -119,23 +179,30 @@ class LmsWebhookController extends Controller
 
         $categoryId = $this->getOrCreateLmsCategory($course['category_name'] ?? null);
 
-        $program = Program::create([
-            'title' => $course['title'],
-            'content' => $course['description'] ?? 'Kursus online dari LMS',
-            'harga' => $course['price'] ?? 0,
-            'harga_dp' => 0,
-            'image' => $course['thumbnail'] ?? null,
-            'status' => $course['status'] === 'published' ? 'active' : 'inactive',
-            'tipe_pelaksanaan' => 'online',
-            'lms_course_id' => $course['id'],
-            'slug' => Str::slug($course['title']),
-            'category_id' => $categoryId,
-            'link' => Str::slug($course['title']), // Required for registration URL
-        ]);
-        
-        // Create default "Self-Paced" schedule for online courses
-        $this->createDefaultSchedule($program);
-        
+        // Program + jadwal default atomik: jika jadwal gagal dibuat, program ikut batal,
+        // sehingga retry LMS membuat ulang keduanya (bukan jatuh ke updateProgram
+        // tanpa jadwal).
+        $program = DB::transaction(function () use ($course, $categoryId) {
+            $program = Program::create([
+                'title' => $course['title'],
+                'content' => $course['description'] ?? 'Kursus online dari LMS',
+                'harga' => $course['price'] ?? 0,
+                'harga_dp' => 0,
+                'image' => $course['thumbnail'] ?? null,
+                'status' => $course['status'] === 'published' ? 'active' : 'inactive',
+                'tipe_pelaksanaan' => 'online',
+                'lms_course_id' => $course['id'],
+                'slug' => Str::slug($course['title']),
+                'category_id' => $categoryId,
+                'link' => Str::slug($course['title']), // Required for registration URL
+            ]);
+
+            // Create default "Self-Paced" schedule for online courses
+            $this->createDefaultSchedule($program);
+
+            return $program;
+        });
+
         Log::info("LMS Webhook: Created program with schedule", ['program_id' => $program->id]);
         return response()->json(['message' => 'Program created', 'program_id' => $program->id], 201);
     }

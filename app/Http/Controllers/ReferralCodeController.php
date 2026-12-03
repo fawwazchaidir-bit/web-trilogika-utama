@@ -288,6 +288,23 @@ public function edit(ReferralCode $referralCode)
      * API endpoint to validate promo/referral code
      * Checks both promo_codes and referral_codes tables
      */
+    /**
+     * Respons penolakan kode (status 422).
+     *
+     * Kode yang TIDAK DITEMUKAN selalu dijawab generik ("Kode tidak valid").
+     * Kode yang ditemukan tetapi tidak bisa dipakai dijawab dengan alasan
+     * spesifik (kuota penuh / kedaluwarsa / tidak berlaku untuk program),
+     * supaya peserta tahu harus berbuat apa. Brute force tebak-tebakan kode
+     * ditahan throttle `promo-check` (10/menit per IP).
+     */
+    private function invalidCodeResponse(string $message = 'Kode tidak valid')
+    {
+        return response()->json([
+            'valid' => false,
+            'message' => $message,
+        ], 422);
+    }
+
     public function validateCode(Request $request)
     {
         $request->validate([
@@ -303,12 +320,8 @@ public function edit(ReferralCode $referralCode)
         // First, check promo_codes table (discount)
         $promo = PromoCode::where('code', $code)->first();
         if ($promo) {
-            $errorMessage = $promo->getValidationError($programId);
-            if ($errorMessage) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => $errorMessage,
-                ], 400);
+            if ($error = $promo->getValidationError($programId)) {
+                return $this->invalidCodeResponse($error);
             }
 
             $discountAmount = (float) ceil($promo->calculateDiscount($price));
@@ -334,19 +347,11 @@ public function edit(ReferralCode $referralCode)
         $referral = ReferralCode::where('code', $code)->first();
 
         if (!$referral) {
-            return response()->json([
-                'valid' => false,
-                'message' => 'Kode tidak ditemukan',
-            ], 404);
+            return $this->invalidCodeResponse();
         }
 
-        // Check validation with detailed error message
-        $errorMessage = $referral->getValidationError($programId);
-        if ($errorMessage) {
-            return response()->json([
-                'valid' => false,
-                'message' => $errorMessage,
-            ], 400);
+        if ($error = $referral->getValidationError($programId)) {
+            return $this->invalidCodeResponse($error);
         }
 
         $cashbackAmount = (float) ceil($referral->calculateDiscount($price));
