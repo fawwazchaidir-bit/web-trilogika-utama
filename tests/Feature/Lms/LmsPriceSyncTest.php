@@ -154,6 +154,49 @@ class LmsPriceSyncTest extends TestCase
         $this->assertEquals(150000.5, Program::where('lms_course_id', 702)->firstOrFail()->harga);
     }
 
+    public static function hargaDiLuarKapasitasKolom(): array
+    {
+        return [
+            'positif kecil string' => ['0.001'],
+            'positif kecil float' => [0.004],
+            'positif kecil notasi ilmiah' => ['1e-9'],
+            'terlalu besar float' => [1.0e30],
+            'terlalu besar string' => ['1e30'],
+            'tepat batas atas kolom' => [1000000000000],
+        ];
+    }
+
+    #[DataProvider('hargaDiLuarKapasitasKolom')]
+    public function test_course_created_dengan_harga_positif_yang_dibulatkan_jadi_nol_atau_terlalu_besar_menyimpan_null($price): void
+    {
+        // Eksploit: di MySQL decimal(14,2) membulatkan 0.001 menjadi 0.00 (gratis, langsung lunas),
+        // dan 1e30 membuat INSERT gagal (500). Keduanya harus dianggap harga tidak valid (NULL).
+        $this->webhook('course.created', $this->course(['price' => $price]))->assertStatus(201);
+
+        $this->assertNull(Program::where('lms_course_id', 501)->firstOrFail()->harga);
+    }
+
+    #[DataProvider('hargaDiLuarKapasitasKolom')]
+    public function test_course_updated_dengan_harga_di_luar_kapasitas_tidak_menimpa_harga_lama($price): void
+    {
+        $program = $this->programBerharga();
+
+        $this->webhook('course.updated', $this->course(['price' => $price]))->assertOk();
+
+        $this->assertEquals(400000, $program->fresh()->harga);
+    }
+
+    public function test_harga_dibulatkan_ke_dua_desimal_dan_batas_atas_masih_diterima(): void
+    {
+        $this->webhook('course.created', $this->course(['id' => 801, 'title' => 'C', 'price' => '150000.456']))->assertStatus(201);
+        $this->webhook('course.created', $this->course(['id' => 802, 'title' => 'D', 'price' => '0.005']))->assertStatus(201);
+        $this->webhook('course.created', $this->course(['id' => 803, 'title' => 'E', 'price' => 999999999999.99]))->assertStatus(201);
+
+        $this->assertEquals(150000.46, Program::where('lms_course_id', 801)->firstOrFail()->harga);
+        $this->assertEquals(0.01, Program::where('lms_course_id', 802)->firstOrFail()->harga);
+        $this->assertEquals(999999999999.99, Program::where('lms_course_id', 803)->firstOrFail()->harga);
+    }
+
     // ---- course.updated ---------------------------------------------------------
 
     private function programBerharga(int $harga = 400000): Program

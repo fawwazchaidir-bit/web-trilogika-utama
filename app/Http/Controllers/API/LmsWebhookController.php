@@ -211,7 +211,8 @@ class LmsWebhookController extends Controller
 
     /**
      * Harga dari payload LMS, atau NULL bila kunci tidak ada, null, string kosong,
-     * bukan angka, atau negatif. Angka 0 / "0" yang dikirim eksplisit tetap 0 (gratis).
+     * bukan angka, negatif, positif yang dibulatkan jadi 0.00, atau >= 1e12
+     * (di luar decimal(14,2)). Angka 0 / "0" yang dikirim eksplisit tetap 0 (gratis).
      * Jangan memakai empty()/?:/cast (int): semuanya mengubah "tidak ada" menjadi 0.
      */
     protected function extractPrice(array $course): int|float|null
@@ -236,7 +237,23 @@ class LmsWebhookController extends Controller
             return null;
         }
 
-        return $price < 0 ? null : $price;
+        if ($price < 0) {
+            return null;
+        }
+
+        // Kolom programs.harga adalah decimal(14,2): bulatkan ke 2 desimal. Harga positif yang
+        // jadi 0.00 (mis. "0.001") dianggap tidak valid, bukan gratis; nilai >= 1e12 tidak muat.
+        $rounded = round($price, 2);
+
+        if ($price > 0 && $rounded <= 0) {
+            return null;
+        }
+
+        if ($rounded >= 1.0e12) {
+            return null;
+        }
+
+        return is_int($price) ? $price : $rounded;
     }
 
     /**
