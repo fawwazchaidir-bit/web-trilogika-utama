@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Portofolio;
+use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 
@@ -11,18 +12,20 @@ class PortofolioController extends Controller
     /**
      * Display a listing of the resource.
      */
-    private $index = 0;
     public function index()
     {
         //
         // $portofolios = Portofolio::orderBy('created_at','desc')->get();
         // return view('portofolio.index', compact('portofolios'));
         if (request()->ajax()) {
-            $portofolios = Portofolio::orderBy('created_at','desc');
-            return datatables()->of($portofolios)
-            ->addColumn('DT_RowIndex', function ($row) {
-                // Menghitung nomor urut secara manual
-                return ++$this->index;
+            $portofolios = Portofolio::select('portofolios.*');
+            return datatables()->eloquent($portofolios)
+            ->addIndexColumn()
+            ->blacklist(['DT_RowIndex'])
+            ->order(function ($q) {
+                DataTableOrder::apply($q, [
+                    'title' => 'portofolios.title $1',
+                ], 'portofolios.created_at desc, portofolios.id desc'); // terbaru di atas
             })
                 ->addColumn('image', function ($row) {
                     return '<img src="' . asset("image/portofolio/" . $row->image) . '" alt="Image" width="100" height="100">';

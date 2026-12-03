@@ -84,11 +84,11 @@
                     <div class="modal-body">
                         <div class="form-group">
                             <label for="start_date">Start Date</label>
-                            <input type="date" name="start_date" class="form-control" id="start_date">
+                            <input type="date" name="start_date" class="form-control" id="start_date" required>
                         </div>
                         <div class="form-group">
                             <label for="end_date">End Date</label>
-                            <input type="date" name="end_date" class="form-control" id="end_date">
+                            <input type="date" name="end_date" class="form-control" id="end_date" required>
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -185,6 +185,7 @@
         $(document).ready(function () {
             var table = $('#tbl_list').DataTable({
                 processing: true,
+                serverSide: true, // paging, pencarian, dan sorting dikerjakan di SQL
                 ordering: true,
                 ajax: {
                     url: '{{ route("pesan.webinar.index") }}',
@@ -195,7 +196,9 @@
                 pageLength: 10,
 
                 columns: [{
-                    data: "DT_RowIndex"
+                    data: "DT_RowIndex",
+                    orderable: false,
+                    searchable: false
                 },
                 {
                     data: 'nama'
@@ -222,7 +225,9 @@
                     }
                 },
                 {
-                    data: 'action'
+                    data: 'action',
+                    orderable: false,
+                    searchable: false
                 },
                 ],
 

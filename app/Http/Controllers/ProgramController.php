@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Program;
+use App\Support\DataTableOrder;
 use App\Models\ProgramSchedule;
 use App\Models\Category;
 use App\Models\Schema;
@@ -21,8 +22,7 @@ class ProgramController extends Controller
 	public function index(Request $request)
 	{
 		if (request()->ajax()) {
-			$this->index = 0;
-			$query = Program::with('schedules');
+			$query = Program::with('schedules')->select('programs.*');
 
 			// Filter by status
 			if ($request->filled('status')) {
@@ -34,14 +34,19 @@ class ProgramController extends Controller
 				$query->where('category_id', $request->input('category_id'));
 			}
 
-			$data = $query->orderBy('created_at', 'desc')->get();
-
-			return datatables()->of($data)
+			// Paging, pencarian, dan sorting dikerjakan di SQL, bukan di PHP
+			return datatables()->eloquent($query)
 				->rawColumns(['status', 'jadwal_info'])
-				->addColumn('DT_RowIndex', function ($row) {
-					return ++$this->index;
+				->addIndexColumn()
+				->blacklist(['DT_RowIndex'])
+				->order(function ($q) {
+					DataTableOrder::apply($q, [
+						'title' => 'programs.title $1',
+						'created_at' => 'programs.created_at $1',
+						'status' => 'programs.status $1',
+					], 'programs.created_at desc, programs.id desc'); // terbaru di atas
 				})
-				->addColumn('created_at', function ($data) {
+				->editColumn('created_at', function ($data) {
 					return date('d-m-Y', strtotime($data->created_at));
 				})
 				->addColumn('jadwal_info', function ($data) {
@@ -50,7 +55,7 @@ class ProgramController extends Controller
 					$nextDate = $nextSchedule ? optional($nextSchedule->start_time)->format('d M Y') : 'Belum ada';
 					return '<span class="badge bg-info">' . $count . ' Jadwal</span><br><small>' . $nextDate . '</small>';
 				})
-				->addColumn('status', function ($data) {
+				->editColumn('status', function ($data) {
 					return $data->status === 'active'
 						? '<span class="badge bg-success">Active</span>'
 						: '<span class="badge bg-secondary">Inactive</span>';

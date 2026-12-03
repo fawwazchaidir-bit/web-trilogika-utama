@@ -629,7 +629,7 @@ class PageController extends Controller
     {
         // Validasi input
         $request->validate([
-            'phone' => 'required|string',
+            'phone' => ['required', 'regex:/^\+?[0-9]{6,20}$/'],
             'fbads_id' => 'required|integer',
             'name' => 'required|string',
             'institution' => 'nullable|string',

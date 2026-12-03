@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 use Spatie\Permission\Models\Role;
@@ -15,11 +16,17 @@ class UserController extends Controller
     public function index()
     {
         if(request()->ajax()){
-            $users = User::with('roles')->orderBy('created_at','desc');
-            $number = 1;
-            return datatables()->of($users)
-            ->addColumn('DT_RowIndex', function() use (&$number) {
-                return $number++;
+            $users = User::with('roles')->select('users.*');
+            return datatables()->eloquent($users)
+            ->addIndexColumn()
+            // Whitelist (bukan blacklist): hanya kolom yang tampil yang boleh dicari, sehingga
+            // password/remember_token tidak bisa dijadikan oracle lewat nama berprefiks (users.password)
+            ->whitelist(['name', 'email'])
+            ->order(function ($q) {
+                DataTableOrder::apply($q, [
+                    'name' => 'users.name $1',
+                    'email' => 'users.email $1',
+                ], 'users.created_at desc, users.id desc');
             })
             ->addColumn('role', function ($row) {
                 $roles = $row->getRoleNames();
@@ -204,12 +211,18 @@ class UserController extends Controller
     public function getUsers(){
         if (request()->ajax()) {
             $role = Role::findById('2');
-            $users = User::role($role->name)->orderBy('created_at','desc')->get();
+            $users = User::role($role->name)->select('users.*');
 
-            $counter = 1;
-            return datatables()->of($users)
-                ->addColumn('DT_RowIndex',  function() use (&$counter){
-                    return $counter++;
+            return datatables()->eloquent($users)
+                ->addIndexColumn()
+                // Whitelist (bukan blacklist): hanya kolom yang tampil yang boleh dicari, sehingga
+            // password/remember_token tidak bisa dijadikan oracle lewat nama berprefiks (users.password)
+            ->whitelist(['name', 'email'])
+                ->order(function ($q) {
+                    DataTableOrder::apply($q, [
+                        'name' => 'users.name $1',
+                        'email' => 'users.email $1',
+                    ], 'users.created_at desc, users.id desc');
                 })
                 ->addColumn('action', function ($row) {
                     
