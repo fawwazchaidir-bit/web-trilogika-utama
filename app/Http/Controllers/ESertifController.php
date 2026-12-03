@@ -9,6 +9,7 @@ use App\Models\Schema;
 use App\Services\SertifikatService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Yajra\DataTables\Facades\DataTables;
 
 class ESertifController extends Controller
@@ -115,15 +116,23 @@ class ESertifController extends Controller
                 ->with('success', 'Pengajuan sertifikat berhasil (Status: Draft)');
 
         } catch (\Exception $e) {
+            // Detail exception (bisa berisi SQL/path) hanya ke log; pengguna menerima pesan umum.
+            Log::error('Gagal membuat e-sertifikat', [
+                'peserta_id' => $validated['peserta_id'],
+                'program_id' => $validated['program_id'],
+                'schema_id' => $validated['schema_id'],
+                'exception' => $e,
+            ]);
+
             if ($request->wantsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Gagal mengajukan sertifikat: ' . $e->getMessage()
+                    'message' => 'Gagal mengajukan sertifikat. Silakan coba lagi.'
                 ], 500);
             }
             return back()
                 ->withInput()
-                ->with('error', 'Gagal membuat sertifikat: ' . $e->getMessage());
+                ->with('error', 'Gagal membuat sertifikat. Silakan coba lagi.');
         }
     }
 
@@ -175,9 +184,11 @@ class ESertifController extends Controller
                 ->route('admin.esertif.show', $esertif->id)
                 ->with('success', 'Sertifikat berhasil diupdate!');
         } catch (\Exception $e) {
+            Log::error('Gagal mengupdate e-sertifikat', ['id' => $esertif->id, 'exception' => $e]);
+
             return back()
                 ->withInput()
-                ->with('error', 'Gagal mengupdate sertifikat: ' . $e->getMessage());
+                ->with('error', 'Gagal mengupdate sertifikat. Silakan coba lagi.');
         }
     }
 
@@ -191,7 +202,9 @@ class ESertifController extends Controller
 
             return back()->with('success', 'Sertifikat berhasil di-ACC (Published).');
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal mempublish sertifikat: ' . $e->getMessage());
+            Log::error('Gagal mempublish e-sertifikat', ['id' => $id, 'exception' => $e]);
+
+            return back()->with('error', 'Gagal mempublish sertifikat. Silakan coba lagi.');
         }
     }
 
@@ -227,7 +240,7 @@ class ESertifController extends Controller
                 ->route('admin.esertif.index')
                 ->with('success', 'Sertifikat berhasil dihapus!');
         } catch (\Exception $e) {
-            report($e);
+            Log::error('Gagal menghapus e-sertifikat', ['id' => $esertif->id, 'exception' => $e]);
 
             return back()
                 ->with('error', 'Gagal menghapus sertifikat. Silakan coba lagi.');
