@@ -344,6 +344,50 @@ test('sertifikat kompetensi: form edit terbuka (draft maupun terbit) dan update 
     ])->assertSessionHasErrors('schema_id');
 });
 
+test('sertifikat kompetensi terbit: admin biasa tidak boleh edit/update (hanya super-admin), draft tetap boleh', function () {
+    $d = rhBuatData($this->admin);
+    $lain = Peserta::unguarded(fn () => Peserta::create(['nama' => 'Peserta Lain', 'alamat' => 'Jl. Lain 2', 'email' => 'lain@example.test']));
+
+    $adminBiasa = User::factory()->create();
+    $adminBiasa->assignRole('admin');
+    $this->actingAs($adminBiasa);
+
+    $payload = fn (int $pesertaId) => [
+        'peserta_id' => $pesertaId,
+        'program_id' => $d['program']->id,
+        'schema_id' => $d['schema']->id,
+        'predikat' => 'KOMPETEN',
+        'predikat_en' => 'COMPETENT',
+    ];
+    $pesertaAsli = $d['komp']->peserta_id;
+
+    // Sertifikat sudah di-ACC: ditolak di server, data tidak berubah.
+    $this->get(route('admin.sertifikat-kompetensi.edit', $d['komp']->id))->assertForbidden();
+    $this->put(route('admin.sertifikat-kompetensi.update', $d['komp']->id), $payload($lain->id))->assertForbidden();
+    expect($d['komp']->fresh()->peserta_id)->toBe($pesertaAsli);
+
+    // Tombol Edit tidak ditampilkan di halaman detail untuk admin biasa pada sertifikat terbit.
+    $this->get(route('admin.sertifikat-kompetensi.show', $d['komp']->id))
+        ->assertOk()
+        ->assertDontSee(route('admin.sertifikat-kompetensi.edit', $d['komp']->id));
+
+    // Draft belum di-ACC, jadi admin biasa masih boleh mengubahnya (dan tombolnya tampil).
+    $this->get(route('admin.sertifikat-kompetensi.show', $d['kompDraft']->id))
+        ->assertSee(route('admin.sertifikat-kompetensi.edit', $d['kompDraft']->id));
+    $this->get(route('admin.sertifikat-kompetensi.edit', $d['kompDraft']->id))->assertOk();
+    $this->put(route('admin.sertifikat-kompetensi.update', $d['kompDraft']->id), $payload($lain->id))
+        ->assertRedirect(route('admin.sertifikat-kompetensi.show', $d['kompDraft']->id));
+    expect($d['kompDraft']->fresh()->peserta_id)->toBe($lain->id);
+
+    // Super-admin tetap boleh mengubah sertifikat terbit (tombol tampil, update berhasil).
+    $this->actingAs($this->admin);
+    $this->get(route('admin.sertifikat-kompetensi.show', $d['komp']->id))
+        ->assertSee(route('admin.sertifikat-kompetensi.edit', $d['komp']->id));
+    $this->put(route('admin.sertifikat-kompetensi.update', $d['komp']->id), $payload($lain->id))
+        ->assertRedirect(route('admin.sertifikat-kompetensi.show', $d['komp']->id));
+    expect($d['komp']->fresh()->peserta_id)->toBe($lain->id);
+});
+
 test('halaman indeks pesanan tidak lagi memuat route update-status yang tidak ada', function () {
     foreach (['admin.pesan-program.index', 'admin.pesan-webinar.index'] as $nama) {
         $this->get(route($nama))->assertOk()->assertDontSee('update-status');
