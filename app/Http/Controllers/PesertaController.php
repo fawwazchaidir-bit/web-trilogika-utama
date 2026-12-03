@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Peserta;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 
 use Yajra\DataTables\Facades\DataTables;
@@ -140,11 +141,27 @@ class PesertaController extends Controller
     {
         // FK sertifikat memakai onDelete('cascade'): menghapus peserta menghapus semua sertifikatnya.
         // Sertifikat terbit hanya boleh dihapus super-admin, jadi peserta yang memilikinya juga.
-        if ($pesertum->punyaSertifikatTerbit() && ! auth()->user()?->hasRole('super-admin')) {
+        // Pemeriksaan dan penghapusan satu transaksi: baris peserta dikunci lalu status sertifikat
+        // dihitung ulang, supaya sertifikat yang di-publish setelah route binding tidak ikut terhapus.
+        $diizinkan = DB::transaction(function () use ($pesertum) {
+            $peserta = Peserta::whereKey($pesertum->getKey())->lockForUpdate()->first();
+
+            if (! $peserta) {
+                abort(404);
+            }
+
+            if ($peserta->punyaSertifikatTerbitTerkunci() && ! auth()->user()?->hasRole('super-admin')) {
+                return false;
+            }
+
+            $peserta->delete();
+
+            return true;
+        });
+
+        if (! $diizinkan) {
             abort(403, 'Peserta yang memiliki sertifikat terbit hanya dapat dihapus oleh super-admin.');
         }
-
-        $pesertum->delete();
 
         if (request()->ajax() || request()->wantsJson()) {
             return response()->json(['success' => 'Peserta berhasil dihapus']);

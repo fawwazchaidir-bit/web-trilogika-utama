@@ -74,4 +74,18 @@ class Peserta extends Model
         return $this->eSertifs()->where('status', 'published')->exists()
             || $this->sertifikatKompetensis()->where('status', 'published')->exists();
     }
+
+    /**
+     * Versi punyaSertifikatTerbit() untuk dipakai DI DALAM transaksi sebelum menghapus peserta.
+     * Semua baris sertifikat peserta dikunci (SELECT ... FOR UPDATE), sehingga publish yang sedang
+     * berjalan (UPDATE pada baris yang sama) menunggu transaksi ini, dan publish yang sudah commit
+     * terbaca di sini. Selalu membaca dari database, tidak memakai atribut withExists dari index.
+     */
+    public function punyaSertifikatTerbitTerkunci(): bool
+    {
+        $statusESertif = $this->eSertifs()->lockForUpdate()->pluck('status');
+        $statusKompetensi = $this->sertifikatKompetensis()->lockForUpdate()->pluck('status');
+
+        return $statusESertif->contains('published') || $statusKompetensi->contains('published');
+    }
 }
