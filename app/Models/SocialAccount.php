@@ -9,7 +9,11 @@ class SocialAccount extends Model
 {
     use HasFactory;
 
-    protected $guarded = [];
+    /**
+     * user_id (pemilik akun) tidak fillable: diisi lewat relasi
+     * $user->socialAccounts()->create([...]) atau forceFill di server.
+     */
+    protected $fillable = ['provider_id', 'provider_name'];
 
     public function user(){
         return $this->belongsTo(User::class);

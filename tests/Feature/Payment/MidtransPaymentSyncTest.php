@@ -29,7 +29,9 @@ class MidtransPaymentSyncTest extends TestCase
 
     private function makeOrder(array $attributes = []): PesanProgram
     {
-        $order = PesanProgram::create(array_merge([
+        // Kolom sensitif (harga, biaya, promo/referral, status) bukan $fillable,
+        // jadi fixture meniru pemanggil server dengan forceFill.
+        $order = new PesanProgram([
             'id_program' => 1,
             'nama' => 'Peserta Uji',
             'email' => 'peserta@example.com',
@@ -40,9 +42,11 @@ class MidtransPaymentSyncTest extends TestCase
             'alamat_ktp' => 'Jl. Uji',
             'alamat_domisili' => 'Jl. Uji',
             'pendidikan' => 'S1',
+        ]);
+        $order->forceFill(array_merge([
             'harga' => 1000000,
             'admin_fee' => 4440,
-        ], $attributes));
+        ], $attributes))->save();
 
         // Meniru PageController::pesanProgramStore setelah Snap token dibuat
         $order->forceFill([
@@ -285,9 +289,9 @@ class MidtransPaymentSyncTest extends TestCase
         $promo = $this->promo();
         $order = $this->makeOrder(['promo_code_id' => $promo->id]);
 
-        $order->update(['status' => 'paid_full']);
-        $order->update(['status' => 'process_full']);
-        $order->update(['status' => 'paid_full']);
+        $order->forceFill(['status' => 'paid_full'])->save();
+        $order->forceFill(['status' => 'process_full'])->save();
+        $order->forceFill(['status' => 'paid_full'])->save();
 
         $this->assertSame(1, $promo->fresh()->used_count);
     }

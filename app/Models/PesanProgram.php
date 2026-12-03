@@ -11,7 +11,20 @@ class PesanProgram extends Model
 {
     use HasFactory, SoftDeletes;
 
-    protected $guarded = ['id'];
+    /**
+     * Hanya kolom yang berasal dari formulir pendaftaran publik yang boleh
+     * di-mass-assign. Kolom sensitif (uuid, status, harga, admin_fee,
+     * discount_amount, cashback_amount, cashback_transferred(_at), is_alumni,
+     * alumni_user_id, promo_code_id, referral_code_id, snap_token, order_id,
+     * midtrans_status, payment_synced_at, paid_at, code_usage_counted_at,
+     * lms_enrolled_at) sengaja TIDAK ada di sini: set secara eksplisit di
+     * sisi server dengan forceFill([...])->save() atau atribut + save().
+     */
+    protected $fillable = [
+        'nama', 'email', 'no_hp', 'tempat_lahir', 'tgl_lahir', 'jenis_kelamin',
+        'profesi', 'instansi', 'alamat_ktp', 'alamat_domisili', 'pendidikan',
+        'nama_sekolah', 'id_program', 'program_schedule_id', 'payment_method',
+    ];
     protected $date = ['deleted_at'];
 
     public static function boot(){

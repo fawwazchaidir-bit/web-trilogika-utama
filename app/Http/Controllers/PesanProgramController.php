@@ -258,8 +258,8 @@ class PesanProgramController extends Controller
             'status' => ['required', Rule::in(self::STATUS_VALID)],
         ]);
 
-        // Update data program
-        $pesanProgram->update($validatedData);
+        // Update status pendaftaran (status bukan $fillable, jadi forceFill)
+        $pesanProgram->forceFill($validatedData)->save();
 
         // Sinkronisasi tags jika ada
         // if ($request->tags) {
@@ -403,10 +403,10 @@ class PesanProgramController extends Controller
             }
 
             // Update PesanProgram
-            $pesanProgram->update([
+            $pesanProgram->forceFill([
                 'is_alumni' => true,
                 'alumni_user_id' => $user->id,
-            ]);
+            ])->save();
 
             return response()->json([
                 'success' => true,

@@ -9,7 +9,11 @@ class DataSertifikasi extends Model
 {
     use HasFactory;
 
-    protected $guarded = ['id'];
+    /**
+     * user_id (pemilik), status, dan catatan (catatan admin) sengaja tidak
+     * fillable: set eksplisit di sisi server dengan forceFill([...])->save().
+     */
+    protected $fillable = ['schema_id', 'tujuan'];
 
     public function user()
     {

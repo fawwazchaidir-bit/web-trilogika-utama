@@ -10,7 +10,11 @@ class FbMessage extends Model
 {
     use HasFactory, SoftDeletes;
     
-    protected $guarded = ['id'];
+    /**
+     * Data dari formulir lead publik. status (check/uncheck) hanya diubah
+     * admin di sisi server, jadi tidak fillable.
+     */
+    protected $fillable = ['fbads_id', 'name', 'no_tlp', 'instansi'];
 
     public function fbads(){
         return $this->belongsTo(FbAds::class);
