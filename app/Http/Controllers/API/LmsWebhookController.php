@@ -106,12 +106,20 @@ class LmsWebhookController extends Controller
 
         $id = $course['id'] ?? null;
 
-        if (! (is_int($id) || (is_string($id) && $id !== ''))) {
-            return 'course.id tidak ada atau bukan int/string';
+        // lms_course_id adalah kolom integer: id yang bukan angka akan gagal saat insert (500 di MySQL strict).
+        if (! (is_int($id) || (is_string($id) && ctype_digit($id)))) {
+            return 'course.id tidak ada atau bukan angka';
         }
 
         if ($event === 'course.deleted') {
             return null;
+        }
+
+        // Field opsional dibaca sebagai teks; array/objek akan meledak saat dibuat/diubah.
+        foreach (['description', 'category_name', 'thumbnail'] as $field) {
+            if (isset($course[$field]) && ! is_scalar($course[$field])) {
+                return "course.{$field} bukan teks";
+            }
         }
 
         if (! array_key_exists('status', $course)) {
