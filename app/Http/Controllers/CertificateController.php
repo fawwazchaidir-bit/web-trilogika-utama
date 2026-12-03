@@ -17,14 +17,6 @@ class CertificateController extends Controller
         $cert = Certificate::with(['participant', 'schema', 'units'])
             ->findOrFail($id);
 
-        // Generate QR inline (base64)
-        // $qr = base64_encode(
-        //     QrCode::format('png')
-        //         ->size(200)
-        //         ->generate(route('certificate.verify', $cert->id))
-        // );
-
-        // return view('certificates.sertif-dummy', compact('cert', 'qr'));
         return view('certificates.sertif-dummy', compact('cert'));
     }
 
@@ -36,16 +28,8 @@ class CertificateController extends Controller
         $cert = Certificate::with(['participant', 'schema', 'units'])
             ->findOrFail($id);
 
-        // QR inline base64
-        // $qr = base64_encode(
-        //     QrCode::format('png')
-        //         ->size(200)
-        //         ->generate(route('certificate.verify', $cert->id))
-        // );
-
         $pdf = Pdf::loadView('certificates.sertif-dummy', [
             'cert' => $cert,
-            // 'qr'   => $qr
         ]);
 
         $pdf->setPaper('A4', 'portrait');
