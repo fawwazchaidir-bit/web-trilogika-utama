@@ -115,7 +115,7 @@ class FbMessageDataTableTest extends TestCase
 
     public function test_lead_dengan_iklan_terhapus_tidak_membuat_500(): void
     {
-        FbMessage::create(['fbads_id' => 9999, 'name' => 'Lead Yatim', 'no_tlp' => '62811', 'instansi' => 'PT X']);
+        FbMessage::unguarded(fn () => FbMessage::create(['fbads_id' => 9999, 'name' => 'Lead Yatim', 'no_tlp' => '62811', 'instansi' => 'PT X']));
 
         $res = $this->ambilDt('/admin/fbMessage', $this->paramDt($this->kolom(), 0, 50, 'Yatim'));
 
@@ -125,10 +125,10 @@ class FbMessageDataTableTest extends TestCase
 
     public function test_no_tlp_berisi_payload_atribut_tidak_menjadi_xss_di_kolom_aksi(): void
     {
-        FbMessage::create([
+        FbMessage::unguarded(fn () => FbMessage::create([
             'fbads_id' => 9999, 'name' => 'Lead Jahat',
             'no_tlp' => '6281" onmouseover="alert(document.cookie)" x="', 'instansi' => 'PT X',
-        ]);
+        ]));
 
         $rows = $this->assertStrukturDt($this->ambilDt('/admin/fbMessage', $this->paramDt($this->kolom(), 0, 50, 'Jahat')), 15, 1, 1);
 

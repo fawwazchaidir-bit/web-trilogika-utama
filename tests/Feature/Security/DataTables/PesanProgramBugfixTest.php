@@ -32,7 +32,7 @@ class PesanProgramBugfixTest extends TestCase
 
     private function pesanan(array $attributes = []): PesanProgram
     {
-        $order = PesanProgram::create(array_merge([
+        $order = PesanProgram::unguarded(fn () => PesanProgram::create(array_merge([
             'id_program' => 1,
             'nama' => 'Peserta Uji',
             'email' => 'uji@example.com',
@@ -44,7 +44,7 @@ class PesanProgramBugfixTest extends TestCase
             'alamat_domisili' => 'Jl. Uji',
             'pendidikan' => 'S1',
             'harga' => 1000000,
-        ], $attributes));
+        ], $attributes)));
         $order->forceFill(['status' => 'process_full'])->save();
 
         return $order->fresh();
@@ -250,7 +250,7 @@ class PesanProgramBugfixTest extends TestCase
     public function test_show_fb_message_tidak_membocorkan_data_lead(): void
     {
         $iklan = FbAds::create(['title' => 'Iklan', 'price' => 1, 'image' => 'a.jpg', 'pixels' => '1', 'link' => 'https://example.com/x']);
-        $pesan = FbMessage::create(['fbads_id' => $iklan->id, 'name' => 'Lead Rahasia', 'no_tlp' => '628111', 'instansi' => 'PT Rahasia']);
+        $pesan = FbMessage::unguarded(fn () => FbMessage::create(['fbads_id' => $iklan->id, 'name' => 'Lead Rahasia', 'no_tlp' => '628111', 'instansi' => 'PT Rahasia']));
 
         $response = $this->actingAs($this->admin)->get(route('fbMessage.show', $pesan));
 

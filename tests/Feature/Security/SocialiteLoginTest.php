@@ -123,7 +123,7 @@ class SocialiteLoginTest extends TestCase
     {
         $user = User::factory()->create(['email' => 'lama@example.test']);
         $user->assignRole('admin');
-        SocialAccount::create(['user_id' => $user->id, 'provider_id' => 'g-999', 'provider_name' => 'google']);
+        SocialAccount::unguarded(fn () => SocialAccount::create(['user_id' => $user->id, 'provider_id' => 'g-999', 'provider_name' => 'google']));
 
         $this->mockGoogle($this->googleUser('lama@example.test', true, 'g-999'));
 

@@ -89,7 +89,7 @@ trait DataTableFixtures
         $baris = [];
         for ($i = 1; $i <= 26; $i++) {
             $program = $programSiklus[$i % 4];
-            $order = PesanProgram::create([
+            $order = PesanProgram::unguarded(fn () => PesanProgram::create([
                 'id_program' => $program->id,
                 'program_schedule_id' => $program === $programPbk ? $jadwal->id : null,
                 'nama' => sprintf('Peserta-%02d', $i),
@@ -102,7 +102,7 @@ trait DataTableFixtures
                 'alamat_domisili' => 'Jl. Uji',
                 'pendidikan' => 'S1',
                 'harga' => 1000000,
-            ]);
+            ]));
             $order->forceFill([
                 'status' => $statusSiklus[$i % 8],
                 'created_at' => Carbon::parse('2026-11-01 08:00:00')->addDays($i),
@@ -113,7 +113,7 @@ trait DataTableFixtures
         }
 
         // Pendaftar yang programnya sudah dihapus permanen dari tabel (tidak ada barisnya)
-        $yatim = PesanProgram::create([
+        $yatim = PesanProgram::unguarded(fn () => PesanProgram::create([
             'id_program' => 9999,
             'nama' => 'Peserta Yatim',
             'email' => 'yatim@example.com',
@@ -124,11 +124,11 @@ trait DataTableFixtures
             'alamat_ktp' => 'Jl. Yatim',
             'alamat_domisili' => 'Jl. Yatim',
             'pendidikan' => 'SMA',
-        ]);
+        ]));
         $yatim->forceFill(['status' => 'process_full', 'created_at' => '2026-12-03 09:00:00'])->save();
 
         // Pendaftar pada program yang sudah di-soft-delete (relasi pakai withTrashed)
-        $diProgramTerhapus = PesanProgram::create([
+        $diProgramTerhapus = PesanProgram::unguarded(fn () => PesanProgram::create([
             'id_program' => $programTerhapusId,
             'nama' => 'Peserta Program Dihapus',
             'email' => 'terhapus@example.com',
@@ -139,7 +139,7 @@ trait DataTableFixtures
             'alamat_ktp' => 'Jl. X',
             'alamat_domisili' => 'Jl. X',
             'pendidikan' => 'S1',
-        ]);
+        ]));
         $diProgramTerhapus->forceFill(['status' => 'paid_full', 'created_at' => '2026-12-02 09:00:00'])->save();
 
         return [
@@ -156,13 +156,13 @@ trait DataTableFixtures
         ]);
 
         for ($i = 1; $i <= $jumlah; $i++) {
-            $pesan = FbMessage::create([
+            $pesan = FbMessage::unguarded(fn () => FbMessage::create([
                 'fbads_id' => $iklan->id,
                 'name' => sprintf('Lead-%02d', $i),
                 'no_tlp' => '62812000'.str_pad((string) $i, 4, '0', STR_PAD_LEFT),
                 'instansi' => 'PT Contoh '.$i,
                 'status' => $i % 3 === 0 ? 'check' : 'uncheck',
-            ]);
+            ]));
             $pesan->forceFill([
                 'created_at' => Carbon::parse('2026-11-01 08:00:00')->addDays($i),
                 'updated_at' => Carbon::parse('2026-11-01 08:00:00')->addDays($i)->addMinutes($i * 7),
@@ -220,10 +220,10 @@ trait DataTableFixtures
                 'jenis' => 'Klaster', 'nomor' => sprintf('SKM/9%02d', $i),
                 'judul' => sprintf('Skema-Asesi-%02d', $i), 'status' => 'active',
             ]);
-            $data = DataSertifikasi::create([
+            $data = DataSertifikasi::unguarded(fn () => DataSertifikasi::create([
                 'user_id' => $user->id, 'schema_id' => $schema->id,
                 'status' => $i % 2 ? 'active' : 'inactive', 'tujuan' => 'Sertifikasi',
-            ]);
+            ]));
             $data->forceFill(['created_at' => Carbon::parse('2026-11-01 08:00:00')->addDays($i)])->save();
         }
     }
