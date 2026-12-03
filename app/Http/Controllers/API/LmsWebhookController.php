@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Controllers\Api;
+namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
 use App\Models\Category;
@@ -19,15 +19,10 @@ class LmsWebhookController extends Controller
      */
     public function handleCourseUpdate(Request $request)
     {
-        // Verify webhook secret
-        $secret = $request->header('X-LMS-Signature');
-        $expectedSecret = env('LMS_WEBHOOK_SECRET', 'default-webhook-secret');
+        if (! $this->hasValidSignature($request)) {
+            // Jangan log signature/secret yang diterima.
+            Log::warning('LMS webhook ditolak: signature tidak valid', ['ip' => $request->ip()]);
 
-        if ($secret !== $expectedSecret) {
-            Log::warning('LMS Webhook: Invalid signature', [
-                'received' => $secret,
-                'ip' => $request->ip()
-            ]);
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
@@ -53,6 +48,36 @@ class LmsWebhookController extends Controller
             default:
                 return response()->json(['message' => 'Event ignored'], 200);
         }
+    }
+
+    /**
+     * Verifikasi HMAC-SHA256 dari LMS.
+     *
+     * Pengirim wajib mengirim:
+     *  - X-LMS-Timestamp : unix time (detik) saat request dibuat
+     *  - X-LMS-Signature : hex(hmac_sha256("{timestamp}.{raw_body}", LMS_WEBHOOK_SECRET))
+     *
+     * Timestamp ikut ditandatangani sehingga tidak bisa diganti, dan request
+     * yang lebih tua dari toleransi (default 300 detik) ditolak (anti-replay).
+     */
+    protected function hasValidSignature(Request $request): bool
+    {
+        $secret = (string) config('services.lms.webhook_secret');
+        $timestamp = (string) $request->header('X-LMS-Timestamp');
+        $signature = (string) $request->header('X-LMS-Signature');
+        $tolerance = (int) config('services.lms.webhook_tolerance', 300);
+
+        if ($secret === '' || $signature === '' || ! ctype_digit($timestamp)) {
+            return false;
+        }
+
+        if (abs(time() - (int) $timestamp) > $tolerance) {
+            return false;
+        }
+
+        $expected = hash_hmac('sha256', $timestamp.'.'.$request->getContent(), $secret);
+
+        return hash_equals($expected, strtolower($signature));
     }
 
     /**

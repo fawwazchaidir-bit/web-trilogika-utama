@@ -1,0 +1,58 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, intl, gd, zip, pdo_sqlite, sqlite3, fileinfo
+          coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare environment
+        run: |
+          printf "APP_ENV=testing\nAPP_KEY=\n" > .env
+          php artisan key:generate --ansi
+
+      - name: Run tests
+        run: php artisan test
+
+      # Kode lama belum seragam format-nya. Pint mengecek file PHP yang
+      # ditambah/diubah di push/PR ini; tujuannya semua kode baru rapi,
+      # tanpa harus memformat ulang seluruh codebase sekaligus.
+      - name: Code style (changed files)
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            BASE=$(git rev-parse HEAD~1 2>/dev/null || echo "")
+          fi
+          FILES=$( [ -n "$BASE" ] && git diff --name-only --diff-filter=AM "$BASE" HEAD -- '*.php' || true )
+          if [ -z "$FILES" ]; then
+            echo "Tidak ada file PHP yang berubah."
+            exit 0
+          fi
+          echo "$FILES"
+          ./vendor/bin/pint --test $FILES

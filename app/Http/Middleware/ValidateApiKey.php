@@ -9,19 +9,22 @@ use Symfony\Component\HttpFoundation\Response;
 class ValidateApiKey
 {
     /**
-     * Handle an incoming request.
+     * Validasi header X-API-Key untuk endpoint server-to-server (APL & LMS).
+     *
+     * Jika PESERTA_API_KEY belum diisi, semua request ditolak (fail-closed),
+     * bukan menerima nilai default.
      *
      * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $apiKey = $request->header('X-API-Key');
-        $validKey = config('app.peserta_api_key');
+        $valid = (string) config('services.apl.api_key');
+        $given = (string) $request->header('X-API-Key');
 
-        if (!$apiKey || $apiKey !== $validKey) {
+        if ($valid === '' || ! hash_equals($valid, $given)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Invalid or missing API Key'
+                'message' => 'Unauthorized',
             ], 401);
         }
 

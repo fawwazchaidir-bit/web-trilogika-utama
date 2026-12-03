@@ -36,7 +36,7 @@ class CategoryController extends Controller
         // Handle image upload
         if ($request->hasFile('image')) {
             $image = $request->file('image');
-            $imageName = time() . '_' . Str::slug($data['name']) . '.' . $image->getClientOriginalExtension();
+            $imageName = time() . '_' . Str::slug($data['name']) . '.' . $image->guessExtension();
             
             // Ensure directory exists
             $destinationPath = public_path('image/category');
@@ -94,7 +94,7 @@ class CategoryController extends Controller
             }
             
             $image = $request->file('image');
-            $imageName = time() . '_' . Str::slug($data['name']) . '.' . $image->getClientOriginalExtension();
+            $imageName = time() . '_' . Str::slug($data['name']) . '.' . $image->guessExtension();
             
             // Ensure directory exists
             $destinationPath = public_path('image/category');

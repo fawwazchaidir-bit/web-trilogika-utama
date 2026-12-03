@@ -226,19 +226,6 @@ class PesanProgramController extends Controller
             'status' => 'required'
         ]);
 
-        // Handle file image jika ada
-        // if ($request->hasFile('image')) {
-        //     $image = $request->file('image');
-        //     if (file_exists(public_path('images/pesan_program/' . $pesanProgram->image))) {
-        //         unlink(public_path('images/pesan_program/' . $pesanProgram->image));
-        //     }
-        //     $newImage = date('YmdHis') . '_' . $image->getClientOriginalName();
-        //     $image->move(public_path('images/pesan_program'), $newImage);
-        //     $validatedData['image'] = $newImage;
-        // } else {
-        //     $validatedData['image'] = $pesanProgram->image;
-        // }
-
         // Update data program
         $pesanProgram->update($validatedData);
 

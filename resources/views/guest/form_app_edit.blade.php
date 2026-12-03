@@ -18,7 +18,7 @@
         </div>
         <section class="section">
 
-            <form action="{{ route('form.app.update', $userData->id) }}" method="POST">
+            <form action="{{ route('form.app.update') }}" method="POST">
                 @method('PATCH')
                 @csrf
                 <div class="row">

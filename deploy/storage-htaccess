@@ -1,0 +1,32 @@
+# ---------------------------------------------------------------------------
+# Proteksi folder upload: file di folder ini hanya boleh disajikan sebagai
+# file statis, tidak pernah dieksekusi sebagai script.
+#
+# Dipakai di:
+#   - storage/app/public/.htaccess  (disalin manual saat deploy, karena
+#     folder storage/ tidak ikut Git; sumbernya file deploy/storage-htaccess)
+#   - public/image/.htaccess        (ikut Git, otomatis ter-deploy)
+#
+# Setelah dipasang, cek: gambar tetap tampil, dan file uji .php di folder
+# ini mengembalikan 403.
+# ---------------------------------------------------------------------------
+
+# Blokir akses langsung ke script & file konfigurasi
+<FilesMatch "(?i)\.(php[0-9]?|pht|phtml|phar|pl|py|cgi|sh|asp|aspx|jsp|htaccess|htpasswd|ini)$">
+    Require all denied
+</FilesMatch>
+
+# Jangan tampilkan daftar isi folder, jangan jalankan CGI
+Options -ExecCGI -Indexes
+
+# Cabut handler PHP di folder ini (pertahanan lapis kedua)
+<IfModule mod_mime.c>
+    RemoveHandler .php .php3 .php4 .php5 .php7 .php8 .pht .phtml .phar
+    RemoveType .php .php3 .php4 .php5 .php7 .php8 .pht .phtml .phar
+</IfModule>
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag engine off
+</IfModule>

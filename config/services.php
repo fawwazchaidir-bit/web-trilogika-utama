@@ -38,6 +38,30 @@ return [
         'token' => env('POSTMARK_TOKEN'),
     ],
 
+    /*
+    | API key yang wajib dikirim sistem APL & LMS di header X-API-Key saat
+    | memanggil /api/peserta/* dan /api/lms/*. Tidak ada nilai default:
+    | jika kosong, semua request ditolak (lihat ValidateApiKey).
+    */
+    'apl' => [
+        'api_key' => env('PESERTA_API_KEY'),
+    ],
+
+    /*
+    | Integrasi LMS.
+    | - url / api_key   : dipakai web utama saat memanggil API LMS.
+    | - webhook_secret  : kunci HMAC-SHA256 untuk memverifikasi webhook
+    |                     yang dikirim LMS ke /api/webhooks/lms/course-update.
+    | - webhook_tolerance: selisih maksimum (detik) X-LMS-Timestamp vs jam
+    |                     server, untuk menolak replay.
+    */
+    'lms' => [
+        'url' => env('LMS_API_URL'),
+        'api_key' => env('LMS_API_KEY'),
+        'webhook_secret' => env('LMS_WEBHOOK_SECRET'),
+        'webhook_tolerance' => (int) env('LMS_WEBHOOK_TOLERANCE', 300),
+    ],
+
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),
         'secret' => env('AWS_SECRET_ACCESS_KEY'),

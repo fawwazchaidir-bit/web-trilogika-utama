@@ -64,7 +64,7 @@ class PortofolioController extends Controller
 
         if ($request->hasFile('image')) {
             $file = $request->file('image');
-            $fileName = $date . '_' . $file->getClientOriginalName();
+            $fileName = $date . '_' . $file->hashName();
             $filePath = public_path() . '/image/portofolio/';
             $file->move($filePath, $fileName);
         }
@@ -114,7 +114,7 @@ class PortofolioController extends Controller
             if (file_exists(public_path('image/program/' . $portofolio->image))) {
                 unlink(public_path('image/portofolio/' . $portofolio->image));
             }
-            $newImage = $date . '_' . $image->getClientOriginalName();
+            $newImage = $date . '_' . $image->hashName();
             $image->move(public_path('image/portofolio'), $newImage);
             $validatedData['image'] = $newImage;
         } else {

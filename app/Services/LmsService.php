@@ -13,9 +13,9 @@ class LmsService
     public function __construct()
     {
         // Pastikan URL tidak diakhiri dengan trailing slash
-        $this->baseUrl = rtrim(env('LMS_API_URL', 'http://127.0.0.1:8000/api/v1'), '/');
+        $this->baseUrl = rtrim((string) config('services.lms.url'), '/');
         // Gunakan API Key untuk autentikasi server-to-server
-        $this->apiKey = env('LMS_API_KEY');
+        $this->apiKey = config('services.lms.api_key');
     }
 
     /**

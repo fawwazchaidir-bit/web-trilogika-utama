@@ -60,7 +60,7 @@ class PartnerController extends Controller
         ]);
 
         $image = $request->file('image');
-        $imageName = time().'_'.preg_replace('/\s+/', '-', $image->getClientOriginalName());
+        $imageName = time() . '_' . $image->hashName();
         $destination = public_path('image/partner');
         if (!is_dir($destination)) {
             mkdir($destination, 0755, true);
@@ -100,7 +100,7 @@ class PartnerController extends Controller
                 @unlink(public_path('image/partner/' . $partner->image));
             }
             $image = $request->file('image');
-            $imageName = time().'_'.preg_replace('/\s+/', '-', $image->getClientOriginalName());
+            $imageName = time() . '_' . $image->hashName();
             $destination = public_path('image/partner');
             if (!is_dir($destination)) {
                 mkdir($destination, 0755, true);

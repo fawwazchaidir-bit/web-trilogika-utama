@@ -45,7 +45,7 @@ Route::prefix('lms')->middleware(ValidateApiKey::class)->group(function () {
 Route::get('/lms/certificates/validate/{uuid}', [\App\Http\Controllers\API\LmsCertificateController::class, 'validateCertificate']);
 
 // LMS Webhook - receive course updates from LMS (secured by X-LMS-Signature header)
-Route::post('/webhooks/lms/course-update', [\App\Http\Controllers\Api\LmsWebhookController::class, 'handleCourseUpdate']);
+Route::post('/webhooks/lms/course-update', [\App\Http\Controllers\API\LmsWebhookController::class, 'handleCourseUpdate']);
 
 // Midtrans HTTP Notification (webhook). Diverifikasi dengan signature_key,
 // lalu status diambil ulang dari API Midtrans. Tanpa CSRF/session.

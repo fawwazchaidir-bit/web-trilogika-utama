@@ -13,7 +13,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 | Fase | Isi | Estimasi | Status |
 |---|---|---|---|
 | **0** | Deploy perbaikan pembayaran otomatis (C1) & kuota promo (C2) | 0,5 hari | ✅ Kode sudah jadi, tinggal deploy & konfigurasi |
-| **1** | Celah kritis sisa: C3, C4, C5, bug namespace LMS, perbaikan test | 2–3 hari | ⏳ Belum |
+| **1** | Celah kritis sisa: C3, C4, C5, bug namespace LMS, perbaikan test | 2–3 hari | ✅ Kode sudah jadi (lihat *Status Fase 1*), tinggal deploy + sisi LMS + rotasi secret |
 | **2** | Hardening (Warning W1–W10) | 4–5 hari | ⏳ Belum |
 | **3** | Refactor & maintainability (Suggestion S1–S6) | 1–2 minggu | ⏳ Backlog |
 
@@ -132,7 +132,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
      php artisan config:cache
      php artisan view:clear
      ```
-     > `route:cache` baru bisa dijalankan setelah TUGAS 1.4 selesai.
+     > `route:cache` aman dijalankan setelah TUGAS 1.4 (sudah selesai).
   4. **Cron di cPanel** → *Cron Jobs* → tambah (Every Minute):
      ```
      * * * * * cd /home/<user>/<folder-aplikasi> && /usr/local/bin/php artisan schedule:run >> /dev/null 2>&1
@@ -174,6 +174,25 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 ---
 
 ## FASE 1 — Celah Kritis Sisa
+
+### Status Fase 1 (3 Des 2026)
+
+| Tugas | Status | Catatan |
+|---|---|---|
+| 1.1 IDOR APL-01 | ✅ Kode + test | `PATCH /form-app` tanpa ID, `FormAppRequest`, `updateOrCreate` data pekerjaan. Tidak ada fitur admin-edit data peserta saat ini (`UserDataController` kosong & tidak di-route), jadi `UserDataPolicy` belum dibuat. |
+| 1.2 Secret & HMAC LMS | ✅ Kode + test (sisi web utama) | ⏳ Sisi LMS: ikuti [`LMS-WEBHOOK-HMAC.md`](./LMS-WEBHOOK-HMAC.md). ⏳ Rotasi `PESERTA_API_KEY` & `LMS_API_KEY` (manual, di server). |
+| 1.3 Upload & storage | ✅ Kode + test | Semua upload pakai nama dari server (`hashName()`/`store()`). `public/image/.htaccess` ikut Git; `storage/app/public/.htaccess` disalin dari `deploy/storage-htaccess` saat deploy. Bonus: route `DELETE /admin/program/delete-content-image` sebelumnya tertangkap `destroy` resource → dipindah ke atas. |
+| 1.4 Namespace LMS | ✅ | `route:list` & `route:cache` jalan. |
+| 1.5 Fondasi test & CI | ✅ | `doctrine/dbal` dev, `UserFactory` hash runtime, `.github/workflows/tests.yml`. Pint di CI hanya mengecek file PHP yang berubah. |
+
+**`.env` production wajib berisi (aplikasi menolak boot di production jika kosong):**
+```dotenv
+MIDTRANS_SERVER_KEY=...
+PESERTA_API_KEY=...        # baru, hasil rotasi. Update juga di aplikasi APL & LMS (header X-API-Key)
+LMS_WEBHOOK_SECRET=...     # baru, sama dengan WEB_UTAMA_WEBHOOK_SECRET di LMS
+LMS_API_URL=https://<lms>/api/v1
+LMS_API_KEY=...            # hasil rotasi
+```
 
 ### TUGAS 1.1 — C3: IDOR pada form APL-01 (`PATCH /form-app/{userData}`)
 - **Prioritas:** 🔴 Critical · **Estimasi:** 2–3 jam
@@ -384,8 +403,9 @@ composer install --no-dev --optimize-autoloader
 php artisan migrate --force
 php artisan config:cache
 php artisan view:cache
-php artisan route:cache        # hanya setelah TUGAS 1.4 selesai
-# 3. Salin deploy/storage-htaccess -> storage/app/public/.htaccess  (setelah TUGAS 1.3)
+php artisan route:cache        # aman sejak TUGAS 1.4
+# 3. cp deploy/storage-htaccess storage/app/public/.htaccess
+#    Cek: gambar di /storage/... & /image/... tetap tampil; file uji .php di folder itu -> 403
 # 4. Pastikan cron cPanel "schedule:run" aktif
 # 5. Smoke test: daftar program murah -> bayar -> status otomatis lunas
 ```
