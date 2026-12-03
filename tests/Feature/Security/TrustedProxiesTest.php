@@ -28,7 +28,7 @@ class TrustedProxiesTest extends TestCase
 
         // Penyerang memutar X-Forwarded-For, tetapi tetap satu counter (REMOTE_ADDR sama).
         for ($i = 1; $i <= RouteServiceProvider::PUBLIC_FORM_PER_MINUTE; $i++) {
-            $this->kirim('198.51.100.7', "203.0.113.".($i % 250 + 1))->assertStatus(422);
+            $this->kirim('198.51.100.7', '203.0.113.'.($i % 250 + 1))->assertStatus(422);
         }
 
         $this->kirim('198.51.100.7', '203.0.113.99')->assertStatus(429);
@@ -54,7 +54,7 @@ class TrustedProxiesTest extends TestCase
 
         // REMOTE_ADDR bukan proxy yang terdaftar -> header dari klien diabaikan.
         for ($i = 1; $i <= RouteServiceProvider::PUBLIC_FORM_PER_MINUTE; $i++) {
-            $this->kirim('198.51.100.7', "203.0.113.".($i % 250 + 1))->assertStatus(422);
+            $this->kirim('198.51.100.7', '203.0.113.'.($i % 250 + 1))->assertStatus(422);
         }
 
         $this->kirim('198.51.100.7', '203.0.113.99')->assertStatus(429);
