@@ -70,7 +70,6 @@ Route::view('/history', 'guest.history')->name('page.history');
 Route::view('/cara-daftar', 'guest.how-to-register')->name('page.how.to.register');
 Route::view('/cara-bayar', 'guest.how-to-pay')->name('page.how.to.pay');
 Route::view('/contoh-sertifikat', 'certificates.sample')->name('certificate.sample');
-Route::view('/sertif-dummy', 'certificates.sertif-dummy')->name('certificate.sertif-dummy');
 Route::view('/profil-pimpinan', 'guest.profil-pimpinan')->name('page.profil-pimpinan');
 Route::view('/kerja-sama', 'guest.kerja-sama')->name('page.kerja-sama');
 Route::get('/kelas-alumni', [PageController::class, 'kelasAlumni'])->name('page.kelas-alumni');
