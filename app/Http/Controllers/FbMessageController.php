@@ -106,17 +106,17 @@ class FbMessageController extends Controller
         $fbMessage = FbMessage::find($id);
         // dd($data);
         if ($fbMessage->status == "check") {
-            $fbMessage->update([
+            $fbMessage->forceFill([
                 "status" => "uncheck"
-            ]);
+            ])->save();
             return response()->json([
                 'success' => true,
                 'message' => 'Pesan berhasil di update'
             ]);
         }else{
-            $fbMessage->update([
+            $fbMessage->forceFill([
                 "status" => "check"
-            ]);
+            ])->save();
             return response()->json([
                 'success' => true,
                 'message' => 'Pesan berhasil di update'

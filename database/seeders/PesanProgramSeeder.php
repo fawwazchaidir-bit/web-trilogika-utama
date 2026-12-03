@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use App\Models\PesanProgram;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\File;
 
 class PesanProgramSeeder extends Seeder
@@ -18,8 +19,10 @@ class PesanProgramSeeder extends Seeder
         $pesanPrograms = json_decode($json, true);
 
         foreach ($pesanPrograms as $pesanProgram) {
-            // Lakukan sesuatu, misalnya menyimpan ke dalam basis data
-            PesanProgram::create($pesanProgram);
+            // Restore dari backup (data tepercaya): kolom sensitif seperti
+            // status/harga bukan $fillable, jadi pakai forceFill. 'id' tetap
+            // diabaikan seperti perilaku lama ($guarded = ['id']).
+            (new PesanProgram)->forceFill(Arr::except($pesanProgram, ['id']))->save();
         }
     }
 }

@@ -411,7 +411,7 @@ class PageController extends Controller
         // Recalculate total with discount (jika ada)
         $totalBayar = $harga + $adminFee;
 
-        $pesanProgram = PesanProgram::create([
+        $pesanProgram = new PesanProgram([
             'nama' => $validate['nama'],
             'email' => $validate['email'],
             'no_hp' => $validate['no_hp'],
@@ -426,15 +426,20 @@ class PageController extends Controller
             'nama_sekolah' => $validate['nama_sekolah'],
             'id_program' => $validate['id_program'],
             'program_schedule_id' => $schedule->id,
+            'payment_method' => $paymentMethod,
+        ]);
+
+        // Kolom sensitif (harga, biaya, promo/referral) dihitung server dan
+        // sengaja bukan $fillable, jadi di-set eksplisit dengan forceFill.
+        $pesanProgram->forceFill([
             'harga' => $harga,
             'admin_fee' => $adminFee,
-            'payment_method' => $paymentMethod,
             // Promo and Referral code data
             'promo_code_id' => $promoCodeId,
             'referral_code_id' => $referralCodeId,
             'discount_amount' => $discountAmount,
             'cashback_amount' => $cashbackAmount,
-        ]);
+        ])->save();
 
         $params = [
             'transaction_details' => [

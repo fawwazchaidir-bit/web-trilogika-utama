@@ -201,10 +201,10 @@ class CashbackReportController extends Controller
             ], 400);
         }
 
-        $pesanProgram->update([
+        $pesanProgram->forceFill([
             'cashback_transferred' => true,
             'cashback_transferred_at' => now(),
-        ]);
+        ])->save();
 
         return response()->json([
             'success' => true,

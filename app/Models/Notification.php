@@ -9,6 +9,9 @@ class Notification extends Model
 {
     use HasFactory;
 
-    protected $guarded = ['id'];
+    /**
+     * status (unread/read) diatur di sisi server, bukan lewat mass assignment.
+     */
+    protected $fillable = ['title', 'type', 'content', 'link'];
     
 }

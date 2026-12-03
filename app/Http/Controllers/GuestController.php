@@ -220,13 +220,16 @@ class GuestController extends Controller
             'tujuan' => 'required',
         ]);
 
-        $sertifikasi['user_id'] = auth()->user()->id;
         $sertifikasi['schema_id'] = $request->schema_id;
-        $sertifikasi['status'] = 'daftar';
 
         $schema = Schema::findOrFail($request->schema_id)->first();
         // dd($sertifikasi);
-        DataSertifikasi::create($sertifikasi);
+        // Pemilik & status ditentukan server (bukan $fillable), jadi forceFill.
+        $dataSertifikasi = new DataSertifikasi($sertifikasi);
+        $dataSertifikasi->forceFill([
+            'user_id' => auth()->user()->id,
+            'status' => 'daftar',
+        ])->save();
         return redirect('dashboard')->with('success', 'berhasil mendaftar sertifikasi ' . $schema->judul);
     }
 
