@@ -55,6 +55,16 @@ class LmsWebhookController extends Controller
             return response()->json(['error' => 'Invalid payload'], 400);
         }
 
+        // Payload minimal harus valid sebelum dibaca: tanpa ini kunci yang hilang (title/status/id)
+        // memicu "undefined array key" dan respons 500. Detail kekurangan hanya masuk log server.
+        $problem = $this->payloadProblem($event, $course);
+
+        if ($problem !== null) {
+            Log::warning('LMS webhook ditolak: payload tidak valid', ['problem' => $problem, 'ip' => $request->ip()]);
+
+            return response()->json(['error' => 'Invalid payload'], 422);
+        }
+
         Log::info("LMS Webhook received: {$event}", ['course_id' => $course['id'] ?? 'unknown']);
 
         switch ($event) {
@@ -70,6 +80,50 @@ class LmsWebhookController extends Controller
             default:
                 return response()->json(['message' => 'Event ignored'], 200);
         }
+    }
+
+    /**
+     * Alasan (untuk log, bukan untuk respons) payload tidak bisa diproses, atau NULL bila valid.
+     *
+     * Hanya kunci yang benar-benar dibaca yang diwajibkan, supaya payload yang valid hari ini tetap
+     * valid: course.deleted butuh id; created/updated butuh id dan status, ditambah title bila
+     * program belum ada (updateProgram untuk program yang belum ada membuatnya, dan sebaliknya).
+     * Event yang tidak dikenal tidak membaca course, jadi hanya tipenya yang diperiksa.
+     */
+    protected function payloadProblem(mixed $event, mixed $course): ?string
+    {
+        if (! is_string($event)) {
+            return 'event bukan string';
+        }
+
+        if (! is_array($course)) {
+            return 'course bukan objek';
+        }
+
+        if (! in_array($event, ['course.created', 'course.updated', 'course.deleted'], true)) {
+            return null;
+        }
+
+        $id = $course['id'] ?? null;
+
+        if (! (is_int($id) || (is_string($id) && $id !== ''))) {
+            return 'course.id tidak ada atau bukan int/string';
+        }
+
+        if ($event === 'course.deleted') {
+            return null;
+        }
+
+        if (! array_key_exists('status', $course)) {
+            return 'course.status tidak ada';
+        }
+
+        if (! Program::where('lms_course_id', $id)->exists()
+            && ! (isset($course['title']) && is_string($course['title']))) {
+            return 'course.title tidak ada atau bukan string';
+        }
+
+        return null;
     }
 
     /**
