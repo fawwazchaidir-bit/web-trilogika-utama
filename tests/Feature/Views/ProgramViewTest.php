@@ -12,13 +12,15 @@ use Illuminate\Support\Str;
  * TUGAS S2 — logika tampilan detail program pindah dari Blade ke model/helper.
  */
 beforeEach(function () {
+    // Simpan keadaan semula supaya perubahan di test ini tidak bocor ke test lain.
+    $this->lazyLoadingSemula = Model::preventsLazyLoading();
     Schema::disableForeignKeyConstraints();
     Carbon::setTestNow('2026-12-10 09:00:00');
 });
 
 afterEach(function () {
     Carbon::setTestNow();
-    Model::preventLazyLoading(false);
+    Model::preventLazyLoading($this->lazyLoadingSemula);
 });
 
 function programUji(array $atribut = []): Program
@@ -204,6 +206,11 @@ test('halaman detail tidak memicu lazy loading', function () {
     Model::preventLazyLoading(true);
 
     $this->get(route('program.slug', $program->slug))->assertOk();
+});
+
+test('preventLazyLoading dari test sebelumnya tidak bocor ke test berikutnya', function () {
+    // Test sebelumnya mengaktifkan preventLazyLoading(true); aplikasi sendiri tidak mengaktifkannya.
+    expect(Model::preventsLazyLoading())->toBeFalse();
 });
 
 test('jumlah query halaman detail tidak bertambah seiring jumlah jadwal', function () {
