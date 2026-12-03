@@ -144,7 +144,9 @@ class ArticleController extends Controller
 
         if ($request->hasFile('image')) {
             $image = $request->file('image');
-            if (file_exists(public_path('image/article/' . $article->image))) {
+            // Kolom image NOT NULL (bisa string kosong): tanpa cek ini path menunjuk
+            // ke folder, file_exists() true, lalu unlink() folder -> error 500.
+            if ($article->image && is_file(public_path('image/article/' . $article->image))) {
                 unlink(public_path('image/article/' . $article->image));
             }
             $newImage = $date . '_' . $image->hashName();
@@ -169,7 +171,7 @@ class ArticleController extends Controller
         //     Storage::disk('public')->delete('images/article/' . $article->image);
         // }
 
-        if (file_exists(public_path('image/article/' . $article->image))) {
+        if ($article->image && is_file(public_path('image/article/' . $article->image))) {
             unlink(public_path('image/article/' . $article->image));
         }
         $article->delete();

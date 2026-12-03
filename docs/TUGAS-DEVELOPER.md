@@ -181,7 +181,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 |---|---|---|
 | 1.1 IDOR APL-01 | ✅ Kode + test | `PATCH /form-app` tanpa ID, `FormAppRequest`, `updateOrCreate` data pekerjaan. Tidak ada fitur admin-edit data peserta saat ini (`UserDataController` kosong & tidak di-route), jadi `UserDataPolicy` belum dibuat. |
 | 1.2 Secret & HMAC LMS | ✅ Kode + test (sisi web utama) | ⏳ Sisi LMS: ikuti [`LMS-WEBHOOK-HMAC.md`](./LMS-WEBHOOK-HMAC.md). ⏳ Rotasi `PESERTA_API_KEY` & `LMS_API_KEY` (manual, di server). |
-| 1.3 Upload & storage | ✅ Kode + test | Semua upload pakai nama dari server (`hashName()`/`store()`). `public/image/.htaccess` ikut Git; `storage/app/public/.htaccess` disalin dari `deploy/storage-htaccess` saat deploy. Bonus: route `DELETE /admin/program/delete-content-image` sebelumnya tertangkap `destroy` resource → dipindah ke atas. |
+| 1.3 Upload & storage | ✅ Kode + test (`.htaccess` perlu dicek di hosting nyata: gambar tampil, `.php` → 403) | Semua upload pakai nama dari server (`hashName()`/`store()`). `public/image/.htaccess` ikut Git; `storage/app/public/.htaccess` disalin dari `deploy/storage-htaccess` saat deploy. Bonus: route `DELETE /admin/program/delete-content-image` sebelumnya tertangkap `destroy` resource → dipindah ke atas. |
 | 1.4 Namespace LMS | ✅ | `route:list` & `route:cache` jalan. |
 | 1.5 Fondasi test & CI | ✅ 69/69 test hijau | `doctrine/dbal` dev, `UserFactory` hash runtime, `.github/workflows/tests.yml`. Test lama yang usang diselaraskan: `RegistrationTest` (role `guest` dibuat di test), `ProgramManagementTest` (nama route `admin.program.*`, jadwal kini dikelola UI terpisah & soft delete). Pint di CI wajib untuk file PHP **baru**; file lama dirapikan di Fase 3 (S4/S5). |
 
@@ -314,10 +314,12 @@ LMS_API_KEY=...            # hasil rotasi
      <FilesMatch "\.(php[0-9]?|phtml|phar|pl|py|cgi|sh)$">
          Require all denied
      </FilesMatch>
-     Options -ExecCGI -Indexes
-     RemoveHandler .php .phtml .phar
-     RemoveType .php .phtml .phar
+     <IfModule mod_mime.c>
+         RemoveHandler .php .phtml .phar
+         RemoveType .php .phtml .phar
+     </IfModule>
      ```
+     > Jangan menambah `Options ...` atau `php_flag ...`: banyak shared hosting menolak direktif itu di `.htaccess` dan seluruh folder jadi error 500 (gambar hilang). `-Indexes` sudah diwarisi dari `public/.htaccess`. Isi final ada di `deploy/storage-htaccess`.
      Karena `storage/` ada di `.gitignore`, file ini **tidak ikut di Git**. Simpan template-nya di `deploy/storage-htaccess` dan salin saat deploy (masukkan ke checklist deploy).
   5. Terapkan pola yang sama di semua upload lain yang masih memakai `getClientOriginalName()`/`getClientOriginalExtension()`:
      ```bash
