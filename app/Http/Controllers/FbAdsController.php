@@ -68,13 +68,10 @@ class FbAdsController extends Controller
         // Menyimpan gambar yang diupload
         if($request->hasFile('image')) {
             $file = $request->file('image');
-            $fileName = $date. '_' . $file->getClientOriginalName();
+            $fileName = $date . '_' . $file->hashName();
             $filePath = public_path() . '/image/fbadds/';
             $file->move($filePath, $fileName);
         }
-
-        // Menyimpan gambar yang diupload
-        // $imagePath = $request->file('image')->storeAs('public/fbadds', uniqid() . '.' . $request->file('image')->getClientOriginalExtension());
 
         // Membuat record FbAd
         $fbAd = FbAds::create([
@@ -135,7 +132,7 @@ class FbAdsController extends Controller
 
             // Menyimpan gambar baru
             $file = $request->file('image');
-            $fileName = $date. '_' . $file->getClientOriginalName();
+            $fileName = $date . '_' . $file->hashName();
             $filePath = public_path() . '/image/fbadds/';
             $file->move($filePath, $fileName);
         }

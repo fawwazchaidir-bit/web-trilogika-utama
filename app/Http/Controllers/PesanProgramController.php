@@ -13,7 +13,6 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
 use Midtrans\Transaction;
-use Midtrans\Config as MidtransConfig;
 use Midtrans\CoreApi as MidtransCoreApi;
 
 class PesanProgramController extends Controller
@@ -26,13 +25,7 @@ class PesanProgramController extends Controller
      */
     const WEBINAR_CATEGORY_ID = 13;
 
-    public function __construct()
-    {
-        MidtransConfig::$serverKey = env('MIDTRANS_SERVER_KEY');
-        MidtransConfig::$isProduction = env('MIDTRANS_IS_PRODUCTION');
-        MidtransConfig::$isSanitized = env('MIDTRANS_IS_SANITIZED');
-        MidtransConfig::$is3ds = env('MIDTRANS_IS_3DS');
-    }
+    // Konfigurasi Midtrans di-set sekali di AppServiceProvider (config/midtrans.php)
 
     /**
      * Display a listing of the resource.
@@ -191,11 +184,10 @@ class PesanProgramController extends Controller
         // Eager load schedule relationship
         $pesanProgram->load('schedule');
 
-        try {
-            $midtransStatus = Transaction::status($pesanProgram->order_id)->transaction_status;
-        } catch (\Exception $e) {
-            $midtransStatus = 'empty';
-        }
+        // Sinkronkan status ke Midtrans setiap kali detail dibuka, sehingga
+        // admin tidak perlu verifikasi manual bila webhook terlambat.
+        app(\App\Services\Payment\MidtransPaymentService::class)->sync($pesanProgram);
+        $midtransStatus = $pesanProgram->midtrans_status ?? 'empty';
 
         $program = Program::where('id', $pesanProgram->id_program)->first();
         return view('pesan_program.show', compact(['pesanProgram', 'program', 'midtransStatus']));
@@ -233,19 +225,6 @@ class PesanProgramController extends Controller
         $validatedData = $request->validate([
             'status' => 'required'
         ]);
-
-        // Handle file image jika ada
-        // if ($request->hasFile('image')) {
-        //     $image = $request->file('image');
-        //     if (file_exists(public_path('images/pesan_program/' . $pesanProgram->image))) {
-        //         unlink(public_path('images/pesan_program/' . $pesanProgram->image));
-        //     }
-        //     $newImage = date('YmdHis') . '_' . $image->getClientOriginalName();
-        //     $image->move(public_path('images/pesan_program'), $newImage);
-        //     $validatedData['image'] = $newImage;
-        // } else {
-        //     $validatedData['image'] = $pesanProgram->image;
-        // }
 
         // Update data program
         $pesanProgram->update($validatedData);

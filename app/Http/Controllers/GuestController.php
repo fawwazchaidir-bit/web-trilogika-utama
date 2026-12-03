@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\FormAppRequest;
 use App\Models\BuktiPersyaratan;
 use App\Models\DataPekerjaan;
 use App\Models\DataSertifikasi;
@@ -40,74 +41,33 @@ class GuestController extends Controller
         }
     }
 
-    public function formAppStore(Request $request)
+    public function formAppStore(FormAppRequest $request)
     {
-        $validate = $request->validate([
-            'nama' => 'required',
-            'alamat' => 'required',
-            'telepon' => 'required',
-            'nik' => 'required',
-            'provinsi' => 'required',
-            'kabupaten' => 'required',
-            'kecamatan' => 'required',
-            'kalurahan' => 'required',
-            'kode_pos' => 'required',
-            'pendidikan' => 'required',
-            'nama_sekolah' => 'required',
-            'jenis_kelamin' => 'required',
-            'tempat_lahir' => 'required',
-            'tanggal_lahir' => 'required',
-            'warga_negara' => 'required',
-        ]);
-        $validate2 = $request->validate([
-            'nama_institusi' => 'nullable|string',
-            'alamat_kantor' => 'nullable|string',
-            'tlp_kantor' => 'nullable|string',
-            'kode_pos_kantor' => 'nullable|string',
-            'fax_kantor' => 'nullable|string',
-            'email_kantor' => 'nullable|string',
-        ]);
-        $validate['user_id'] = auth()->user()->id;
-        $validate2['user_id'] = auth()->user()->id;
-        // dd($validate2);
-        UserData::create($validate);
-        DataPekerjaan::create($validate2);
+        $userId = $request->user()->id;
+
+        UserData::create($request->pribadi() + ['user_id' => $userId]);
+        DataPekerjaan::create($request->pekerjaan() + ['user_id' => $userId]);
+
         return redirect('dashboard')->with('success', 'Data anda berhasil di simpan');
     }
 
-    public function formAppupdate(UserData $userData, Request $request)
+    /**
+     * Update data APL-01 milik user yang sedang login.
+     * Sengaja tidak menerima ID dari URL agar user tidak bisa mengubah
+     * data orang lain (IDOR).
+     */
+    public function formAppUpdate(FormAppRequest $request)
     {
-        // dd($request->all());
-        $dataPekerjaan = DataPekerjaan::where('user_id', auth()->user()->id)->first();
-        $validate = $request->validate([
-            'nama' => 'required',
-            'alamat' => 'required',
-            'telepon' => 'required',
-            'nik' => 'required',
-            'provinsi' => 'required',
-            'kabupaten' => 'required',
-            'kecamatan' => 'required',
-            'kalurahan' => 'required',
-            'kode_pos' => 'required',
-            'pendidikan' => 'required',
-            'nama_sekolah' => 'required',
-            'jenis_kelamin' => 'required',
-            'tempat_lahir' => 'required',
-            'tanggal_lahir' => 'required',
-            'warga_negara' => 'required',
-        ]);
-        $validate2 = $request->validate([
-            'jabatan' => 'nullable|string',
-            'nama_institusi' => 'nullable|string',
-            'alamat_kantor' => 'nullable|string',
-            'tlp_kantor' => 'nullable|string',
-            'kode_pos_kantor' => 'nullable|string',
-            'fax_kantor' => 'nullable|string',
-            'email_kantor' => 'nullable|string',
+        $userId = $request->user()->id;
 
-        ]);
-        $userData->update($validate);
-        $dataPekerjaan->update($validate2);
+        UserData::where('user_id', $userId)->firstOrFail()
+            ->update($request->pribadi());
+
+        DataPekerjaan::updateOrCreate(
+            ['user_id' => $userId],
+            $request->pekerjaan()
+        );
+
         return redirect('dashboard')->with('success', 'Data Anda berhasil di update');
     }
 
@@ -172,10 +132,9 @@ class GuestController extends Controller
         $types = $request->type;
         // dd($files);
         foreach ($types as $key => $type) {
-            // $files[$key]->storeAs('private/bukti_persyaratan', $files[$key]->getClientOriginalName());
             if (isset($files[$key])) {
                 $file = $files[$key];
-                $fileName = Carbon::now()->format('YmdHis') . '_' . $files[$key]->getClientOriginalName();
+                $fileName = Carbon::now()->format('YmdHis') . '_' . $files[$key]->hashName();
                 $path = Storage::disk('private')->putFileAs('bukti_persyaratan/' . $type, $file, $fileName);
                 BuktiPersyaratan::create([
                     'user_id' => auth()->user()->id,
@@ -212,7 +171,7 @@ class GuestController extends Controller
                 if (Storage::disk('private')->exists($fileExist)) {
                     Storage::disk('private')->delete($buktiPersyaratan[$key]->path);
                 }
-                $fileName = Carbon::now()->format('YmdHis') . '_' . $files[$key]->getClientOriginalName();
+                $fileName = Carbon::now()->format('YmdHis') . '_' . $files[$key]->hashName();
                 $path = Storage::disk('private')->putFileAs('bukti_persyaratan/' . $type, $file, $fileName);
 
                 if ($buktiPersyaratan[$key]->path == null) {

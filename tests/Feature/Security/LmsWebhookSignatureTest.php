@@ -1,0 +1,124 @@
+<?php
+
+namespace Tests\Feature\Security;
+
+use App\Models\Program;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/**
+ * TUGAS 1.2 (HMAC webhook LMS) & TUGAS 1.4 (namespace controller).
+ */
+class LmsWebhookSignatureTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const SECRET = 'lms-webhook-secret-uji';
+
+    private const URL = '/api/webhooks/lms/course-update';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['services.lms.webhook_secret' => self::SECRET]);
+    }
+
+    private function body(): string
+    {
+        return json_encode([
+            'event' => 'course.deleted',
+            'course' => ['id' => 987654],
+        ]);
+    }
+
+    private function send(string $body, array $headers)
+    {
+        $server = ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'];
+        foreach ($headers as $name => $value) {
+            $server['HTTP_'.strtoupper(str_replace('-', '_', $name))] = $value;
+        }
+
+        return $this->call('POST', self::URL, [], [], [], $server, $body);
+    }
+
+    private function signedHeaders(string $body, ?int $timestamp = null, string $secret = self::SECRET): array
+    {
+        $timestamp ??= time();
+
+        return [
+            'X-LMS-Timestamp' => (string) $timestamp,
+            'X-LMS-Signature' => hash_hmac('sha256', $timestamp.'.'.$body, $secret),
+        ];
+    }
+
+    public function test_route_webhook_terdaftar_dan_controller_bisa_di_resolve(): void
+    {
+        // Sebelum fix: namespace "Api" vs folder "API" -> class not found di Linux.
+        $this->assertTrue(class_exists(\App\Http\Controllers\API\LmsWebhookController::class));
+        $this->artisan('route:list', ['--path' => 'api/webhooks'])->assertSuccessful();
+    }
+
+    public function test_tanpa_signature_ditolak(): void
+    {
+        $this->send($this->body(), [])->assertStatus(401);
+    }
+
+    public function test_signature_dari_secret_lain_ditolak(): void
+    {
+        $body = $this->body();
+
+        $this->send($body, $this->signedHeaders($body, secret: 'secret-lain'))->assertStatus(401);
+    }
+
+    public function test_secret_mentah_di_header_seperti_skema_lama_ditolak(): void
+    {
+        $this->send($this->body(), [
+            'X-LMS-Timestamp' => (string) time(),
+            'X-LMS-Signature' => self::SECRET,
+        ])->assertStatus(401);
+    }
+
+    public function test_body_diubah_setelah_ditandatangani_ditolak(): void
+    {
+        $headers = $this->signedHeaders($this->body());
+        $tampered = json_encode(['event' => 'course.created', 'course' => ['id' => 1, 'title' => 'Palsu', 'status' => 'published']]);
+
+        $this->send($tampered, $headers)->assertStatus(401);
+        $this->assertDatabaseCount('programs', 0);
+    }
+
+    public function test_timestamp_kadaluarsa_ditolak_replay(): void
+    {
+        $body = $this->body();
+
+        $this->send($body, $this->signedHeaders($body, time() - 301))->assertStatus(401);
+    }
+
+    public function test_tanpa_secret_di_config_semua_ditolak(): void
+    {
+        config(['services.lms.webhook_secret' => null]);
+        $body = $this->body();
+
+        $this->send($body, $this->signedHeaders($body, secret: ''))->assertStatus(401);
+    }
+
+    public function test_signature_valid_diproses(): void
+    {
+        $program = Program::create([
+            'title' => 'Kursus LMS',
+            'content' => 'Konten',
+            'harga' => 100000,
+            'harga_dp' => 0,
+            'status' => 'active',
+            'lms_course_id' => 987654,
+            'link' => 'kursus-lms',
+        ]);
+        $body = $this->body();
+
+        $this->send($body, $this->signedHeaders($body))
+            ->assertOk()
+            ->assertJson(['message' => 'Program deactivated']);
+
+        $this->assertSame('inactive', $program->fresh()->status);
+    }
+}

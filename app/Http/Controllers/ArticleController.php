@@ -61,12 +61,9 @@ class ArticleController extends Controller
             'image' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048',
         ]);
 
-        // $newFileName = $date . '_' . $request->file('image')->getClientOriginalName();
-        // $request->file('image')->storeAs('public/images/article', $newFileName);
-
         if ($request->hasFile('image')) {
             $file = $request->file('image');
-            $fileName = $date . '_' . $file->getClientOriginalName();
+            $fileName = $date . '_' . $file->hashName();
             $filePath = public_path() . '/image/article/'; 
             $file->move($filePath, $fileName);
         }
@@ -146,11 +143,13 @@ class ArticleController extends Controller
 
 
         if ($request->hasFile('image')) {
-            $image = $request->file();
-            if (file_exists(public_path('image/article/' . $article->image))) {
+            $image = $request->file('image');
+            // Kolom image NOT NULL (bisa string kosong): tanpa cek ini path menunjuk
+            // ke folder, file_exists() true, lalu unlink() folder -> error 500.
+            if ($article->image && is_file(public_path('image/article/' . $article->image))) {
                 unlink(public_path('image/article/' . $article->image));
             }
-            $newImage = $date . '_' . $image->getClientOriginalName();
+            $newImage = $date . '_' . $image->hashName();
             $image->move(public_path('image/article'), $newImage);
             $validatedData['image'] = $newImage;
         } else {
@@ -172,7 +171,7 @@ class ArticleController extends Controller
         //     Storage::disk('public')->delete('images/article/' . $article->image);
         // }
 
-        if (file_exists(public_path('image/article/' . $article->image))) {
+        if ($article->image && is_file(public_path('image/article/' . $article->image))) {
             unlink(public_path('image/article/' . $article->image));
         }
         $article->delete();

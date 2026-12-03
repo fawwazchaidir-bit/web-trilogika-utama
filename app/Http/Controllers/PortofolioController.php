@@ -64,7 +64,7 @@ class PortofolioController extends Controller
 
         if ($request->hasFile('image')) {
             $file = $request->file('image');
-            $fileName = $date . '_' . $file->getClientOriginalName();
+            $fileName = $date . '_' . $file->hashName();
             $filePath = public_path() . '/image/portofolio/';
             $file->move($filePath, $fileName);
         }
@@ -111,10 +111,12 @@ class PortofolioController extends Controller
 
         if ($request->hasFile('image')) {
             $image = $request->file('image');
-            if (file_exists(public_path('image/program/' . $portofolio->image))) {
+            // Cek & hapus di folder yang SAMA (sebelumnya cek di image/program,
+            // hapus di image/portofolio, sehingga gambar lama tidak pernah terhapus).
+            if ($portofolio->image && is_file(public_path('image/portofolio/' . $portofolio->image))) {
                 unlink(public_path('image/portofolio/' . $portofolio->image));
             }
-            $newImage = $date . '_' . $image->getClientOriginalName();
+            $newImage = $date . '_' . $image->hashName();
             $image->move(public_path('image/portofolio'), $newImage);
             $validatedData['image'] = $newImage;
         } else {
@@ -132,7 +134,7 @@ class PortofolioController extends Controller
      */
     public function destroy(Portofolio $portofolio)
     {
-        if (file_exists(public_path('image/portofolio/' . $portofolio->image))) {
+        if ($portofolio->image && is_file(public_path('image/portofolio/' . $portofolio->image))) {
             unlink(public_path('image/portofolio/' . $portofolio->image));
         }
         $portofolio->delete();

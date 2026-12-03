@@ -114,14 +114,14 @@ class ProgramController extends Controller
 
 		if ($request->hasFile('image')) {
 			$image = $request->file('image');
-			$newImage = $date . '_' . $image->getClientOriginalName();
+			$newImage = $date . '_' . $image->hashName();
 			$image->move(public_path('image/program'), $newImage);
 			$validatedData['image'] = $newImage;
 		}
 
 		if ($request->hasFile('rundown')) {
 			$rundown = $request->file('rundown');
-			$newRundown = $date . '_RD_' . $rundown->getClientOriginalName();
+			$newRundown = $date . '_RD_' . $rundown->hashName();
 			$rundown->move(public_path('image/program'), $newRundown);
 			$validatedData['rundown'] = $newRundown;
 		}
@@ -216,7 +216,7 @@ class ProgramController extends Controller
 			if ($program->image && file_exists(public_path('image/program/' . $program->image))) {
 				unlink(public_path('image/program/' . $program->image));
 			}
-			$newImage = $date . '_' . $image->getClientOriginalName();
+			$newImage = $date . '_' . $image->hashName();
 			$image->move(public_path('image/program'), $newImage);
 			$validatedData['image'] = $newImage;
 		} else {
@@ -228,7 +228,7 @@ class ProgramController extends Controller
 			if ($program->rundown && file_exists(public_path('image/program/' . $program->rundown))) {
 				unlink(public_path('image/program/' . $program->rundown));
 			}
-			$newRundown = $date . '_RD_' . $rundown->getClientOriginalName();
+			$newRundown = $date . '_RD_' . $rundown->hashName();
 			$rundown->move(public_path('image/program'), $newRundown);
 			$validatedData['rundown'] = $newRundown;
 		} else {
@@ -313,8 +313,12 @@ class ProgramController extends Controller
 	protected function fetchLmsCourses(): array
 	{
 		try {
-			$lmsApiUrl = rtrim(env('LMS_API_URL', 'http://127.0.0.1:8000/api/v1'), '/');
-			$apiKey = env('LMS_API_KEY', '');
+			$lmsApiUrl = rtrim((string) config('services.lms.url'), '/');
+			$apiKey = (string) config('services.lms.api_key');
+
+			if ($lmsApiUrl === '' || $apiKey === '') {
+				return [];
+			}
 
 			$response = Http::timeout(5)
 				->withHeaders([

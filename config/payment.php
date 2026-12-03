@@ -28,6 +28,15 @@ return [
         ],
     ],
 
+    /*
+    | Kuota kode promo/referral dihitung saat pembayaran LUNAS, bukan saat
+    | pendaftaran. Supaya kuota tidak "jebol" oleh banyak orang yang
+    | mendaftar bersamaan, pesanan yang belum dibayar dan masih lebih muda
+    | dari batas ini dianggap "memesan" (reserve) satu slot kuota.
+    | Samakan dengan masa berlaku pembayaran Midtrans (default 24 jam).
+    */
+    'promo_reservation_hours' => (int) env('PROMO_RESERVATION_HOURS', 24),
+
     // Legacy flat fee (untuk backward compatibility)
     'admin_fee' => env('PAYMENT_ADMIN_FEE', 4440),
 ];

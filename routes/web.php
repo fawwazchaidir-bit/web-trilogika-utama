@@ -88,7 +88,11 @@ Route::get('/metamassage', function () {
 Route::get('/daftar/{link}', [PageController::class, 'mendaftarProgram'])->name('mendaftar.program');
 Route::post('/pesan-program/store', [PageController::class, 'pesanProgramStore'])->name('pesan.program.store');
 Route::get('/pay-program/{uuid}', [PageController::class, 'payProgram'])->name('pay.program');
-Route::post('/pay-success/{pesanProgram}', [PageController::class, 'paySuccess'])->name('pay.success');
+// Dipanggil browser setelah popup Midtrans selesai. Endpoint ini TIDAK lagi
+// mempercayai browser: server mengecek status langsung ke API Midtrans.
+Route::post('/pay-success/{pesanProgram:uuid}', [PageController::class, 'paySuccess'])
+    ->middleware('throttle:20,1')
+    ->name('pay.success');
 Route::get('/payment-method', [PageController::class, 'paymentMethod'])->name('payment.method');
 Route::get('/gallery', [PageController::class, 'gallery'])->name('page.gallery');
 // API untuk validasi kode promo (publik, tanpa auth)
@@ -122,7 +126,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/apl-01', [GuestController::class, 'index'])->name('apl-01.index');
     Route::get('/from-app', [GuestController::class, 'formApp'])->name('form.app');
     Route::post('/form-app', [GuestController::class, 'formAppStore'])->name('form.app.store');
-    Route::patch('/form-app/{userData}', [GuestController::class, 'formAppUpdate'])->name('form.app.update');
+    Route::patch('/form-app', [GuestController::class, 'formAppUpdate'])->name('form.app.update');
 
     Route::get('/bukti-persyaratan', [GuestController::class, 'buktiPersyaratan'])->name('bukti.persyaratan');
     Route::post('/bukti-persyaratan', [GuestController::class, 'buktiPersyaratanStore'])->name('bukti.persyaratan.store');
@@ -147,11 +151,14 @@ Route::middleware('auth')->group(function () {
 
 Route::middleware(['auth', 'role:admin|super-admin'])->group(function () {
     Route::resource('/admin/card', CardController::class);
-    Route::resource('/admin/program', ProgramController::class)->names('admin.program');
 
-    // FilePond image upload for program content
+    // FilePond image upload for program content.
+    // Harus didaftarkan SEBELUM resource admin/program, kalau tidak
+    // DELETE /admin/program/delete-content-image tertangkap destroy({program}).
     Route::post('/admin/program/upload-content-image', [ProgramImageController::class, 'upload'])->name('admin.program.upload-content-image');
     Route::delete('/admin/program/delete-content-image', [ProgramImageController::class, 'delete'])->name('admin.program.delete-content-image');
+
+    Route::resource('/admin/program', ProgramController::class)->names('admin.program');
 
     // Categories Management
     Route::resource('/admin/categories', CategoryController::class)->names('admin.categories');

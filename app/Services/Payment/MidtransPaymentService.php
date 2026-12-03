@@ -1,0 +1,274 @@
+<?php
+
+namespace App\Services\Payment;
+
+use App\Models\PesanProgram;
+use App\Models\PromoCode;
+use App\Models\ReferralCode;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Midtrans\Config as MidtransConfig;
+use Midtrans\Transaction as MidtransTransaction;
+
+/**
+ * Satu-satunya pintu untuk menentukan status pembayaran pesanan.
+ *
+ * Prinsip: status LUNAS hanya boleh berasal dari data yang diambil langsung
+ * dari API Midtrans (server-to-server), tidak pernah dari browser atau dari
+ * isi payload webhook mentah. Method ini aman dipanggil berkali-kali
+ * (idempoten) oleh webhook, callback browser, maupun job terjadwal.
+ */
+class MidtransPaymentService
+{
+    public const STATUS_PROCESS_FULL = 'process_full';
+
+    public const STATUS_PROCESS_DP = 'process_dp';
+
+    public const STATUS_PAID_FULL = 'paid_full';
+
+    public const STATUS_PAID_DP = 'paid_dp';
+
+    public const STATUS_CANCELED = 'canceled';
+
+    /** Status pesanan yang masih menunggu pembayaran. */
+    public const PENDING_STATUSES = [self::STATUS_PROCESS_FULL, self::STATUS_PROCESS_DP];
+
+    /** Status pesanan yang sudah lunas (termasuk nilai lama 'dp'/'full'). */
+    public const PAID_STATUSES = [self::STATUS_PAID_FULL, self::STATUS_PAID_DP, 'dp', 'full'];
+
+    /** Status Midtrans yang berarti transaksi gagal/berakhir tanpa pembayaran. */
+    private const MIDTRANS_FAILED = ['deny', 'cancel', 'expire', 'failure'];
+
+    // Hasil sinkronisasi (untuk log, response, dan test)
+    public const RESULT_PAID = 'paid';
+
+    public const RESULT_ALREADY_PAID = 'already_paid';
+
+    public const RESULT_PENDING = 'pending';
+
+    public const RESULT_CANCELED = 'canceled';
+
+    public const RESULT_NOT_FOUND = 'not_found';
+
+    public const RESULT_AMOUNT_MISMATCH = 'amount_mismatch';
+
+    public const RESULT_NEEDS_REVIEW = 'needs_review';
+
+    public const RESULT_ERROR = 'error';
+
+    /**
+     * Set konfigurasi global SDK Midtrans dari config/midtrans.php.
+     * Dipanggil sekali di AppServiceProvider::boot().
+     */
+    public static function configure(): void
+    {
+        MidtransConfig::$serverKey = (string) config('midtrans.server_key');
+        MidtransConfig::$isProduction = (bool) config('midtrans.is_production');
+        MidtransConfig::$isSanitized = (bool) config('midtrans.is_sanitized');
+        MidtransConfig::$is3ds = (bool) config('midtrans.is_3ds');
+    }
+
+    /**
+     * Verifikasi signature_key notifikasi Midtrans.
+     * signature = SHA512(order_id + status_code + gross_amount + server_key)
+     */
+    public function isValidSignature(array $payload): bool
+    {
+        $serverKey = (string) config('midtrans.server_key');
+
+        if ($serverKey === '' || empty($payload['signature_key'])) {
+            return false;
+        }
+
+        $expected = hash('sha512',
+            ($payload['order_id'] ?? '')
+            .($payload['status_code'] ?? '')
+            .($payload['gross_amount'] ?? '')
+            .$serverKey
+        );
+
+        return hash_equals($expected, (string) $payload['signature_key']);
+    }
+
+    /**
+     * Ambil status transaksi langsung dari API Midtrans.
+     * Mengembalikan null jika transaksi belum ada di Midtrans (HTTP 404),
+     * yaitu ketika user belum memilih metode pembayaran di popup Snap.
+     *
+     * @throws \Throwable untuk error jaringan/otentikasi (agar bisa di-retry)
+     */
+    public function fetchStatus(string $orderId): ?object
+    {
+        try {
+            $response = MidtransTransaction::status($orderId);
+        } catch (\Throwable $e) {
+            if ((int) $e->getCode() === 404 || str_contains($e->getMessage(), '404')) {
+                return null;
+            }
+            throw $e;
+        }
+
+        return is_array($response) ? (object) $response : $response;
+    }
+
+    /**
+     * Cek status ke Midtrans lalu terapkan ke pesanan.
+     */
+    public function sync(PesanProgram $order): string
+    {
+        if (empty($order->order_id)) {
+            return self::RESULT_NOT_FOUND;
+        }
+
+        try {
+            $transaction = $this->fetchStatus($order->order_id);
+        } catch (\Throwable $e) {
+            Log::warning('Midtrans sync gagal menghubungi API', [
+                'order_id' => $order->order_id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return self::RESULT_ERROR;
+        }
+
+        return $this->apply($order, $transaction);
+    }
+
+    /**
+     * Terapkan status transaksi Midtrans ke pesanan secara atomik & idempoten.
+     */
+    public function apply(PesanProgram $order, ?object $transaction): string
+    {
+        return DB::transaction(function () use ($order, $transaction) {
+            /** @var PesanProgram $locked */
+            $locked = PesanProgram::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+            $locked->payment_synced_at = now();
+
+            if ($transaction === null) {
+                $locked->save();
+
+                return self::RESULT_NOT_FOUND;
+            }
+
+            $trxStatus = (string) ($transaction->transaction_status ?? '');
+            $fraudStatus = (string) ($transaction->fraud_status ?? 'accept');
+            $locked->midtrans_status = $trxStatus;
+
+            $isPaid = $trxStatus === 'settlement'
+                || ($trxStatus === 'capture' && $fraudStatus === 'accept');
+
+            if ($isPaid) {
+                $result = $this->markPaid($locked, $transaction);
+            } elseif (in_array($trxStatus, self::MIDTRANS_FAILED, true)) {
+                $result = $this->markFailed($locked);
+            } else {
+                // pending, capture+challenge, authorize, refund, chargeback, dst.
+                $result = self::RESULT_PENDING;
+            }
+
+            $locked->save();
+            $order->setRawAttributes($locked->getAttributes(), true);
+
+            return $result;
+        });
+    }
+
+    private function markPaid(PesanProgram $order, object $transaction): string
+    {
+        if (in_array($order->status, self::PAID_STATUSES, true)) {
+            return self::RESULT_ALREADY_PAID;
+        }
+
+        if (! in_array($order->status, self::PENDING_STATUSES, true)) {
+            // Contoh: pesanan sudah di-cancel admin tetapi uang ternyata masuk.
+            Log::warning('Midtrans: pembayaran masuk untuk pesanan non-pending, perlu dicek admin', [
+                'order_id' => $order->order_id,
+                'status' => $order->status,
+            ]);
+
+            return self::RESULT_NEEDS_REVIEW;
+        }
+
+        $expected = (int) round((float) $order->harga + (float) ($order->admin_fee ?? 0));
+        $received = (int) round((float) ($transaction->gross_amount ?? 0));
+
+        if ($expected !== $received) {
+            Log::error('Midtrans: nominal pembayaran tidak sesuai tagihan', [
+                'order_id' => $order->order_id,
+                'expected' => $expected,
+                'received' => $received,
+            ]);
+
+            return self::RESULT_AMOUNT_MISMATCH;
+        }
+
+        $order->status = $order->status === self::STATUS_PROCESS_DP
+            ? self::STATUS_PAID_DP
+            : self::STATUS_PAID_FULL;
+
+        $order->paid_at = $this->parseTime($transaction->settlement_time ?? $transaction->transaction_time ?? null);
+
+        return self::RESULT_PAID;
+    }
+
+    private function markFailed(PesanProgram $order): string
+    {
+        if (in_array($order->status, self::PENDING_STATUSES, true)) {
+            $order->status = self::STATUS_CANCELED;
+        }
+
+        return self::RESULT_CANCELED;
+    }
+
+    /**
+     * Hitung pemakaian kode promo/referral SATU KALI saat pesanan lunas.
+     * Dipanggil oleh PesanProgramObserver, sehingga juga berlaku ketika
+     * admin mengubah status menjadi lunas secara manual.
+     */
+    public function countCodeUsage(PesanProgram $order): void
+    {
+        if ($order->code_usage_counted_at !== null
+            || ! in_array($order->status, self::PAID_STATUSES, true)
+            || (! $order->promo_code_id && ! $order->referral_code_id)) {
+            return;
+        }
+
+        DB::transaction(function () use ($order) {
+            // Klaim penanda secara atomik agar tidak terhitung dua kali
+            $claimed = PesanProgram::query()
+                ->whereKey($order->getKey())
+                ->whereNull('code_usage_counted_at')
+                ->update(['code_usage_counted_at' => now()]);
+
+            if ($claimed === 0) {
+                return;
+            }
+
+            if ($order->promo_code_id) {
+                PromoCode::query()->whereKey($order->promo_code_id)->increment('used_count');
+            }
+
+            if ($order->referral_code_id) {
+                ReferralCode::query()->whereKey($order->referral_code_id)->increment('used_count');
+            }
+        });
+
+        $order->code_usage_counted_at = now();
+        $order->syncOriginalAttribute('code_usage_counted_at');
+    }
+
+    private function parseTime(?string $value): Carbon
+    {
+        if (! $value) {
+            return now();
+        }
+
+        try {
+            // Waktu dari Midtrans dalam zona Asia/Jakarta
+            return Carbon::parse($value, 'Asia/Jakarta')->setTimezone(config('app.timezone'));
+        } catch (\Throwable) {
+            return now();
+        }
+    }
+}
