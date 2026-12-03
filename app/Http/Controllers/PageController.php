@@ -260,7 +260,8 @@ class PageController extends Controller
 
     public function articleSlug($slug)
     {
-        $article = Article::where('slug', $slug)->first();
+        // firstOrFail: slug yang salah -> 404, bukan 500 (akses properti pada null)
+        $article = Article::where('slug', $slug)->firstOrFail();
         $related = Article::whereDate('created_at', '<=', $article->created_at)
             ->where('id', '!=', $article->id)
             ->orderBy('created_at', 'desc')
@@ -272,10 +273,6 @@ class PageController extends Controller
                 ->take(3)->get();
         }
 
-        // dd($related);
-        if (!$article) {
-            abort(404);
-        }
         return view('guest.article-show', compact(['article', 'related']));
     }
     public function visiMisi()
@@ -601,36 +598,6 @@ class PageController extends Controller
     public function sertifDummy()
     {
         return view('certificates.sertif-dummy');
-    }
-
-    public function edit($id)
-    {
-        $data = PesanProgram::find($id);
-
-        return response()->json([
-            'data' => $data
-        ]);
-    }
-
-    public function update(Request $request, $id)
-    {
-        $data = PesanProgram::find($id);
-
-        $data->nama = $request->input('nama');
-        $data->email = $request->input('email');
-        $data->tempat_lahir = $request->input('tempat_lahir');
-        $data->tgl_lahir = $request->input('tgl_lahir');
-        $data->no_hp = $request->input('no_hp');
-        $data->alamat = $request->input('alamat');
-        $data->pendidikan = $request->input('pendidikan');
-        $data->nama_sekolah = $request->input('nama_sekolah');
-        $data->program = $request->input('program');
-        $data->harga = $request->input('harga');
-        $data->status = $request->input('status');
-
-        $data->save();
-
-        return redirect()->route('pesan-program.index')->with('success', 'Data berhasil diperbarui!');
     }
 
     public function privacy_policy()
