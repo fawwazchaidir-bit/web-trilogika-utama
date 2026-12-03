@@ -15,7 +15,18 @@ class PesanProgramSeeder extends Seeder
      */
     public function run(): void
     {
-        $json = File::get(database_path('seeders/backup/pesanPrograms.json'));
+        $path = database_path('seeders/backup/pesanPrograms.json');
+
+        // Berkas backup tidak ikut Git (berisi data peserta asli). Seeder lain sudah
+        // melewati langkahnya bila backup tidak ada; ini disamakan supaya
+        // `migrate --seed` di clone bersih tidak berhenti dengan error.
+        if (! File::exists($path)) {
+            $this->command?->warn("Backup tidak ditemukan ({$path}); PesanProgramSeeder dilewati.");
+
+            return;
+        }
+
+        $json = File::get($path);
         $pesanPrograms = json_decode($json, true);
 
         foreach ($pesanPrograms as $pesanProgram) {
