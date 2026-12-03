@@ -18,7 +18,11 @@ class ProgramDataTable
      */
     public function response(Request $request)
     {
-        $query = Program::with('schedules')->select('programs.*');
+        // Hanya kolom yang dipakai tabel (judul, tanggal, status, gambar, id untuk aksi)
+        // dan kolom jadwal yang dibaca jadwal_info; konten, kurikulum, harga, meta SEO,
+        // dsb. tidak ikut ke respons JSON.
+        $query = Program::with('schedules:id,program_id,status,start_time')
+            ->select('programs.id', 'programs.title', 'programs.image', 'programs.status', 'programs.created_at');
 
         // Filter by status
         if ($request->filled('status')) {
@@ -35,6 +39,7 @@ class ProgramDataTable
             ->rawColumns(['status', 'jadwal_info'])
             ->addIndexColumn()
             ->blacklist(['DT_RowIndex'])
+            ->removeColumn('schedules') // hanya bahan jadwal_info; daftar jadwal tidak perlu ikut ke JSON
             ->order(function ($q) {
                 DataTableOrder::apply($q, [
                     'title' => 'programs.title $1',
