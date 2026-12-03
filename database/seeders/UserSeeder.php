@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\User;
 use App\Models\UserData;
+use App\Support\LeakedDefaultPasswords;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -14,6 +15,12 @@ use Spatie\Permission\Models\Role;
 class UserSeeder extends Seeder
 {
     use ParsesPhpMyAdminJson;
+
+    /** @var array<int, array<string, mixed>>|null */
+    private ?array $backupUsers = null;
+
+    /** @var array<int, array{email: string, password: string}> Password acak yang belum dicetak. */
+    private array $generated = [];
 
     /**
      * Run the database seeds.
@@ -50,11 +57,25 @@ class UserSeeder extends Seeder
     }
 
     /**
-     * Seed users from backup
+     * @return array<int, array<string, mixed>>
+     */
+    private function backupUsers(): array
+    {
+        return $this->backupUsers ??= $this->getTableDataFromBackup('users');
+    }
+
+    /**
+     * Seed users from backup.
+     *
+     * Password dari backup HANYA dipakai saat akun dibuat. Akun yang sudah ada tidak pernah
+     * ditimpa password/remember_token-nya (rotasi lewat users:audit-default-passwords
+     * --rotate tidak boleh terbalik oleh seeding ulang). Hash di backup yang cocok dengan
+     * password bawaan lama (bocor) tidak dipakai: diganti password env (akun bawaan) atau
+     * password acak (non-production).
      */
     private function seedUsers(): void
     {
-        $users = $this->getTableDataFromBackup('users');
+        $users = $this->backupUsers();
 
         if (empty($users)) {
             $this->command->warn('No users found in backup, creating defaults');
@@ -63,18 +84,26 @@ class UserSeeder extends Seeder
         }
 
         foreach ($users as $data) {
-            $user = User::updateOrCreate(
-                ['id' => $data['id']],
-                [
-                    'name' => $data['name'],
-                    'email' => $data['email'],
-                    'email_verified_at' => $data['email_verified_at'],
-                    'password' => $data['password'], // Preserve original hash
+            $attributes = [
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'email_verified_at' => $data['email_verified_at'],
+                'created_at' => $data['created_at'] ?? now(),
+                'updated_at' => $data['updated_at'] ?? now(),
+            ];
+
+            $user = User::find($data['id']);
+
+            if ($user) {
+                $user->forceFill($attributes)->save();
+            } else {
+                $user = (new User)->forceFill($attributes + [
+                    'id' => $data['id'],
+                    'password' => $this->passwordForNewBackupUser($data),
                     'remember_token' => $data['remember_token'],
-                    'created_at' => $data['created_at'] ?? now(),
-                    'updated_at' => $data['updated_at'] ?? now(),
-                ]
-            );
+                ]);
+                $user->save();
+            }
 
             // Assign admin role to first user (trilogikaedutama)
             if ($data['id'] == 1) {
@@ -83,6 +112,44 @@ class UserSeeder extends Seeder
         }
 
         $this->command->info('Seeded ' . count($users) . ' users from backup');
+    }
+
+    /**
+     * Password untuk akun BARU dari backup: hash backup dipertahankan kecuali cocok dengan
+     * password bawaan lama yang bocor.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function passwordForNewBackupUser(array $data): string
+    {
+        if (! LeakedDefaultPasswords::matches($data['password'] ?? null)) {
+            return $data['password'];
+        }
+
+        $account = $this->defaultAccountByEmail($data['email']);
+        $password = $account ? $this->configuredPassword($account['key']) : null;
+
+        if ($password === null) {
+            // Production sudah dihentikan di assertPasswordsAvailable(); ini hanya non-production.
+            $password = Str::random(20);
+            $this->generated[] = ['email' => $data['email'], 'password' => $password];
+        }
+
+        return Hash::make($password);
+    }
+
+    /**
+     * @return array{key: string, env: string, email: string, name: string, role: string}|null
+     */
+    private function defaultAccountByEmail(string $email): ?array
+    {
+        foreach ($this->defaultAccounts() as $account) {
+            if (strcasecmp($account['email'], $email) === 0) {
+                return $account;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -150,8 +217,9 @@ class UserSeeder extends Seeder
     }
 
     /**
-     * Di production, hentikan seeding SEBELUM membuat akun apa pun bila ada akun bawaan
-     * yang belum ada tetapi password-nya tidak diberikan lewat env.
+     * Di production, hentikan seeding SEBELUM membuat akun apa pun bila:
+     * - ada akun bawaan yang belum ada tetapi password-nya tidak diberikan lewat env, atau
+     * - backup akan membuat akun baru yang hash-nya cocok dengan password bawaan lama (bocor).
      */
     private function assertPasswordsAvailable(): void
     {
@@ -167,11 +235,35 @@ class UserSeeder extends Seeder
             }
         }
 
+        $leaked = [];
+        foreach ($this->backupUsers() as $data) {
+            if (User::whereKey($data['id'])->exists() || ! LeakedDefaultPasswords::matches($data['password'] ?? null)) {
+                continue;
+            }
+
+            $account = $this->defaultAccountByEmail($data['email']);
+            if ($account === null) {
+                $leaked[] = $data['email'];
+            } elseif ($this->configuredPassword($account['key']) === null) {
+                $missing[] = $account['env'];
+            }
+        }
+
+        $missing = array_values(array_unique($missing));
+
         if ($missing !== []) {
             throw new RuntimeException(
                 'Seeding dihentikan di production: password akun bawaan wajib diisi lewat environment ('
                 .implode(', ', $missing).'). Tidak ada akun yang dibuat. Isi variabel tersebut di .env '
                 .'(jalankan php artisan config:clear bila config di-cache), lalu ulangi.'
+            );
+        }
+
+        if ($leaked !== []) {
+            throw new RuntimeException(
+                'Seeding dihentikan di production: backup memuat akun dengan password bawaan lama yang sudah bocor ('
+                .implode(', ', $leaked).'). Tidak ada akun yang dibuat. Ganti hash password akun tersebut '
+                .'di backup, atau hapus dari backup, lalu ulangi.'
             );
         }
     }
@@ -184,7 +276,6 @@ class UserSeeder extends Seeder
     {
         $this->assertPasswordsAvailable();
 
-        $generated = [];
         $created = 0;
 
         foreach ($this->defaultAccounts() as $account) {
@@ -201,7 +292,7 @@ class UserSeeder extends Seeder
                 if ($password === null) {
                     // Hanya mungkin di non-production (production sudah dihentikan di atas).
                     $password = Str::random(20);
-                    $generated[] = ['email' => $account['email'], 'password' => $password];
+                    $this->generated[] = ['email' => $account['email'], 'password' => $password];
                 }
 
                 $user = User::create([
@@ -218,10 +309,11 @@ class UserSeeder extends Seeder
 
         $this->command?->info("Default users: {$created} dibuat, ".(count($this->defaultAccounts()) - $created).' sudah ada (password tidak diubah).');
 
-        if ($generated !== [] && $this->command) {
+        if ($this->generated !== [] && $this->command) {
             $this->command->newLine();
-            $this->command->warn('Password acak (SEED_*_PASSWORD kosong). Dicetak SEKALI ini saja, simpan sekarang:');
-            $this->command->table(['Email', 'Password'], $generated);
+            $this->command->warn('Password acak (SEED_*_PASSWORD kosong / hash backup bocor). Dicetak SEKALI ini saja, simpan sekarang:');
+            $this->command->table(['Email', 'Password'], $this->generated);
         }
+        $this->generated = [];
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Support\LeakedDefaultPasswords;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -21,35 +22,12 @@ class AuditDefaultPasswords extends Command
 
     protected $description = 'Laporkan (atau --rotate) akun bawaan seeder lama yang masih memakai password default yang bocor di repo.';
 
-    /**
-     * Daftar password bawaan LAMA yang pernah ada di UserSeeder (kini sudah publik di
-     * riwayat git). Disimpan hanya untuk dicocokkan; BUKAN rahasia dan jangan dipakai lagi.
-     *
-     * @var array<int, string>
-     */
-    private const OLD_DEFAULT_PASSWORDS = [
-        'Superpasswd3logi',
-        'passwd3logi',
-        'password',
-    ];
-
-    /**
-     * Email akun yang dulu dibuat oleh UserSeeder.
-     *
-     * @var array<int, string>
-     */
-    private const SEEDED_EMAILS = [
-        'superadmin@trilogika.id',
-        'trilogikaedutamayk@gmail.com',
-        'test@gmail.com',
-    ];
-
     public function handle(): int
     {
         $rotate = (bool) $this->option('rotate');
         $found = [];
 
-        foreach (User::whereIn('email', self::SEEDED_EMAILS)->orderBy('id')->get() as $user) {
+        foreach (User::whereIn('email', LeakedDefaultPasswords::SEEDED_EMAILS)->orderBy('id')->get() as $user) {
             if ($this->usesOldDefault($user)) {
                 $found[] = $user;
             }
@@ -87,16 +65,6 @@ class AuditDefaultPasswords extends Command
 
     private function usesOldDefault(User $user): bool
     {
-        if (! is_string($user->password) || $user->password === '') {
-            return false;
-        }
-
-        foreach (self::OLD_DEFAULT_PASSWORDS as $old) {
-            if (Hash::check($old, $user->password)) {
-                return true;
-            }
-        }
-
-        return false;
+        return LeakedDefaultPasswords::matches($user->password);
     }
 }

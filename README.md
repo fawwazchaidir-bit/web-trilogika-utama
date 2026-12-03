@@ -34,6 +34,7 @@ SEED_GUEST_PASSWORD=
 - **Production:** jika ada akun bawaan yang belum ada dan variabel-nya kosong, seeding **berhenti** dengan pesan jelas dan tidak membuat akun apa pun. Jalankan `php artisan config:clear` setelah mengubah `.env` bila config di-cache.
 - **Non-production:** variabel kosong -> dibuat password acak 20 karakter yang dicetak **sekali** ke konsol seeder (tidak ke log). Simpan saat itu juga.
 - Seeder idempoten dan **tidak pernah menimpa password** akun yang sudah ada, meskipun variabel diisi/berubah. Untuk mengganti password akun lama, pakai *Lupa Password* atau `php artisan tinker`.
+- **Data backup** (`database/seeders/backup/trilogika_laravel.json`, tidak ada di repo): password/`remember_token` dari backup hanya dipakai saat akun **dibuat**; akun yang sudah ada tidak ditimpa. Bila backup memuat hash yang cocok dengan password bawaan lama (bocor): akun bawaan memakai password dari `SEED_*_PASSWORD`; akun lain di production membuat seeding **berhenti** (ganti/hapus hash itu di backup), di non-production diganti password acak yang dicetak sekali.
 
 ### PERINGATAN untuk produksi
 
