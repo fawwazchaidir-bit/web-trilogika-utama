@@ -164,22 +164,39 @@ class GoogleLinkedAccountTest extends TestCase
     // Pesan di halaman login
     // ------------------------------------------------------------------
 
-    public function test_login_password_untuk_akun_tanpa_password_diarahkan_ke_google_atau_lupa_password(): void
+    private function akunGoogleTanpaPassword(string $email = 'nol@example.test'): User
     {
-        $akun = User::factory()->create(['email' => 'nol@example.test']);
+        $akun = User::factory()->create(['email' => $email]);
         $akun->forceFill(['password' => null])->save();
+        $akun->socialAccounts()->create(['provider_id' => 'g-'.$email, 'provider_name' => 'google']);
 
-        $response = $this->from('/login')
-            ->post('/login', ['email' => 'nol@example.test', 'password' => 'apa-saja']);
+        return $akun;
+    }
 
-        $response->assertSessionHasErrors('email');
+    public function test_login_password_untuk_akun_google_tanpa_password_diarahkan_ke_google_atau_lupa_password(): void
+    {
+        $this->akunGoogleTanpaPassword();
+
+        $this->from('/login')->post('/login', ['email' => 'nol@example.test', 'password' => 'apa-saja'])
+            ->assertSessionHasErrors('email');
+
         $pesan = session('errors')->first('email');
         $this->assertStringContainsString('Login Google', $pesan);
         $this->assertStringContainsString('Lupa Password', $pesan);
         $this->assertStringNotContainsString(trans('auth.failed'), $pesan);
         $this->assertGuest();
+    }
 
-        $this->followingRedirects()->get('/login')->assertOk();
+    public function test_akun_tanpa_password_dan_tanpa_google_tetap_pesan_generik(): void
+    {
+        // Mis. akun admin berpassword null: klaim "masuk lewat Google" akan salah.
+        $admin = User::factory()->create(['email' => 'admin-nol@example.test']);
+        $admin->forceFill(['password' => null])->save();
+
+        $this->post('/login', ['email' => 'admin-nol@example.test', 'password' => 'apa-saja']);
+
+        $this->assertSame(trans('auth.failed'), session('errors')->first('email'));
+        $this->assertGuest();
     }
 
     public function test_login_password_salah_di_akun_biasa_tetap_pesan_generik(): void
@@ -201,8 +218,7 @@ class GoogleLinkedAccountTest extends TestCase
 
     public function test_percobaan_login_akun_tanpa_password_tetap_dihitung_throttle(): void
     {
-        $akun = User::factory()->create(['email' => 'nol@example.test']);
-        $akun->forceFill(['password' => null])->save();
+        $this->akunGoogleTanpaPassword();
 
         for ($i = 0; $i < 5; $i++) {
             $this->post('/login', ['email' => 'nol@example.test', 'password' => 'tebak']);

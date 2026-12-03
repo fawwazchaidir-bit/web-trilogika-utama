@@ -8,6 +8,7 @@ use App\Models\Program;
 use App\Models\ProgramSchedule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -178,23 +179,30 @@ class LmsWebhookController extends Controller
 
         $categoryId = $this->getOrCreateLmsCategory($course['category_name'] ?? null);
 
-        $program = Program::create([
-            'title' => $course['title'],
-            'content' => $course['description'] ?? 'Kursus online dari LMS',
-            'harga' => $course['price'] ?? 0,
-            'harga_dp' => 0,
-            'image' => $course['thumbnail'] ?? null,
-            'status' => $course['status'] === 'published' ? 'active' : 'inactive',
-            'tipe_pelaksanaan' => 'online',
-            'lms_course_id' => $course['id'],
-            'slug' => Str::slug($course['title']),
-            'category_id' => $categoryId,
-            'link' => Str::slug($course['title']), // Required for registration URL
-        ]);
-        
-        // Create default "Self-Paced" schedule for online courses
-        $this->createDefaultSchedule($program);
-        
+        // Program + jadwal default atomik: jika jadwal gagal dibuat, program ikut batal,
+        // sehingga retry LMS membuat ulang keduanya (bukan jatuh ke updateProgram
+        // tanpa jadwal).
+        $program = DB::transaction(function () use ($course, $categoryId) {
+            $program = Program::create([
+                'title' => $course['title'],
+                'content' => $course['description'] ?? 'Kursus online dari LMS',
+                'harga' => $course['price'] ?? 0,
+                'harga_dp' => 0,
+                'image' => $course['thumbnail'] ?? null,
+                'status' => $course['status'] === 'published' ? 'active' : 'inactive',
+                'tipe_pelaksanaan' => 'online',
+                'lms_course_id' => $course['id'],
+                'slug' => Str::slug($course['title']),
+                'category_id' => $categoryId,
+                'link' => Str::slug($course['title']), // Required for registration URL
+            ]);
+
+            // Create default "Self-Paced" schedule for online courses
+            $this->createDefaultSchedule($program);
+
+            return $program;
+        });
+
         Log::info("LMS Webhook: Created program with schedule", ['program_id' => $program->id]);
         return response()->json(['message' => 'Program created', 'program_id' => $program->id], 201);
     }

@@ -166,7 +166,7 @@ class PesanProgramStoreQuotaTest extends TestCase
         $this->postJson(route('pesan.program.store'), $data)->assertOk();
         $this->postJson(route('pesan.program.store'), $data)
             ->assertStatus(422)
-            ->assertJsonValidationErrors('promo_code');
+            ->assertJsonValidationErrors(['promo_code' => 'Kuota kode ini sedang penuh. Coba lagi nanti atau gunakan kode lain.']);
 
         $this->assertSame(1, PesanProgram::count());
     }
@@ -185,7 +185,7 @@ class PesanProgramStoreQuotaTest extends TestCase
         $this->postJson(route('pesan.program.store'), $data)->assertOk();
         $this->postJson(route('pesan.program.store'), $data)
             ->assertStatus(422)
-            ->assertJsonValidationErrors('promo_code');
+            ->assertJsonValidationErrors(['promo_code' => 'Kuota kode ini sedang penuh. Coba lagi nanti atau gunakan kode lain.']);
 
         $this->assertSame(1, PesanProgram::count());
     }

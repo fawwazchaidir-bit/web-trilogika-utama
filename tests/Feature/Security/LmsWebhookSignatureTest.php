@@ -229,4 +229,27 @@ class LmsWebhookSignatureTest extends TestCase
         $this->assertTrue(Cache::has('lms-sig:'.$headers['X-LMS-Signature']));
         $this->send($body, $headers)->assertStatus(401);
     }
+
+    public function test_jadwal_gagal_dibuat_membatalkan_program_dan_retry_membuat_keduanya(): void
+    {
+        $body = $this->bodyCourseCreated();
+        $headers = $this->signedHeaders($body);
+
+        $gagal = true;
+        \App\Models\ProgramSchedule::creating(function () use (&$gagal) {
+            if ($gagal) {
+                throw new \RuntimeException('Jadwal gagal (simulasi)');
+            }
+        });
+
+        $this->send($body, $headers)->assertStatus(500);
+        // Program ikut dibatalkan (transaksi), bukan menggantung tanpa jadwal
+        $this->assertDatabaseCount('programs', 0);
+
+        $gagal = false;
+        $this->send($body, $headers)->assertStatus(201);
+
+        $program = Program::where('lms_course_id', 4242)->firstOrFail();
+        $this->assertSame(1, $program->schedules()->count());
+    }
 }

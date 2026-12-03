@@ -202,7 +202,7 @@ class PromoCodeValidationMessageTest extends TestCase
     }
 
     // ------------------------------------------------------------------
-    // Pendaftaran (pesanProgramStore) memakai alasan yang sama
+    // Model yang sama dipakai pendaftaran (pesanProgramStore); pesannya di PesanProgramStoreQuotaTest
     // ------------------------------------------------------------------
 
     public function test_model_mengembalikan_pesan_yang_sama_untuk_promo_dan_referral(): void
