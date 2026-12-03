@@ -33,7 +33,7 @@
         <div class="col-12">
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{{ route('cashback-report.index') }}">Laporan Cashback</a></li>
+                    <li class="breadcrumb-item"><a href="{{ route('admin.cashback-report.index') }}">Laporan Cashback</a></li>
                     <li class="breadcrumb-item active">Detail</li>
                 </ol>
             </nav>
@@ -141,7 +141,7 @@
     </div>
 
     <div class="mt-3">
-        <a href="{{ route('cashback-report.index') }}" class="btn btn-secondary">
+        <a href="{{ route('admin.cashback-report.index') }}" class="btn btn-secondary">
             <i class="bi bi-arrow-left me-1"></i>Kembali
         </a>
     </div>
@@ -171,7 +171,7 @@
                 processing: true,
                 serverSide: true,
                 ajax: {
-                    url: "{{ route('cashback-report.transactions-data', $referralCode->id) }}",
+                    url: "{{ route('admin.cashback-report.transactions-data', $referralCode->id) }}",
                     type: 'GET'
                 },
                 columns: [
@@ -248,7 +248,7 @@
                     btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Memproses...');
                     
                     try {
-                        const res = await fetch(`{{ route('cashback-report.mark-all-transferred', $referralCode->id) }}`, {
+                        const res = await fetch(`{{ route('admin.cashback-report.mark-all-transferred', $referralCode->id) }}`, {
                             method: 'POST',
                             headers: {
                                 'X-CSRF-TOKEN': '{{ csrf_token() }}',

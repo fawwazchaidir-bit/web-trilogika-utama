@@ -86,7 +86,7 @@ class SertifikatKompetensiController extends Controller
             }
 
             return redirect()
-                ->route('sertifikat-kompetensi.index')
+                ->route('admin.sertifikat-kompetensi.index')
                 ->with('success', 'Pengajuan sertifikat kompetensi berhasil (Status: Draft)');
 
         } catch (\Exception $e) {
@@ -128,7 +128,7 @@ class SertifikatKompetensiController extends Controller
             $sertifikatKompetensi->delete();
 
             return redirect()
-                ->route('sertifikat-kompetensi.index')
+                ->route('admin.sertifikat-kompetensi.index')
                 ->with('success', 'Sertifikat berhasil dihapus!');
         } catch (\Exception $e) {
             return back()

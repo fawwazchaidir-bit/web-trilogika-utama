@@ -16,7 +16,7 @@
                 <div class="card-header">
                     <h3>Laporan Cashback</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <a href="{{ route('referral-code.index') }}" class="btn btn-secondary mb-3">
+                    <a href="{{ route('admin.referral-code.index') }}" class="btn btn-secondary mb-3">
                         <i class="bi bi-arrow-left"></i> Kembali ke Kode Referral
                     </a>
                 </div>
@@ -82,7 +82,7 @@
                 processing: true,
                 serverSide: true,
                 ajax: {
-                    url: "{{ route('referral-code.cashback-report') }}",
+                    url: "{{ route('admin.referral-code.cashback-report') }}",
                     type: 'GET'
                 },
                 columns: [

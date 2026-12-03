@@ -6,7 +6,7 @@
         <h3>Edit Pesan Program</h3>
     </div>
     <div class="card-body">
-        <form id="form" action="{{ route('pesan-program.update', $pesanProgram->id) }}" method="POST">
+        <form id="form" action="{{ route('admin.pesan-program.update', $pesanProgram->id) }}" method="POST">
             @csrf
             @method('PATCH')
             <div class="row">

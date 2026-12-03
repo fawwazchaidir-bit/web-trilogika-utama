@@ -98,7 +98,7 @@ class SuratController extends Controller
             $surat = $this->suratService->createSurat($validated);
 
             return redirect()
-                ->route('surat.index')
+                ->route('admin.surat.index')
                 ->with('success', 'Surat berhasil dibuat (Status: Draft)');
         } catch (\Exception $e) {
             return back()
@@ -161,7 +161,7 @@ class SuratController extends Controller
             $surat->update($validated);
 
             return redirect()
-                ->route('surat.show', $surat->id)
+                ->route('admin.surat.show', $surat->id)
                 ->with('success', 'Surat berhasil diupdate!');
         } catch (\Exception $e) {
             return back()
@@ -184,7 +184,7 @@ class SuratController extends Controller
             $surat->delete();
 
             return redirect()
-                ->route('surat.index')
+                ->route('admin.surat.index')
                 ->with('success', 'Surat berhasil dihapus!');
         } catch (\Exception $e) {
             return back()

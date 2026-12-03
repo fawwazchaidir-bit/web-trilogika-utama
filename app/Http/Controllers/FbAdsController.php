@@ -23,7 +23,7 @@ class FbAdsController extends Controller
                 ->addIndexColumn()
                 ->addColumn('action', function ($row) {
                     return '
-                        <a href="' . route('fbAds.edit', $row->id) . '" class="btn btn-primary"><i class="bi bi-pencil"></i></a>
+                        <a href="' . route('admin.fbAds.edit', $row->id) . '" class="btn btn-primary"><i class="bi bi-pencil"></i></a>
                         <a href="' . route('page.meta', ['link' => $row->link]) . '" class="btn btn-primary" target="_blank"><i class="bi bi-eye"></i></a>
                         <button type="button" onclick="deletePost(' . $row->id . ')" class="btn btn-danger"><i class="bi bi-trash"></i></button>
                     ';
@@ -82,7 +82,7 @@ class FbAdsController extends Controller
             'pixels' => $validatedData['pixels'], // Menyimpan pixel_id
         ]);
 
-        return redirect()->route('fbAds.index')->with('success', 'Iklan Facebook berhasil ditambahkan');
+        return redirect()->route('admin.fbAds.index')->with('success', 'Iklan Facebook berhasil ditambahkan');
     }
 
     /**
@@ -95,7 +95,7 @@ class FbAdsController extends Controller
             return view('fbAds.show', compact('fbAd'));
         }
 
-        return redirect()->route('fbAds.edit', $fbAd->id);
+        return redirect()->route('admin.fbAds.edit', $fbAd->id);
     }
 
     /**
@@ -146,7 +146,7 @@ class FbAdsController extends Controller
             'image' => $fileName,
         ]);
 
-        return redirect()->route('fbAds.index')->with('success', 'Iklan Facebook berhasil diperbarui');
+        return redirect()->route('admin.fbAds.index')->with('success', 'Iklan Facebook berhasil diperbarui');
     }
 
     /**

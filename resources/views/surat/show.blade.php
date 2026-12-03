@@ -136,20 +136,20 @@
 
                     <hr>
                     <div class="d-flex justify-content-between">
-                        <a href="{{ route('surat.index') }}" class="btn btn-secondary">
+                        <a href="{{ route('admin.surat.index') }}" class="btn btn-secondary">
                             <i class="bi bi-arrow-left"></i> Kembali
                         </a>
                         <div>
-                            <a href="{{ route('surat.download', $surat->id) }}" class="btn btn-primary" target="_blank">
+                            <a href="{{ route('admin.surat.download', $surat->id) }}" class="btn btn-primary" target="_blank">
                                 <i class="bi bi-file-earmark-text"></i> Preview
                             </a>
                             @if($surat->isPublished())
-                                <!-- <a href="{{ route('surat.download', $surat->id) }}" class="btn btn-primary">
+                                <!-- <a href="{{ route('admin.surat.download', $surat->id) }}" class="btn btn-primary">
                                             <i class="bi bi-file-earmark-text"></i> Preview
                                         </a> -->
                             @else
                                 @role('super-admin')
-                                <form action="{{ route('surat.publish', $surat->id) }}" method="POST" class="d-inline"
+                                <form action="{{ route('admin.surat.publish', $surat->id) }}" method="POST" class="d-inline"
                                     onsubmit="return confirm('Yakin ingin menerbitkan surat ini?')">
                                     @csrf
                                     <button type="submit" class="btn btn-success">

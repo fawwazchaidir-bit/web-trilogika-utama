@@ -22,8 +22,8 @@
                         @endif
                     <h3>Testimoni Alumni</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <a href="{{ route('testimonial.create') }}" class="btn btn-primary mt-2">+ Tambah Testimoni</a>
-                    {{-- <a href="{{ route('testimonial.create') }}">+ Tambah Testimoni</a> --}}
+                    <a href="{{ route('admin.testimonial.create') }}" class="btn btn-primary mt-2">+ Tambah Testimoni</a>
+                    {{-- <a href="{{ route('admin.testimonial.create') }}">+ Tambah Testimoni</a> --}}
                 </div>
                  <div class="card-body">
 
@@ -57,7 +57,7 @@ $(document).ready(function () {
     $('#dataTable').DataTable({
         processing: true,
         serverSide: true, // paging, pencarian, dan sorting dikerjakan di SQL
-        ajax: "{{ route('testimonial.index') }}",
+        ajax: "{{ route('admin.testimonial.index') }}",
         columns: [
             { data: 'DT_RowIndex', name: 'DT_RowIndex' },
             { data: 'name', name: 'name' },

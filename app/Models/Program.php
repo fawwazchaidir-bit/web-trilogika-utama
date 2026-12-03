@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Carbon\Carbon;
 use Cviebrock\EloquentSluggable\Sluggable;
 
 
@@ -86,6 +87,66 @@ class Program extends Model
                 'source' => 'title',
             ],
         ];
+    }
+
+    /**
+     * Jadwal aktif (status open) terdekat yang belum berakhir, urut start_time.
+     * Memakai relasi activeSchedules: muat dengan with('activeSchedules') bila
+     * dipanggil untuk banyak program.
+     */
+    public function getNearestScheduleAttribute(): ?ProgramSchedule
+    {
+        $now = Carbon::now();
+
+        return $this->activeSchedules
+            ->filter(fn ($schedule) => $schedule->end_time && $now->lte($schedule->end_time))
+            ->sortBy('start_time')
+            ->first();
+    }
+
+    /**
+     * Apakah pendaftaran untuk jadwal ini masih dibuka (program aktif dan jadwal belum berakhir).
+     */
+    public function isScheduleOpenForRegistration(ProgramSchedule $schedule): bool
+    {
+        return $this->status === 'active' && $schedule->end_time && Carbon::now()->lte($schedule->end_time);
+    }
+
+    /**
+     * Ikon dan label tipe pelaksanaan; nilai kosong/tak dikenal dianggap online.
+     *
+     * @return array{icon: string, label: string}
+     */
+    public function getTipePelaksanaanInfoAttribute(): array
+    {
+        $labels = [
+            'online' => ['icon' => 'bi-camera-video', 'label' => 'Full Online'],
+            'offline' => ['icon' => 'bi-building', 'label' => 'Full Offline'],
+            'hybrid' => ['icon' => 'bi-arrows-angle-expand', 'label' => 'Hybrid (Online & Offline)'],
+        ];
+
+        return $labels[$this->tipe_pelaksanaan ?? 'online'] ?? $labels['online'];
+    }
+
+    /**
+     * Kurikulum sebagai array section, apa pun format simpannya.
+     *
+     * Kolom di-cast 'array', tetapi form admin mengirim string JSON sehingga
+     * data baru tersimpan ter-encode dua kali (cast mengembalikan string),
+     * sedangkan data lama bisa berupa JSON biasa (cast mengembalikan array).
+     * Keduanya, juga null/rusak, dinormalkan di sini.
+     *
+     * @return array<int, mixed>
+     */
+    public function getKurikulumSectionsAttribute(): array
+    {
+        $value = $this->kurikulum;
+
+        if (is_string($value)) {
+            $value = json_decode($value, true);
+        }
+
+        return is_array($value) ? $value : [];
     }
 
     // Fallback attributes to keep legacy views working after schedule fields moved

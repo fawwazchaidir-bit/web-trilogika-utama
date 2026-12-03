@@ -100,7 +100,7 @@
                     <hr style="border: 2px solid #94bde9;">
                 </div>
                 <div class="card-body">
-                    <form action="{{ route('referral-code.update', $referralCode->id) }}" method="POST" id="referralForm">
+                    <form action="{{ route('admin.referral-code.update', $referralCode->id) }}" method="POST" id="referralForm">
                         @csrf
                         @method('PUT')
 
@@ -326,7 +326,7 @@
                             <button type="submit" class="btn btn-primary">
                                 <i class="bi bi-save"></i> Update
                             </button>
-                            <a href="{{ route('referral-code.index') }}" class="btn btn-secondary">
+                            <a href="{{ route('admin.referral-code.index') }}" class="btn btn-secondary">
                                 <i class="bi bi-arrow-left"></i> Kembali
                             </a>
                         </div>
