@@ -102,6 +102,8 @@ Guard hapus/ubah sertifikat terbit khusus super-admin sudah benar di controller 
    \* #14 dirilis bersama atau setelah #19.
 5. **Tutup #23** dengan komentar "duplikat #10 (bbfaa5c)".
 
+**Sebelum `migrate` di produksi:** jalankan pengecekan nama foreign key & data yatim untuk migrasi `2026_12_03_110000_ubah_fk_sertifikat_ke_restrict.php` (query lengkap di `docs/TUGAS-DEVELOPER-BACKLOG-PASCA-MERGE.md`, bagian Checklist Deploy).
+
 Setelah semua di-merge: jalankan seluruh test di `main`, lalu smoke test produksi (daftar dengan promo 100%, daftar QRIS, buka laporan referral/cashback dan urutkan setiap kolom, coba hapus peserta bersertifikat terbit sebagai admin biasa → harus ditolak).
 
 ## Kriteria Selesai Putaran 2
