@@ -186,7 +186,9 @@ class LmsWebhookController extends Controller
             $program = Program::create([
                 'title' => $course['title'],
                 'content' => $course['description'] ?? 'Kursus online dari LMS',
-                'harga' => $course['price'] ?? 0,
+                // Harga TIDAK PERNAH di-default ke 0: Rp0 berarti gratis (langsung lunas tanpa bayar).
+                // Tanpa harga valid dari LMS, simpan NULL; pendaftaran ditolak sampai admin menetapkan harga.
+                'harga' => $this->extractPrice($course),
                 'harga_dp' => 0,
                 'image' => $course['thumbnail'] ?? null,
                 'status' => $course['status'] === 'published' ? 'active' : 'inactive',
@@ -205,6 +207,36 @@ class LmsWebhookController extends Controller
 
         Log::info("LMS Webhook: Created program with schedule", ['program_id' => $program->id]);
         return response()->json(['message' => 'Program created', 'program_id' => $program->id], 201);
+    }
+
+    /**
+     * Harga dari payload LMS, atau NULL bila kunci tidak ada, null, string kosong,
+     * bukan angka, atau negatif. Angka 0 / "0" yang dikirim eksplisit tetap 0 (gratis).
+     * Jangan memakai empty()/?:/cast (int): semuanya mengubah "tidak ada" menjadi 0.
+     */
+    protected function extractPrice(array $course): int|float|null
+    {
+        if (! array_key_exists('price', $course)) {
+            return null;
+        }
+
+        $price = $course['price'];
+
+        if (is_string($price)) {
+            $price = trim($price);
+        }
+
+        if (! (is_int($price) || is_float($price) || (is_string($price) && $price !== '' && is_numeric($price)))) {
+            return null;
+        }
+
+        $price = $price + 0; // string numerik -> int/float
+
+        if (is_float($price) && ! is_finite($price)) {
+            return null;
+        }
+
+        return $price < 0 ? null : $price;
     }
 
     /**
@@ -241,10 +273,18 @@ class LmsWebhookController extends Controller
 
         // Create-Only Logic: Only update price and status
         // Title, Content, Image are preserved for selling purposes
-        $program->update([
-            'harga' => $course['price'] ?? $program->harga,
+        $attributes = [
             'status' => $course['status'] === 'published' ? 'active' : 'inactive',
-        ]);
+        ];
+
+        // Harga hanya diubah bila LMS mengirim harga yang valid (termasuk 0 eksplisit);
+        // harga yang sudah ada tidak pernah ditimpa dengan 0/NULL karena payload kosong.
+        $price = $this->extractPrice($course);
+        if ($price !== null) {
+            $attributes['harga'] = $price;
+        }
+
+        $program->update($attributes);
         
         Log::info("LMS Webhook: Updated program (price/status only)", ['program_id' => $program->id]);
         return response()->json(['message' => 'Program updated', 'program_id' => $program->id]);

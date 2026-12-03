@@ -33,6 +33,13 @@ class CreateRegistration
             abort(404);
         }
 
+        // Program nonaktif tidak bisa didaftar: sama dengan halaman publik (CheckoutController::form)
+        // yang menutup pendaftaran bila status bukan 'active'. Tanpa ini request langsung ke server
+        // tetap membuat pesanan (termasuk lunas gratis lewat promo 100%) pada program yang ditutup.
+        if ($program->status !== 'active') {
+            abort(404);
+        }
+
         // Harga NULL (data lama/impor) bukan program gratis. Gratis harus eksplisit (harga 0);
         // tanpa ini harga NULL dihitung Rp0 dan pendaftar langsung lunas tanpa membayar.
         if ($program->harga === null) {

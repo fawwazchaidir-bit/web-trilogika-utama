@@ -12,6 +12,9 @@
 
     // Get schedule_id from URL parameter
     $selectedScheduleId = request()->query('schedule_id');
+
+    // Harga NULL (belum ditetapkan, mis. kursus LMS tanpa harga) bukan gratis: pendaftaran ditutup di server.
+    $priceUnset = $program->harga === null;
 @endphp
 @section('meta')
     <meta name="csrf-token" content="{{ csrf_token() }}">
@@ -146,8 +149,19 @@
                                 </div>
                             @endif
 
+                            @if ($priceUnset)
+                                <div class="alert alert-warning m-4 d-flex align-items-center" role="alert">
+                                    <i class="bi bi-exclamation-triangle-fill fs-4 me-3"></i>
+                                    <div>
+                                        <strong>Harga belum tersedia.</strong><br>
+                                        Harga program ini belum ditetapkan, sehingga pendaftaran belum dapat dilakukan.
+                                        Silakan hubungi kami untuk informasi lebih lanjut.
+                                    </div>
+                                </div>
+                            @endif
+
                             <!-- <div class="text-bg-primary-2 p-2"></div> -->
-                            <form id="formPendaftaran" action="{{ route('pesan.program.store') }}" method="POST" @if ($programClosed ?? false) style="pointer-events: none; opacity: 0.5;" @endif>
+                            <form id="formPendaftaran" action="{{ route('pesan.program.store') }}" method="POST" @if (($programClosed ?? false) || $priceUnset) style="pointer-events: none; opacity: 0.5;" @endif>
                                 @csrf
                                 @if ($errors->any())
                                     <div class="alert alert-danger">
@@ -335,8 +349,7 @@
                                         <div class="d-flex gap-3 mb-3">
                                             <input type="radio" class="btn-check" id="success-outlined" autocomplete="off"
                                                 checked name="harga" value="FULL">
-                                            <label class="btn btn-outline-light" for="success-outlined">Full payment Rp
-                                                {{ number_format($program->harga, 0, ',', '.') }}</label>
+                                            <label class="btn btn-outline-light" for="success-outlined">Full payment {{ $program->harga_label }}</label>
                                             @if ($program->harga_dp > 10000)
                                                 <input type="radio" class="btn-check" id="danger-outlined" autocomplete="off"
                                                     name="harga" value="DP">
@@ -404,8 +417,7 @@
                                     <div class="bg-light text-dark rounded p-3 mt-3">
                                         <div class="d-flex justify-content-between mb-1">
                                             <span>Harga Program:</span>
-                                            <span id="harga-program">Rp
-                                                {{ number_format($program->harga, 0, ',', '.') }}</span>
+                                            <span id="harga-program">{{ $program->harga_label }}</span>
                                         </div>
                                         <div class="d-flex justify-content-between mb-1" id="row-diskon"
                                             style="display: none !important;">
@@ -420,8 +432,7 @@
                                         <hr class="my-2">
                                         <div class="d-flex justify-content-between fw-bold">
                                             <span>Total Bayar:</span>
-                                            <span id="total-bayar">Rp
-                                                {{ number_format($program->harga, 0, ',', '.') }}</span>
+                                            <span id="total-bayar">{{ $program->harga_label }}</span>
                                         </div>
                                     </div>
                                 </div>
@@ -699,7 +710,7 @@
                                     content_name: '{{ $program->title }}',
                                     content_ids: ['{{ $program->id }}'],
                                     content_type: 'product',
-                                    value: {{ $program->harga }},
+                                    value: {{ $program->harga_js }},
                                     currency: 'IDR',
                                     order_id: data.order_id
                                 });
@@ -709,7 +720,7 @@
                             if (typeof gtag !== 'undefined' && '{{ config('services.google.ads_id') }}' && '{{ config('services.google.ads_conversion_label') }}') {
                                 gtag('event', 'conversion', {
                                     'send_to': '{{ config('services.google.ads_id') }}/{{ config('services.google.ads_conversion_label') }}',
-                                    'value': {{ $program->harga }},
+                                    'value': {{ $program->harga_js }},
                                     'currency': 'IDR',
                                     'transaction_id': data.order_id
                                 });
@@ -879,7 +890,7 @@
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memvalidasi...';
 
-            const hargaFull = {{ $program->harga }};
+            const hargaFull = {{ $program->harga_js }};
 
             try {
                 const response = await fetch('{{ route('promo-code.validate') }}', {
@@ -1188,7 +1199,7 @@
             });
 
             // Update harga saat pilih Full/DP atau Metode Pembayaran
-            const hargaFull = {{ $program->harga }};
+            const hargaFull = {{ $program->harga_js }};
             const hargaDP = {{ $program->harga_dp ?? 0 }};
             const hargaRadios = document.querySelectorAll('input[name="harga"]');
             const methodRadios = document.querySelectorAll('input[name="payment_method"]');
@@ -1230,7 +1241,11 @@
                 }
             }
 
+            const hargaBelumAda = @json($priceUnset);
+
             window.updateTotal = function () {
+                // Harga belum ditetapkan: ringkasan biaya dibiarkan apa adanya (jangan tampil Rp 0).
+                if (hargaBelumAda) return;
                 const selectedHarga = document.querySelector('input[name="harga"]:checked');
                 const isDP = selectedHarga && selectedHarga.value === 'DP' && hargaDP > 100;
                 let harga = isDP ? hargaDP : hargaFull;

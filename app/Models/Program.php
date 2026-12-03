@@ -105,6 +105,25 @@ class Program extends Model
     }
 
     /**
+     * Harga siap tampil. Harga NULL (belum ditetapkan, mis. kursus LMS tanpa harga) bukan gratis,
+     * jadi tidak boleh tampil "Rp 0"; hanya harga 0 eksplisit yang tampil "Rp 0".
+     */
+    public function getHargaLabelAttribute(): string
+    {
+        if ($this->harga === null) {
+            return 'Belum ditetapkan';
+        }
+
+        return 'Rp '.number_format((float) $this->harga, 0, ',', '.');
+    }
+
+    /** Harga untuk disisipkan ke JavaScript (selalu angka valid; NULL jadi 0 karena form pendaftaran ditutup). */
+    public function getHargaJsAttribute(): int|float|string
+    {
+        return $this->harga ?? 0;
+    }
+
+    /**
      * Apakah pendaftaran untuk jadwal ini masih dibuka (program aktif dan jadwal belum berakhir).
      */
     public function isScheduleOpenForRegistration(ProgramSchedule $schedule): bool
