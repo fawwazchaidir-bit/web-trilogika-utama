@@ -142,6 +142,8 @@ class ESertifController extends Controller
      */
     public function edit(ESertif $esertif)
     {
+        $this->pastikanBolehDiubah($esertif);
+
         $pesertas = Peserta::orderBy('nama')->get();
         $programs = Program::orderBy('title')->get();
         $schemas = Schema::orderBy('judul')->get();
@@ -154,6 +156,9 @@ class ESertifController extends Controller
      */
     public function update(Request $request, ESertif $esertif)
     {
+        // Di luar try: abort(403) adalah exception dan tidak boleh tertelan catch di bawah.
+        $this->pastikanBolehDiubah($esertif);
+
         $validated = $request->validate([
             'peserta_id' => 'required|exists:pesertas,id',
             'program_id' => 'required|exists:programs,id',
