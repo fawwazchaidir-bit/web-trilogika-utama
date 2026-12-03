@@ -693,7 +693,9 @@ class PageController extends Controller
             'fbads_id' => $request->input('fbads_id'),
             'name' => $request->input('name'),
             'no_tlp' => $phone, // Menyimpan nomor telepon lengkap dengan kode negara
-            'instansi' => $request->input('institution'),
+            // Kolom fb_messages.instansi NOT NULL, sedangkan middleware
+            // ConvertEmptyStringsToNull mengubah instansi kosong menjadi null.
+            'instansi' => (string) $request->input('institution', ''),
         ]);
 
         // Kembalikan tampilan sukses
