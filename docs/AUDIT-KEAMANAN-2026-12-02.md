@@ -5,6 +5,8 @@
 **Stack:** Laravel 10, Blade, Spatie Permission, Midtrans Snap, Yajra DataTables, DomPDF/mPDF
 **Cakupan:** `app/`, `routes/`, `config/`, `resources/views/`, `database/` (~49 rb baris, tanpa vendor/aset)
 
+> **Update 3 Des 2026:** C1 (pembayaran otomatis via webhook + sinkronisasi API Midtrans) dan C2 (kuota promo dihitung saat lunas, reservasi 24 jam) **sudah diperbaiki** di branch `claude/epic-volta-mwvc1q`. Catatan C2: kode promo **global** (tidak di-link ke program) tetap berlaku untuk semua program sesuai aturan bisnis; pembatasan per program hanya berlaku untuk kode yang di-link ke program tertentu. Rencana kerja lengkap ada di [`TUGAS-DEVELOPER.md`](./TUGAS-DEVELOPER.md).
+
 ---
 
 ## 1. Ringkasan Eksekutif
