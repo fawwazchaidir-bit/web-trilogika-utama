@@ -976,6 +976,59 @@ class ProgramAdminTest extends TestCase
         $this->assertSame(1, $program->schedules()->count());
     }
 
+    public function test_update_dengan_waktu_jadwal_valid_berhasil_dan_jadwal_tidak_berubah(): void
+    {
+        $program = $this->program();
+        $jadwal = $this->jadwal($program, '2026-09-01 09:00:00', 'open', 10);
+
+        // Format datetime-local ("Y-m-dTH:i") dan format biasa ("Y-m-d H:i:s")
+        $this->ubah($program, $this->dataUbah([
+            'schedule_start_time' => ['2026-10-01T09:00', '2026-11-01 09:00:00'],
+            'schedule_end_time' => ['2026-10-02T17:00', '2026-11-02 17:00:00'],
+        ]))->assertRedirect(route('admin.program.index'))->assertSessionHasNoErrors();
+
+        $this->assertSame('Judul Baru', $program->refresh()->title);
+        $jadwal->refresh();
+        $this->assertSame('2026-09-01 09:00:00', $jadwal->start_time->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-09-02 09:00:00', $jadwal->end_time->format('Y-m-d H:i:s'));
+        $this->assertSame(1, $program->schedules()->count());
+    }
+
+    public function test_update_dengan_waktu_jadwal_kosong_tetap_diterima(): void
+    {
+        $program = $this->program();
+
+        $this->ubah($program, $this->dataUbah([
+            'schedule_start_time' => ['', null],
+            'schedule_end_time' => ['', null],
+        ]))->assertRedirect(route('admin.program.index'))->assertSessionHasNoErrors();
+
+        $this->assertSame('Judul Baru', $program->refresh()->title);
+    }
+
+    /**
+     * @dataProvider dataWaktuJadwalTidakValid
+     */
+    public function test_update_dengan_waktu_jadwal_tidak_valid_ditolak_bukan_500(array $override, string $kolom): void
+    {
+        $program = $this->program(['title' => 'Asli']);
+
+        $this->actingAs($this->admin)->from(route('admin.program.edit', $program->id))
+            ->put(route('admin.program.update', $program->id), $this->dataUbah($override))
+            ->assertRedirect(route('admin.program.edit', $program->id))
+            ->assertSessionHasErrors($kolom);
+
+        $this->assertSame('Asli', $program->refresh()->title);
+    }
+
+    public static function dataWaktuJadwalTidakValid(): array
+    {
+        return [
+            'waktu mulai bukan tanggal' => [['schedule_start_time' => ['2026-10-01T09:00', 'bukan tanggal']], 'schedule_start_time.1'],
+            'waktu selesai bukan tanggal' => [['schedule_end_time' => ['bukan tanggal']], 'schedule_end_time.0'],
+        ];
+    }
+
     public function test_update_dengan_kursus_lms_membuat_jadwal_hanya_bila_belum_ada(): void
     {
         Carbon::setTestNow('2026-05-01 08:30:00');
