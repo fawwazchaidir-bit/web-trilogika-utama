@@ -71,3 +71,36 @@ it('CertificateImage::path mengubah berkas ada menjadi data URI base64 untuk PDF
 it('CertificateImage::path mengembalikan string kosong untuk PDF bila berkas tidak ada', function () {
     expect(CertificateImage::path('image/tidak-ada.png', true))->toBe('');
 });
+
+/*
+ * Bug: file_exists() bernilai true untuk direktori. Path seperti 'storage/'
+ * (qr_code_path kosong) menunjuk ke direktori public/storage bila
+ * `php artisan storage:link` sudah dijalankan, sehingga file_get_contents()
+ * memberi warning (menjadi exception) pada mode PDF.
+ */
+function denganDirektoriPublik(string $nama, Closure $callback): void
+{
+    $path = public_path($nama);
+    $dibuat = ! file_exists($path) && mkdir($path);
+
+    try {
+        $callback();
+    } finally {
+        if ($dibuat) {
+            rmdir($path);
+        }
+    }
+}
+
+it('CertificateImage::path mengembalikan string kosong untuk PDF bila path berupa direktori', function () {
+    denganDirektoriPublik('uji-direktori-sertifikat', function () {
+        expect(CertificateImage::path('uji-direktori-sertifikat', true))->toBe('')
+            ->and(CertificateImage::path('uji-direktori-sertifikat/', true))->toBe('');
+    });
+});
+
+it('view sertifikat mode PDF aman walau public/storage ada dan QR kosong', function (string $view) {
+    denganDirektoriPublik('storage', function () use ($view) {
+        expect(renderCertificate($view, true))->toContain('Budi Santoso');
+    });
+})->with(CertificateViewData::VIEWS);
