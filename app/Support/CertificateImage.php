@@ -20,11 +20,12 @@ class CertificateImage
     public static function path(string $path, bool $isPdfView): string
     {
         if ($isPdfView) {
-            $realPath = public_path($path);
+            $realPath = realpath(public_path($path));
 
-            // is_file(), bukan file_exists(): direktori (mis. 'storage/' saat QR kosong)
-            // tidak boleh dibaca sebagai gambar.
-            if (is_file($realPath)) {
+            // realpath() mengembalikan false bila berkas tidak ada. is_file(), bukan
+            // file_exists(): direktori (mis. 'storage/' saat QR kosong) tidak boleh dibaca
+            // sebagai gambar. isAllowed(): cegah path traversal ("../") dan symlink keluar.
+            if ($realPath !== false && is_file($realPath) && self::isAllowed($realPath)) {
                 $type = pathinfo($realPath, PATHINFO_EXTENSION);
                 $data = file_get_contents($realPath);
 
@@ -36,5 +37,29 @@ class CertificateImage
         }
 
         return asset($path);
+    }
+
+    /**
+     * Berkas hanya boleh dibaca bila hasil realpath() berada di dalam public_path()
+     * atau di dalam target symlink resmi (config filesystems.links, mis. public/storage
+     * -> storage/app/public), karena foto/QR disimpan lewat symlink tersebut.
+     */
+    private static function isAllowed(string $realPath): bool
+    {
+        $roots = [public_path()];
+
+        foreach (config('filesystems.links', []) as $target) {
+            $roots[] = $target;
+        }
+
+        foreach ($roots as $root) {
+            $root = realpath($root);
+
+            if ($root !== false && str_starts_with($realPath, $root.DIRECTORY_SEPARATOR)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

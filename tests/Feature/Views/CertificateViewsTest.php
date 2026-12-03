@@ -41,19 +41,22 @@ it('merender semua view sertifikat berurutan dalam satu proses', function () {
     }
 });
 
-it('GET /sertif-dummy menampilkan sertifikat contoh tanpa error', function () {
-    $this->get('/sertif-dummy')
-        ->assertOk()
-        ->assertSee('SERTIFIKAT PELATIHAN');
+it('GET /sertif-dummy tidak lagi tersedia untuk guest (404)', function () {
+    $this->get('/sertif-dummy')->assertNotFound();
 });
 
-it('GET /sertif-dummy aman diakses berulang dan setelah view sertifikat lain', function () {
-    renderCertificate('certificates.sertif-preview');
+it('GET /sertif-dummy tetap 404 untuk pengguna yang login', function () {
+    $this->actingAs(\App\Models\User::factory()->create())
+        ->get('/sertif-dummy')
+        ->assertNotFound();
+});
 
-    $this->get('/sertif-dummy')->assertOk();
-    $this->get('/sertif-dummy')->assertOk();
+it('route bernama certificate.sertif-dummy sudah dihapus', function () {
+    expect(\Illuminate\Support\Facades\Route::has('certificate.sertif-dummy'))->toBeFalse();
+});
 
-    renderCertificate('certificates.sertif-kompetensi-preview');
+it('GET /contoh-sertifikat (contoh resmi) tetap dapat dibuka tanpa login', function () {
+    $this->get('/contoh-sertifikat')->assertOk();
 });
 
 it('CertificateImage::path memakai asset() untuk tampilan web', function () {
@@ -104,3 +107,56 @@ it('view sertifikat mode PDF aman walau public/storage ada dan QR kosong', funct
         expect(renderCertificate($view, true))->toContain('Budi Santoso');
     });
 })->with(CertificateViewData::VIEWS);
+
+/*
+ * Guard realpath(): berkas hanya dibaca bila berada di dalam public_path() atau
+ * target symlink resmi (config filesystems.links, mis. public/storage).
+ */
+it('CertificateImage::path menolak path traversal keluar dari public_path()', function (string $path) {
+    expect(file_exists(public_path($path)))->toBeTrue('berkas sasaran uji harus ada');
+
+    expect(CertificateImage::path($path, true))->toBe('');
+})->with([
+    'naik satu level (composer.json)' => ['../composer.json'],
+    'naik via subfolder' => ['image/../../composer.json'],
+]);
+
+it('CertificateImage::path menolak symlink di public yang menunjuk ke luar public_path()', function () {
+    $outside = sys_get_temp_dir().'/cert-outside-'.uniqid();
+    mkdir($outside);
+    file_put_contents($outside.'/rahasia.png', 'RAHASIA');
+    $link = public_path('uji-symlink-keluar');
+    symlink($outside, $link);
+
+    try {
+        expect(CertificateImage::path('uji-symlink-keluar/rahasia.png', true))->toBe('');
+    } finally {
+        @unlink($link);
+        @unlink($outside.'/rahasia.png');
+        @rmdir($outside);
+    }
+});
+
+it('CertificateImage::path tetap membaca berkas lewat symlink resmi di filesystems.links', function () {
+    $target = sys_get_temp_dir().'/cert-link-target-'.uniqid();
+    mkdir($target);
+    file_put_contents($target.'/qr.png', 'ISI-QR');
+    $link = public_path('uji-link-resmi');
+    symlink($target, $link);
+    config(['filesystems.links' => [$link => $target]]);
+
+    try {
+        $hasil = CertificateImage::path('uji-link-resmi/qr.png', true);
+
+        expect($hasil)->toBe('data:image/png;base64,'.base64_encode('ISI-QR'));
+    } finally {
+        @unlink($link);
+        @unlink($target.'/qr.png');
+        @rmdir($target);
+    }
+});
+
+it('CertificateImage::path tetap membaca berkas biasa di dalam public_path()', function () {
+    expect(CertificateImage::path('image/certif/../lpkk.png', true))
+        ->toStartWith('data:image/png;base64,');
+});
