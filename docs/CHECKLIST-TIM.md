@@ -2,11 +2,11 @@
 
 **Disusun:** 3 Desember 2026
 **Untuk:** developer/ops yang melakukan deploy ke production (shared hosting cPanel)
-**Konteks:** semua kode Fase 0–2 sudah selesai dan teruji otomatis (272 test). Dokumen ini hanya berisi hal yang **tidak bisa dikerjakan dari kode**: konfigurasi server, dashboard eksternal, data, dan uji manual di lingkungan nyata. Detail teknis tiap tugas ada di [`TUGAS-DEVELOPER.md`](./TUGAS-DEVELOPER.md).
+**Konteks:** semua kode Fase 0–2 sudah selesai dan teruji otomatis (295 test). Dokumen ini hanya berisi hal yang **tidak bisa dikerjakan dari kode**: konfigurasi server, dashboard eksternal, data, dan uji manual di lingkungan nyata. Detail teknis tiap tugas ada di [`TUGAS-DEVELOPER.md`](./TUGAS-DEVELOPER.md).
 
 Urutan di bawah = urutan kerja saat deploy. Centang sambil jalan.
 
-> ⚠️ **Aplikasi sengaja berhenti total di production jika secret wajib kosong** (`MIDTRANS_SERVER_KEY`, `PESERTA_API_KEY`, `LMS_WEBHOOK_SECRET`). Isi `.env` **sebelum** menjalankan `composer install` atau `php artisan ...` apa pun.
+> ⚠️ **Aplikasi sengaja berhenti di production jika `MIDTRANS_SERVER_KEY` kosong** (tanpa itu pembayaran tidak bisa jalan sama sekali). `PESERTA_API_KEY` dan `LMS_WEBHOOK_SECRET` yang kosong **tidak** mematikan website: endpoint APL/LMS-nya saja yang menjawab 401, dan `storage/logs/laravel.log` mencatat warning *belum dikonfigurasi*. Isi `.env` **sebelum** menjalankan `composer install` atau `php artisan ...` apa pun.
 
 ---
 
@@ -40,6 +40,8 @@ php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"   # jalankan 1x per secret
 ```dotenv
 # --- Wajib (aplikasi tidak boot di production bila kosong) ---
 MIDTRANS_SERVER_KEY=Mid-server-xxxx
+
+# --- Wajib diisi untuk integrasi (kosong = endpoint terkait 401 + warning di log, website tetap hidup) ---
 PESERTA_API_KEY=<secret baru>          # sama di aplikasi APL & LMS (header X-API-Key)
 LMS_WEBHOOK_SECRET=<secret baru>       # sama dengan WEB_UTAMA_WEBHOOK_SECRET di LMS
 
@@ -86,7 +88,7 @@ php artisan route:cache
 php artisan view:cache
 ```
 
-- [ ] Perintah di atas berjalan tanpa error (error `Config ... wajib diisi` = ada secret di `.env` yang kosong).
+- [ ] Perintah di atas berjalan tanpa error (error `Config midtrans.server_key wajib diisi` = `MIDTRANS_SERVER_KEY` di `.env` kosong). Setelah itu cek `storage/logs/laravel.log`: warning *belum dikonfigurasi* berarti `PESERTA_API_KEY` / `LMS_WEBHOOK_SECRET` masih kosong.
 - [ ] **Cron cPanel** → *Cron Jobs* → *Every Minute*:
   ```
   * * * * * cd /home/<user>/<folder-aplikasi> && /usr/local/bin/php artisan schedule:run >> /dev/null 2>&1
@@ -132,6 +134,8 @@ Uji di **staging dengan hosting yang sama** dulu bila memungkinkan; ulangi cepat
 - [ ] Satu transaksi riil kecil (mis. webinar murah): status berubah `paid_*` otomatis tanpa sentuhan admin; `storage/logs/laravel.log` memuat `Midtrans notification diproses`; `payment_synced_at` terisi.
 - [ ] Daftar → tutup popup → bayar VA belakangan: tetap `paid_*` lewat webhook.
 - [ ] Kuota promo bertambah tepat 1 saat lunas (bukan saat daftar).
+- [ ] **Race kuota promo (uji di MySQL; SQLite tidak punya kunci baris).** Buat kode promo `max_usage = 1`, lalu kirim dua pendaftaran serentak dengan kode yang sama (mis. dua tab/`curl` paralel). Hasil yang benar: satu sukses, satu ditolak *kuota habis* (422).
+- [ ] Matikan koneksi ke Midtrans (mis. server key salah di staging) lalu daftar: tampil pesan *Pembayaran belum bisa diproses*, pesanan berstatus `canceled`, dan kuota promo tidak ikut tertahan.
 
 ### E2. Folder upload (`.htaccess`) — **tidak bisa diuji dari kode, wajib di hosting nyata**
 - [ ] Gambar katalog/landing page (`/image/...`) dan gambar upload (`/storage/...`) **tetap tampil** (bukan 500).
@@ -199,9 +203,11 @@ Uji di **staging dengan hosting yang sama** dulu bila memungkinkan; ulangi cepat
 - [ ] `Partner.content` dirender dengan `strip_tags()` yang bisa dilewati; ganti ke `{{ }}` di `show_partner.blade.php`.
 - [ ] `getUsers` memakai `Role::findById('2')` (ID hard-coded).
 
-## H. Saran dari review PR #1 yang belum dikerjakan
+## H. Saran dari review PR #1 — sudah dikerjakan
 
-- [ ] **Fail-fast hanya `midtrans.server_key`**; secret LMS/APL kosong cukup membuat endpoint-nya menolak (401) + warning di log, jangan mematikan seluruh website (termasuk checkout).
-- [ ] `PesanProgramController::show()`: panggil `sync()` hanya bila status masih `process_*`.
-- [ ] Race condition kuota promo: `DB::transaction` + `lockForUpdate()` di `pesanProgramStore`.
-- [ ] Anti-replay webhook LMS: simpan signature terpakai di cache `Cache::add('lms-sig:'.$signature, 1, $tolerance)`.
+Semua sudah masuk kode dan teruji otomatis; yang tersisa hanya uji manual di MySQL (bagian E1).
+
+- [x] **Fail-fast hanya `midtrans.server_key`.** Secret LMS/APL kosong: endpoint menjawab 401 + warning di log, website (termasuk checkout) tetap hidup.
+- [x] `PesanProgramController::show()` memanggil `sync()` hanya bila status masih `process_*`.
+- [x] Race kuota promo: `pesanProgramStore` memakai `DB::transaction` + `lockForUpdate()` pada kode ber-`max_usage`; pesanan langsung berstatus `process_*` saat disimpan, dan pesanan dibatalkan bila Snap gagal.
+- [x] Anti-replay webhook LMS: signature yang sama hanya diterima sekali dalam jendela toleransi. **Retry dari LMS harus membuat timestamp + signature baru** (lihat [`LMS-WEBHOOK-HMAC.md`](./LMS-WEBHOOK-HMAC.md)).

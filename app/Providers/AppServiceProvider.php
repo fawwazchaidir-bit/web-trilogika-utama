@@ -12,11 +12,14 @@ class AppServiceProvider extends ServiceProvider
 {
     /**
      * Config yang wajib terisi di production (lihat docs/TUGAS-DEVELOPER.md).
+     *
+     * Hanya yang membuat pembayaran tidak bisa jalan sama sekali. Secret
+     * integrasi (APL api key, LMS webhook secret) sengaja TIDAK di sini:
+     * kalau kosong, endpoint terkait menjawab 401 + warning log, tetapi
+     * seluruh website tetap hidup.
      */
     public const REQUIRED_PRODUCTION_CONFIG = [
         'midtrans.server_key',
-        'services.apl.api_key',
-        'services.lms.webhook_secret',
     ];
 
     /**
@@ -43,8 +46,8 @@ class AppServiceProvider extends ServiceProvider
 
     /**
      * Fail-fast di production: aplikasi tidak boleh jalan tanpa secret wajib.
-     * Lebih baik deploy gagal terang-terangan daripada endpoint pembayaran /
-     * webhook diam-diam menerima request tanpa verifikasi.
+     * Lebih baik deploy gagal terang-terangan daripada pembayaran diam-diam
+     * rusak (Snap/verifikasi webhook Midtrans memakai server key ini).
      */
     protected function ensureRequiredSecrets(): void
     {

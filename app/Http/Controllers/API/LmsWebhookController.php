@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Program;
 use App\Models\ProgramSchedule;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -59,6 +60,10 @@ class LmsWebhookController extends Controller
      *
      * Timestamp ikut ditandatangani sehingga tidak bisa diganti, dan request
      * yang lebih tua dari toleransi (default 300 detik) ditolak (anti-replay).
+     * Selain itu, signature yang sama hanya diterima SEKALI selama jendela
+     * toleransi (Cache::add atomik), jadi request yang disadap tidak bisa
+     * dikirim ulang. Konsekuensi untuk pengirim: retry harus membuat
+     * timestamp + signature baru.
      */
     protected function hasValidSignature(Request $request): bool
     {
@@ -67,7 +72,13 @@ class LmsWebhookController extends Controller
         $signature = (string) $request->header('X-LMS-Signature');
         $tolerance = (int) config('services.lms.webhook_tolerance', 300);
 
-        if ($secret === '' || $signature === '' || ! ctype_digit($timestamp)) {
+        if ($secret === '') {
+            Log::warning('LMS webhook ditolak: LMS_WEBHOOK_SECRET belum dikonfigurasi', ['ip' => $request->ip()]);
+
+            return false;
+        }
+
+        if ($signature === '' || ! ctype_digit($timestamp)) {
             return false;
         }
 
@@ -77,7 +88,20 @@ class LmsWebhookController extends Controller
 
         $expected = hash_hmac('sha256', $timestamp.'.'.$request->getContent(), $secret);
 
-        return hash_equals($expected, strtolower($signature));
+        if (! hash_equals($expected, strtolower($signature))) {
+            return false;
+        }
+
+        // Tolak replay: signature valid yang sudah pernah dipakai. TTL dua kali
+        // toleransi supaya tetap tercatat selama timestamp-nya masih diterima
+        // (timestamp boleh di masa lalu maupun masa depan sejauh $tolerance).
+        if (! Cache::add('lms-sig:'.strtolower($signature), 1, 2 * max($tolerance, 1))) {
+            Log::warning('LMS webhook ditolak: signature sudah pernah dipakai (replay)', ['ip' => $request->ip()]);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**

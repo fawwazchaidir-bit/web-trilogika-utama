@@ -185,7 +185,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 | 1.4 Namespace LMS | ✅ | `route:list` & `route:cache` jalan. |
 | 1.5 Fondasi test & CI | ✅ 69/69 test hijau | `doctrine/dbal` dev, `UserFactory` hash runtime, `.github/workflows/tests.yml`. Test lama yang usang diselaraskan: `RegistrationTest` (role `guest` dibuat di test), `ProgramManagementTest` (nama route `admin.program.*`, jadwal kini dikelola UI terpisah & soft delete). Pint di CI wajib untuk file PHP **baru**; file lama dirapikan di Fase 3 (S4/S5). |
 
-**`.env` production wajib berisi (aplikasi menolak boot di production jika kosong):**
+**`.env` production wajib berisi** (hanya `MIDTRANS_SERVER_KEY` yang membuat aplikasi menolak boot jika kosong; sisanya kosong = endpoint terkait 401 + warning log):
 ```dotenv
 MIDTRANS_SERVER_KEY=...
 PESERTA_API_KEY=...        # baru, hasil rotasi. Update juga di aplikasi APL & LMS (header X-API-Key)
@@ -193,7 +193,7 @@ LMS_WEBHOOK_SECRET=...     # baru, sama dengan WEB_UTAMA_WEBHOOK_SECRET di LMS
 LMS_API_URL=https://<lms>/api/v1
 LMS_API_KEY=...            # hasil rotasi
 ```
-> Isi `.env` **sebelum** `composer install` / `php artisan ...` di production. Jika salah satu kosong, semua perintah artisan dan website akan error `Config ... wajib diisi` (disengaja, agar tidak jalan tanpa proteksi).
+> Isi `.env` **sebelum** `composer install` / `php artisan ...` di production. Jika `MIDTRANS_SERVER_KEY` kosong, semua perintah artisan dan website error `Config midtrans.server_key wajib diisi` (disengaja: pembayaran tidak boleh jalan setengah). `PESERTA_API_KEY` / `LMS_WEBHOOK_SECRET` kosong **tidak** mematikan website; request ke endpoint APL/LMS ditolak 401 dan `laravel.log` memuat warning *belum dikonfigurasi*.
 
 ### TUGAS 1.1 — C3: IDOR pada form APL-01 (`PATCH /form-app/{userData}`)
 - **Prioritas:** 🔴 Critical · **Estimasi:** 2–3 jam
@@ -274,10 +274,10 @@ LMS_API_KEY=...            # hasil rotasi
        Agar timestamp ikut terlindungi, tanda tangani `"{$timestamp}.{$body}"` di kedua sisi.
   4. Ganti semua `env('LMS_*')` di `LmsService` dan `ProgramController` menjadi `config('services.lms.*')`.
   5. Generate secret baru (`php -r "echo bin2hex(random_bytes(32));"`), simpan di `.env` kedua aplikasi. **Rotasi** `PESERTA_API_KEY` dan `LMS_API_KEY` yang lama, karena nilai default-nya sempat ada di repository.
-  6. Fail-fast di production, di `AppServiceProvider::boot()`:
+  6. Fail-fast di production, di `AppServiceProvider::boot()`, **hanya untuk `midtrans.server_key`** (keputusan review PR #1: secret integrasi yang kosong cukup membuat endpoint-nya 401 + warning log, jangan mematikan seluruh website):
      ```php
      if ($this->app->isProduction()) {
-         foreach (['midtrans.server_key', 'services.apl.api_key', 'services.lms.webhook_secret'] as $key) {
+         foreach (['midtrans.server_key'] as $key) {
              throw_if(blank(config($key)), \RuntimeException::class, "Config {$key} wajib diisi");
          }
      }

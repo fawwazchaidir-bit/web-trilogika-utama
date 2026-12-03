@@ -216,7 +216,11 @@ class PesanProgramController extends Controller
 
         // Sinkronkan status ke Midtrans setiap kali detail dibuka, sehingga
         // admin tidak perlu verifikasi manual bila webhook terlambat.
-        app(\App\Services\Payment\MidtransPaymentService::class)->sync($pesanProgram);
+        // Cek ke Midtrans hanya selama pembayaran belum final; pesanan yang
+        // sudah lunas/batal tidak perlu memanggil API eksternal tiap dibuka.
+        if (in_array($pesanProgram->status, \App\Services\Payment\MidtransPaymentService::PENDING_STATUSES, true)) {
+            app(\App\Services\Payment\MidtransPaymentService::class)->sync($pesanProgram);
+        }
         $midtransStatus = $pesanProgram->midtrans_status ?? 'empty';
 
         $program = Program::where('id', $pesanProgram->id_program)->first();

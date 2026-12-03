@@ -16,6 +16,8 @@ Mulai rilis Fase 1, endpoint `POST /api/webhooks/lms/course-update` di web utama
 
 - `raw_body` = string JSON **persis** yang dikirim (jangan di-encode ulang setelah ditandatangani).
 - Request ditolak jika selisih `X-LMS-Timestamp` dengan jam server web utama > 300 detik (anti-replay). Pastikan jam server LMS sinkron (NTP).
+- **Satu signature hanya berlaku sekali.** Web utama mengingat signature yang sudah diterima (cache, selama 2× toleransi) dan menjawab `401` bila request yang sama persis dikirim ulang. Konsekuensinya, **retry dari LMS wajib membuat `X-LMS-Timestamp` dan `X-LMS-Signature` baru** (panggil ulang `sendCourseWebhook()`; jangan menyimpan header lama lalu mengirim ulang). Pengiriman ganda otomatis oleh queue yang memakai header yang sama akan ditolak pada percobaan kedua.
+- Jika `LMS_WEBHOOK_SECRET` di web utama kosong, semua request ditolak `401` dan `storage/logs/laravel.log` mencatat warning *LMS_WEBHOOK_SECRET belum dikonfigurasi* (website lain tetap jalan).
 - Body tidak berubah: `{"event": "course.created|course.updated|course.deleted", "course": {...}}`.
 
 ## Kode pengirim (aplikasi LMS, Laravel)
@@ -72,4 +74,4 @@ curl -i -X POST "https://<domain>/api/webhooks/lms/course-update" \
   --data "$BODY"
 ```
 
-Hasil: `200`. Ubah satu huruf di `SIG` → `401`.
+Hasil: `200`. Ubah satu huruf di `SIG` → `401`. Jalankan `curl` yang **sama persis** kedua kalinya → `401` (replay); untuk mengulang, hitung ulang `TS` dan `SIG`.

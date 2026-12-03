@@ -11,6 +11,7 @@ use App\Models\FbAds;
 use App\Models\FbMessage;
 use App\Models\Portofolio;
 use Illuminate\Support\Facades\View;
+use Illuminate\Support\Facades\DB;
 use Midtrans\Snap;
 use App\Models\Notification;
 use App\Models\Testimonial;
@@ -359,84 +360,105 @@ class PageController extends Controller
 
         // Konfigurasi Midtrans di-set sekali di AppServiceProvider (config/midtrans.php)
 
-        // Handle promo code (discount) or referral code (cashback) - ONLY for FULL payment
-        $promoCodeId = null;
-        $referralCodeId = null;
-        $discountAmount = 0;
-        $cashbackAmount = 0;
-
         // Promo/Referral code only applies to FULL payment, not DP.
         // Kuota kode TIDAK dihitung di sini; dihitung saat pembayaran lunas
         // (MidtransPaymentService::countCodeUsage). Selama belum dibayar,
         // pesanan hanya "memesan" slot kuota (lihat ReservesUsageQuota).
-        if ($status === 'process_full' && ($request->filled('promo_code_id') || $request->filled('referral_code_id'))) {
-            // Kode (teks) wajib dikirim dan harus cocok dengan ID hasil validasi,
-            // supaya ID promo tidak bisa ditebak-tebak tanpa mengetahui kodenya.
-            $code = strtoupper(trim((string) $request->input('promo_code')));
+        //
+        // Cek kuota + simpan pesanan dilakukan dalam SATU transaksi, dan baris
+        // kode dikunci (lockForUpdate) bila punya max_usage. Pesanan juga
+        // langsung disimpan dengan status process_*, supaya langsung menahan
+        // slot kuota sebelum request berikutnya mengecek. Tanpa ini, dua
+        // pendaftar bersamaan sama-sama melihat "sisa 1" lalu keduanya lolos.
+        $useCode = $status === 'process_full'
+            && ($request->filled('promo_code_id') || $request->filled('referral_code_id'));
 
-            if ($request->filled('promo_code_id')) {
-                $promo = \App\Models\PromoCode::query()
-                    ->whereKey($request->input('promo_code_id'))
+        $pesanProgram = DB::transaction(function () use ($request, $validate, $program, $schedule, $paymentMethod, $status, $useCode, $adminFee, &$harga) {
+            $promoCodeId = null;
+            $referralCodeId = null;
+            $discountAmount = 0;
+            $cashbackAmount = 0;
+
+            if ($useCode) {
+                // Kode (teks) wajib dikirim dan harus cocok dengan ID hasil validasi,
+                // supaya ID promo tidak bisa ditebak-tebak tanpa mengetahui kodenya.
+                $code = strtoupper(trim((string) $request->input('promo_code')));
+                $isPromo = $request->filled('promo_code_id');
+                $model = $isPromo ? \App\Models\PromoCode::class : \App\Models\ReferralCode::class;
+                $codeId = $request->input($isPromo ? 'promo_code_id' : 'referral_code_id');
+
+                $find = fn (bool $lock) => $model::query()
+                    ->whereKey($codeId)
                     ->where('code', $code)
+                    ->when($lock, fn ($q) => $q->lockForUpdate())
                     ->first();
 
-                $error = $promo ? $promo->getValidationError($program->id) : 'Kode promo tidak valid, silakan terapkan ulang.';
+                $codeModel = $find(false);
+
+                // Kode ber-kuota: ambil ulang dengan kunci baris, sehingga
+                // pendaftar lain yang memakai kode sama menunggu transaksi ini
+                // selesai dan melihat slot yang sudah terpesan.
+                if ($codeModel && $codeModel->max_usage) {
+                    $codeModel = $find(true);
+                }
+
+                $error = $codeModel
+                    ? $codeModel->getValidationError($program->id)
+                    : ($isPromo ? 'Kode promo tidak valid, silakan terapkan ulang.' : 'Kode referral tidak valid, silakan terapkan ulang.');
                 if ($error) {
                     throw \Illuminate\Validation\ValidationException::withMessages(['promo_code' => $error]);
                 }
 
-                $promoCodeId = $promo->id;
-                $discountAmount = ceil($promo->calculateDiscount($harga));
-                $harga = ceil(max(0, $harga - $discountAmount));
-            } else {
-                $referral = \App\Models\ReferralCode::query()
-                    ->whereKey($request->input('referral_code_id'))
-                    ->where('code', $code)
-                    ->first();
-
-                $error = $referral ? $referral->getValidationError($program->id) : 'Kode referral tidak valid, silakan terapkan ulang.';
-                if ($error) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['promo_code' => $error]);
+                if ($isPromo) {
+                    $promoCodeId = $codeModel->id;
+                    $discountAmount = ceil($codeModel->calculateDiscount($harga));
+                    $harga = ceil(max(0, $harga - $discountAmount));
+                } else {
+                    $referralCodeId = $codeModel->id;
+                    // Cashback dihitung untuk pemilik kode, bukan user yang mendaftar
+                    $cashbackAmount = ceil($codeModel->calculateDiscount($harga));
                 }
-
-                $referralCodeId = $referral->id;
-                // Cashback dihitung untuk pemilik kode, bukan user yang mendaftar
-                $cashbackAmount = ceil($referral->calculateDiscount($harga));
             }
-        }
 
-        // Recalculate total with discount (jika ada)
+            $pesanProgram = new PesanProgram([
+                'nama' => $validate['nama'],
+                'email' => $validate['email'],
+                'no_hp' => $validate['no_hp'],
+                'tempat_lahir' => $validate['tempat_lahir'],
+                'tgl_lahir' => $validate['tgl_lahir'],
+                'jenis_kelamin' => $validate['jenis_kelamin'],
+                'profesi' => $validate['profesi'],
+                'instansi' => $validate['instansi'],
+                'alamat_ktp' => $validate['alamat_ktp'],
+                'alamat_domisili' => $validate['alamat_domisili'],
+                'pendidikan' => $validate['pendidikan'],
+                'nama_sekolah' => $validate['nama_sekolah'],
+                'id_program' => $validate['id_program'],
+                'program_schedule_id' => $schedule->id,
+                'payment_method' => $paymentMethod,
+            ]);
+
+            // Kolom sensitif (harga, biaya, status, promo/referral) dihitung server dan
+            // sengaja bukan $fillable, jadi di-set eksplisit dengan forceFill.
+            $pesanProgram->forceFill([
+                'harga' => $harga,
+                'admin_fee' => $adminFee,
+                'status' => $status,
+                // Promo and Referral code data
+                'promo_code_id' => $promoCodeId,
+                'referral_code_id' => $referralCodeId,
+                'discount_amount' => $discountAmount,
+                'cashback_amount' => $cashbackAmount,
+            ])->save();
+
+            // uuid dibuat di event creating; order_id Midtrans = uuid
+            $pesanProgram->forceFill(['order_id' => $pesanProgram->uuid])->save();
+
+            return $pesanProgram;
+        });
+
+        // Total bayar memakai harga setelah diskon (jika ada)
         $totalBayar = $harga + $adminFee;
-
-        $pesanProgram = new PesanProgram([
-            'nama' => $validate['nama'],
-            'email' => $validate['email'],
-            'no_hp' => $validate['no_hp'],
-            'tempat_lahir' => $validate['tempat_lahir'],
-            'tgl_lahir' => $validate['tgl_lahir'],
-            'jenis_kelamin' => $validate['jenis_kelamin'],
-            'profesi' => $validate['profesi'],
-            'instansi' => $validate['instansi'],
-            'alamat_ktp' => $validate['alamat_ktp'],
-            'alamat_domisili' => $validate['alamat_domisili'],
-            'pendidikan' => $validate['pendidikan'],
-            'nama_sekolah' => $validate['nama_sekolah'],
-            'id_program' => $validate['id_program'],
-            'program_schedule_id' => $schedule->id,
-            'payment_method' => $paymentMethod,
-        ]);
-
-        // Kolom sensitif (harga, biaya, promo/referral) dihitung server dan
-        // sengaja bukan $fillable, jadi di-set eksplisit dengan forceFill.
-        $pesanProgram->forceFill([
-            'harga' => $harga,
-            'admin_fee' => $adminFee,
-            // Promo and Referral code data
-            'promo_code_id' => $promoCodeId,
-            'referral_code_id' => $referralCodeId,
-            'discount_amount' => $discountAmount,
-            'cashback_amount' => $cashbackAmount,
-        ])->save();
 
         $params = [
             'transaction_details' => [
@@ -471,12 +493,29 @@ class PageController extends Controller
             'enabled_payments' => $channelConfig['enabled_payments'],
         ];
 
-        $snapToken = Snap::getSnapToken($params);
-        $pesanProgram->harga = $harga;
-        $pesanProgram->snap_token = $snapToken;
-        $pesanProgram->status = $status;
-        $pesanProgram->order_id = $params['transaction_details']['order_id'];
-        $pesanProgram->save();
+        // Panggilan Snap sengaja di LUAR transaksi/kunci baris (jaringan lambat
+        // tidak boleh menahan kunci). Jika gagal, pesanan dibatalkan supaya
+        // tidak menggantung sebagai pesanan yatim yang menahan kuota promo.
+        try {
+            $snapToken = Snap::getSnapToken($params);
+        } catch (\Throwable $e) {
+            $pesanProgram->forceFill(['status' => MidtransPaymentService::STATUS_CANCELED])->save();
+
+            \Illuminate\Support\Facades\Log::error('Snap token gagal dibuat; pesanan dibatalkan', [
+                'order_id' => $pesanProgram->order_id,
+                'error' => $e->getMessage(),
+            ]);
+
+            $message = 'Pembayaran belum bisa diproses saat ini. Silakan coba lagi beberapa saat lagi.';
+
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $message], 502);
+            }
+
+            return back()->withInput()->withErrors(['payment' => $message]);
+        }
+
+        $pesanProgram->forceFill(['snap_token' => $snapToken])->save();
 
         // Jika AJAX request, return JSON untuk direct popup Midtrans
         if ($request->ajax() || $request->wantsJson()) {
