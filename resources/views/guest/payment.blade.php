@@ -2,9 +2,14 @@
 @php
     use Carbon\Carbon;
 
-    // Meta Pixel: InitiateCheckout event - user masuk halaman pembayaran
-    $metaPixelEvent = 'InitiateCheckout';
-    $metaPixelData = [
+    // Pesanan Rp0 sudah lunas tanpa Midtrans: tidak ada tombol bayar, Snap, atau hitung mundur.
+    $isFree = $pesanProgram->payment_type === 'free';
+
+    // Meta Pixel: InitiateCheckout event - user masuk halaman pembayaran.
+    // Pesanan gratis tidak memulai pembayaran, jadi event bernilai Rp0 tidak dikirim
+    // (layout hanya mengirim PageView bila $metaPixelEvent kosong).
+    $metaPixelEvent = $isFree ? null : 'InitiateCheckout';
+    $metaPixelData = $isFree ? [] : [
         'content_name' => $program->title,
         'content_ids' => [(string) $program->id],
         'content_type' => 'product',
@@ -14,8 +19,6 @@
     ];
 
     $time = Carbon::parse($pesanProgram->created_at)->addHours(2)->isoFormat('YYYY-MM-DD HH:mm:ss');
-    // Pesanan Rp0 sudah lunas tanpa Midtrans: tidak ada tombol bayar, Snap, atau hitung mundur.
-    $isFree = $pesanProgram->payment_type === 'free';
     $check = true;
     if ($pesanProgram->status !== 'process_dp' && $pesanProgram->status !== 'process_full') {
         $check = false;
