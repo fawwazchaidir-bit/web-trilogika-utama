@@ -26,7 +26,7 @@
                     </div>
                 @endif
 
-                <form action="{{ route('sertifikat-kompetensi.update', $esertif->id) }}" method="POST">
+                <form action="{{ route('admin.sertifikat-kompetensi.update', $esertif->id) }}" method="POST">
                     @csrf
                     @method('PUT')
 
@@ -155,7 +155,7 @@
                         <button type="submit" class="btn btn-primary">
                             <i class="bi bi-save"></i> Update Sertifikat
                         </button>
-                        <a href="{{ route('sertifikat-kompetensi.show', $esertif->id) }}" class="btn btn-secondary">
+                        <a href="{{ route('admin.sertifikat-kompetensi.show', $esertif->id) }}" class="btn btn-secondary">
                             <i class="bi bi-arrow-left"></i> Kembali
                         </a>
                     </div>

@@ -37,7 +37,7 @@
                 <div class="card-header">
                     <h3>Daftar Surat</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <a href="{{ route('surat.create') }}" class="btn btn-primary">
+                    <a href="{{ route('admin.surat.create') }}" class="btn btn-primary">
                         <i class="bi bi-plus-circle"></i> Buat Surat Baru
                     </a>
                 </div>
@@ -88,7 +88,7 @@
             $('#table-surat').DataTable({
                 processing: true,
                 serverSide: true,
-                ajax: "{{ route('surat.index') }}",
+                ajax: "{{ route('admin.surat.index') }}",
                 columns: [{
                     data: 'DT_RowIndex',
                     name: 'DT_RowIndex',

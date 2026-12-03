@@ -103,7 +103,7 @@ class CashbackReportController extends Controller
                 return $row->pesanPrograms->where('cashback_transferred', false)->count();
             })
             ->addColumn('action', function ($row) {
-                $detailUrl = route('cashback-report.detail', $row->id);
+                $detailUrl = route('admin.cashback-report.detail', $row->id);
                 return '<a href="' . $detailUrl . '" class="btn btn-sm btn-info">
                             <i class="bi bi-eye"></i> Detail
                         </a>';

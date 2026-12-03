@@ -54,7 +54,7 @@
                     </svg>
                 </button>
             </div>
-            <form action="{{route('card.store')}}" method="post">
+            <form action="{{route('admin.card.store')}}" method="post">
                 @csrf
                 <div class="modal-body">
                     <label>Title</label>

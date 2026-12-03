@@ -54,7 +54,7 @@
     @if($isSuperAdmin)
         {{-- Modal Tambah Data --}}
         <div class="me-1 mb-1 d-inline-block">
-            <form action="{{ route('user.store') }}" method="post" id="">
+            <form action="{{ route('admin.user.store') }}" method="post" id="">
                 @csrf
                 <div class="modal fade text-left" id="large" tabindex="-1" role="dialog" aria-labelledby="myModalLabel17"
                     aria-hidden="true">
@@ -241,7 +241,7 @@
                 processing: true,
                 serverSide: true,
                 ajax: {
-                    url: "{{ route('user.index') }}",
+                    url: "{{ route('admin.user.index') }}",
                     type: 'GET',
                 },
                 order: [

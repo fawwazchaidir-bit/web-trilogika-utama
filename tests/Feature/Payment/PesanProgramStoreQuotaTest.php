@@ -282,7 +282,7 @@ class PesanProgramStoreQuotaTest extends TestCase
         $this->mock(MidtransPaymentService::class)->shouldReceive('sync')->never();
 
         $this->actingAs($this->admin())
-            ->get(route('pesan-program.show', $order->id))
+            ->get(route('admin.pesan-program.show', $order->id))
             ->assertOk();
     }
 
@@ -293,7 +293,7 @@ class PesanProgramStoreQuotaTest extends TestCase
         $this->mock(MidtransPaymentService::class)->shouldReceive('sync')->once()->andReturn('pending');
 
         $this->actingAs($this->admin())
-            ->get(route('pesan-program.show', $order->id))
+            ->get(route('admin.pesan-program.show', $order->id))
             ->assertOk();
     }
 

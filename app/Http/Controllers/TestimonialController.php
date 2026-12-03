@@ -34,7 +34,7 @@ class TestimonialController extends Controller
                         : '<span class="badge bg-secondary">Nonaktif</span>';
                 })
                 ->addColumn('action', function ($row) {
-                    $editUrl = route('testimonial.edit', $row->id);
+                    $editUrl = route('admin.testimonial.edit', $row->id);
 
                     return '
                         <a href="'.$editUrl.'" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>
@@ -79,7 +79,7 @@ class TestimonialController extends Controller
         Testimonial::create($data);
 
         return redirect()
-            ->route('testimonial.index')
+            ->route('admin.testimonial.index')
             ->with('success', 'Data berhasil ditambahkan');
     }
 
@@ -116,7 +116,7 @@ class TestimonialController extends Controller
         $testimonial->update($data);
 
         return redirect()
-            ->route('testimonial.index')
+            ->route('admin.testimonial.index')
             ->with('success', 'Data berhasil diperbarui');
     }
 
@@ -125,7 +125,7 @@ class TestimonialController extends Controller
         $testimonial->delete();
 
         return redirect()
-            ->route('testimonial.index')
+            ->route('admin.testimonial.index')
             ->with('success', 'Data berhasil dihapus');
     }
 }

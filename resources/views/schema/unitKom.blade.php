@@ -66,7 +66,7 @@
 <div class="me-1 mb-1 d-inline-block">
     <!-- Button trigger for large size modal -->
         <!--large size Modal -->
-    <form action="{{ route('unit-kompetensi.store') }}" method="post" id="">
+    <form action="{{ route('admin.unit-kompetensi.store') }}" method="post" id="">
         @csrf
         <div class="modal fade text-left" id="large" tabindex="-1" role="dialog"
             aria-labelledby="myModalLabel17" aria-hidden="true">

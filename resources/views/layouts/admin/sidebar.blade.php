@@ -100,10 +100,10 @@
                     </a>
                     <ul class="submenu" style="{{ $pendaftaranActive ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/pesan-program*') ? 'active' : '' }}">
-                            <a href="{{ route('pesan-program.index') }}">Pendaftaran PBK</a>
+                            <a href="{{ route('admin.pesan-program.index') }}">Pendaftaran PBK</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/pesan-webinar*') ? 'active' : '' }}">
-                            <a href="{{ route('pesan.webinar.index') }}">Pendaftaran Webinar</a>
+                            <a href="{{ route('admin.pesan-webinar.index') }}">Pendaftaran Webinar</a>
                         </li>
                     </ul>
                 </li>
@@ -127,7 +127,7 @@
                     </a>
                     <ul class="submenu" style="{{ $pagesActive ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/card*') ? 'active' : '' }} ">
-                            <a href="{{ route('card.index') }}">Cards</a>
+                            <a href="{{ route('admin.card.index') }}">Cards</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/program*') ? 'active' : '' }} ">
                             <a href="{{ route('admin.program.index') }}">Programs</a>
@@ -136,16 +136,16 @@
                             <a href="{{ route('admin.categories.index') }}">Kategori</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/article*') ? 'active' : '' }} ">
-                            <a href="{{ route('article.index') }}">Article</a>
+                            <a href="{{ route('admin.article.index') }}">Article</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/portofolio*') ? 'active' : '' }} ">
-                            <a href="{{ route('portofolio.index') }}">Portofolio</a>
+                            <a href="{{ route('admin.portofolio.index') }}">Portofolio</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/partner*') ? 'active' : '' }}">
-                            <a href="{{ route('partner.index') }}">Partner</a>
+                            <a href="{{ route('admin.partner.index') }}">Partner</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/testimonial*') ? 'active' : '' }}">
-                            <a href="{{ route('testimonial.index') }}">Testimonial</a>
+                            <a href="{{ route('admin.testimonial.index') }}">Testimonial</a>
                         </li>
 
                     </ul>
@@ -162,10 +162,10 @@
                     </a>
                     <ul class="submenu" style="{{ $fbActive ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/fbAds*') ? 'active' : '' }}">
-                            <a href="{{ route('fbAds.index') }}">Ads</a>
+                            <a href="{{ route('admin.fbAds.index') }}">Ads</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/fbMessage*') ? 'active' : '' }}">
-                            <a href="{{ route('fbMessage.index') }}">Message</a>
+                            <a href="{{ route('admin.fbMessage.index') }}">Message</a>
                         </li>
                     </ul>
                 </li>
@@ -184,13 +184,13 @@
                     </a>
                     <ul class="submenu" style="{{ $promoReferralActive ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/promo-code*') ? 'active' : '' }}">
-                            <a href="{{ route('promo-code.index') }}">Kode Promo</a>
+                            <a href="{{ route('admin.promo-code.index') }}">Kode Promo</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/referral-code*') ? 'active' : '' }}">
-                            <a href="{{ route('referral-code.index') }}">Kode Referral</a>
+                            <a href="{{ route('admin.referral-code.index') }}">Kode Referral</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/cashback-report*') ? 'active' : '' }}">
-                            <a href="{{ route('cashback-report.index') }}">Laporan Cashback</a>
+                            <a href="{{ route('admin.cashback-report.index') }}">Laporan Cashback</a>
                         </li>
                     </ul>
                 </li>
@@ -210,16 +210,16 @@
                     </a>
                     <ul class="submenu" style="{{ $sertifikasiActive ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/peserta*') ? 'active' : '' }}">
-                            <a href="{{ route('peserta.index') }}">Manajemen Peserta</a>
+                            <a href="{{ route('admin.peserta.index') }}">Manajemen Peserta</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/esertif*') ? 'active' : '' }}">
-                            <a href="{{ route('esertif.index') }}">E-Sertifikat</a>
+                            <a href="{{ route('admin.esertif.index') }}">E-Sertifikat</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/sertifikat-kompetensi*') ? 'active' : '' }}">
-                            <a href="{{ route('sertifikat-kompetensi.index') }}">Sertifikat Kompetensi</a>
+                            <a href="{{ route('admin.sertifikat-kompetensi.index') }}">Sertifikat Kompetensi</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/surat*') ? 'active' : '' }}">
-                            <a href="{{ route('surat.index') }}">Surat Digital</a>
+                            <a href="{{ route('admin.surat.index') }}">Surat Digital</a>
                         </li>
                     </ul>
                 </li>
@@ -246,13 +246,13 @@
                     </a>
                     <ul class="submenu" style="{{ $settingActive ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/schema*') ? 'active' : '' }}">
-                            <a href="{{ route('schema.index') }}">Schema</a>
+                            <a href="{{ route('admin.schema.index') }}">Schema</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/user*') ? 'active' : '' }}">
-                            <a href="{{ route('user.index') }}">Daftar User</a>
+                            <a href="{{ route('admin.user.index') }}">Daftar User</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/data-sertifikasi*') ? 'active' : '' }}">
-                            <a href="{{ route('data-sertifikasi.index') }}">Sertifikasi</a>
+                            <a href="{{ route('admin.data-sertifikasi.index') }}">Sertifikasi</a>
                         </li>
                     </ul>
                 </li>
@@ -277,10 +277,10 @@
                     </a>
                     <ul class="submenu" style="{{ $pendaftaranActiveSuperadmin ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/pesan-program*') ? 'active' : '' }}">
-                            <a href="{{ route('pesan-program.index') }}">Pendaftaran PBK</a>
+                            <a href="{{ route('admin.pesan-program.index') }}">Pendaftaran PBK</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/pesan-webinar*') ? 'active' : '' }}">
-                            <a href="{{ route('pesan.webinar.index') }}">Pendaftaran Webinar</a>
+                            <a href="{{ route('admin.pesan-webinar.index') }}">Pendaftaran Webinar</a>
                         </li>
                     </ul>
                 </li>
@@ -303,7 +303,7 @@
                     </a>
                     <ul class="submenu" style="{{ $pagesActiveSuperadmin ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/card*') ? 'active' : '' }} ">
-                            <a href="{{ route('card.index') }}">Cards</a>
+                            <a href="{{ route('admin.card.index') }}">Cards</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/program*') ? 'active' : '' }} ">
                             <a href="{{ route('admin.program.index') }}">Programs</a>
@@ -312,13 +312,13 @@
                             <a href="{{ route('admin.categories.index') }}">Kategori</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/article*') ? 'active' : '' }} ">
-                            <a href="{{ route('article.index') }}">Article</a>
+                            <a href="{{ route('admin.article.index') }}">Article</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/portofolio*') ? 'active' : '' }} ">
-                            <a href="{{ route('portofolio.index') }}">Portofolio</a>
+                            <a href="{{ route('admin.portofolio.index') }}">Portofolio</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/partner*') ? 'active' : '' }}">
-                            <a href="{{ route('partner.index') }}">Partner</a>
+                            <a href="{{ route('admin.partner.index') }}">Partner</a>
                         </li>
                     </ul>
                 </li>
@@ -335,10 +335,10 @@
                     </a>
                     <ul class="submenu" style="{{ $fbActiveSuperadmin ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/fbAds*') ? 'active' : '' }}">
-                            <a href="{{ route('fbAds.index') }}">Ads</a>
+                            <a href="{{ route('admin.fbAds.index') }}">Ads</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/fbMessage*') ? 'active' : '' }}">
-                            <a href="{{ route('fbMessage.index') }}">Message</a>
+                            <a href="{{ route('admin.fbMessage.index') }}">Message</a>
                         </li>
                     </ul>
                 </li>
@@ -358,13 +358,13 @@
                     </a>
                     <ul class="submenu" style="{{ $promoReferralActiveSuperadmin ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/promo-code*') ? 'active' : '' }}">
-                            <a href="{{ route('promo-code.index') }}">Kode Promo</a>
+                            <a href="{{ route('admin.promo-code.index') }}">Kode Promo</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/referral-code*') ? 'active' : '' }}">
-                            <a href="{{ route('referral-code.index') }}">Kode Referral</a>
+                            <a href="{{ route('admin.referral-code.index') }}">Kode Referral</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/cashback-report*') ? 'active' : '' }}">
-                            <a href="{{ route('cashback-report.index') }}">Laporan Cashback</a>
+                            <a href="{{ route('admin.cashback-report.index') }}">Laporan Cashback</a>
                         </li>
                     </ul>
                 </li>
@@ -384,16 +384,16 @@
                     </a>
                     <ul class="submenu" style="{{ $sertifikasiActiveSuperadmin ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/peserta*') ? 'active' : '' }}">
-                            <a href="{{ route('peserta.index') }}">Manajemen Peserta</a>
+                            <a href="{{ route('admin.peserta.index') }}">Manajemen Peserta</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/esertif*') ? 'active' : '' }}">
-                            <a href="{{ route('esertif.index') }}">E-Sertifikat</a>
+                            <a href="{{ route('admin.esertif.index') }}">E-Sertifikat</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/sertifikat-kompetensi*') ? 'active' : '' }}">
-                            <a href="{{ route('sertifikat-kompetensi.index') }}">Sertifikat Kompetensi</a>
+                            <a href="{{ route('admin.sertifikat-kompetensi.index') }}">Sertifikat Kompetensi</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/surat*') ? 'active' : '' }}">
-                            <a href="{{ route('surat.index') }}">Surat Digital</a>
+                            <a href="{{ route('admin.surat.index') }}">Surat Digital</a>
                         </li>
                     </ul>
                 </li>
@@ -420,13 +420,13 @@
                     </a>
                     <ul class="submenu" style="{{ $settingActiveSuperadmin ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/schema*') ? 'active' : '' }}">
-                            <a href="{{ route('schema.index') }}">Schema</a>
+                            <a href="{{ route('admin.schema.index') }}">Schema</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/user*') ? 'active' : '' }}">
-                            <a href="{{ route('user.index') }}">Daftar User</a>
+                            <a href="{{ route('admin.user.index') }}">Daftar User</a>
                         </li>
                         <li class="submenu-item {{ request()->is('admin/data-sertifikasi*') ? 'active' : '' }}">
-                            <a href="{{ route('data-sertifikasi.index') }}">Sertifikasi</a>
+                            <a href="{{ route('admin.data-sertifikasi.index') }}">Sertifikasi</a>
                         </li>
                     </ul>
                 </li>

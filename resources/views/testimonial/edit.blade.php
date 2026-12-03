@@ -13,7 +13,7 @@
                 <hr style="border: 2px solid #007bff;">
                     <div class="row g-4">
                         <div class="col-12">
-                          <form id="form" action="{{ route('testimonial.update', $testimonial->id) }}"
+                          <form id="form" action="{{ route('admin.testimonial.update', $testimonial->id) }}"
                                 method="POST"
                                 enctype="multipart/form-data">
                               @csrf
@@ -105,10 +105,10 @@
                               </div>
 
                               {{-- <button type="submit">Update</button>
-                              <a href="{{ route('testimonial.index') }}">Batal</a> --}}
+                              <a href="{{ route('admin.testimonial.index') }}">Batal</a> --}}
 
                                     <div class="d-flex justify-content-end mt-4 gap-2">
-                                        <a href="{{ route('testimonial.index') }}" class="btn btn-outline-secondary">
+                                        <a href="{{ route('admin.testimonial.index') }}" class="btn btn-outline-secondary">
                                             Batal
                                         </a>
                                         <button type="submit" class="btn btn-primary px-4" id="submit-button">

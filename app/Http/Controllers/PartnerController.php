@@ -21,7 +21,7 @@ class PartnerController extends Controller
             return DataTables::of($data)
                 ->addIndexColumn()
                 ->addColumn('action', function ($row) {
-                    $editUrl = route('partner.edit', $row->id);
+                    $editUrl = route('admin.partner.edit', $row->id);
 
                     return '
                         <a href="'.$editUrl.'" class="btn btn-sm btn-warning">
@@ -73,7 +73,7 @@ class PartnerController extends Controller
             'content' => $request->content,
         ]);
 
-        return redirect()->route('partner.index')->with('success', 'Partner berhasil ditambahkan');
+        return redirect()->route('admin.partner.index')->with('success', 'Partner berhasil ditambahkan');
     }
 
     /**
@@ -115,7 +115,7 @@ class PartnerController extends Controller
             'image'   => $partner->image ?? $partner->image
         ]);
 
-        return redirect()->route('partner.index')->with('success', 'Data Berhasil Diubah!');
+        return redirect()->route('admin.partner.index')->with('success', 'Data Berhasil Diubah!');
     }
 
     /**

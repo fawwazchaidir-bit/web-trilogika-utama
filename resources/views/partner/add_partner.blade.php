@@ -9,7 +9,7 @@
                 <hr style="border: 2px solid #007bff;">
                  <div class="row g-4">
                         <div class="col-12">
-                        <form action="{{ route('partner.store') }}" method="POST" enctype="multipart/form-data">
+                        <form action="{{ route('admin.partner.store') }}" method="POST" enctype="multipart/form-data">
                             @csrf
                             @if ($errors->any())
                             <div class="alert alert-danger">
@@ -51,7 +51,7 @@
                                 </div>
                             </div><br>
                             <div class="d-flex justify-content-end mt-4 gap-2">
-                                        <a href="{{ route('partner.index') }}" class="btn btn-outline-secondary">
+                                        <a href="{{ route('admin.partner.index') }}" class="btn btn-outline-secondary">
                                             Batal
                                         </a>
                                         <button type="submit" class="btn btn-primary px-4" id="submit-button">

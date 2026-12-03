@@ -108,7 +108,7 @@ class RouteAuthorizationTest extends TestCase
         $admin = $this->userWithRole('admin');
         $super = $this->userWithRole('super-admin');
 
-        $this->actingAs($admin)->delete(route('user.destroy', $super))->assertForbidden();
+        $this->actingAs($admin)->delete(route('admin.user.destroy', $super))->assertForbidden();
 
         $this->assertModelExists($super);
     }
@@ -117,7 +117,7 @@ class RouteAuthorizationTest extends TestCase
     {
         $admin = $this->userWithRole('admin');
 
-        $this->actingAs($admin)->delete(route('user.destroy', $admin))->assertForbidden();
+        $this->actingAs($admin)->delete(route('admin.user.destroy', $admin))->assertForbidden();
 
         $this->assertModelExists($admin);
     }
@@ -126,7 +126,7 @@ class RouteAuthorizationTest extends TestCase
     {
         $super = $this->userWithRole('super-admin');
 
-        $this->actingAs($super)->delete(route('user.destroy', $super))->assertForbidden();
+        $this->actingAs($super)->delete(route('admin.user.destroy', $super))->assertForbidden();
 
         $this->assertModelExists($super);
     }
@@ -136,7 +136,7 @@ class RouteAuthorizationTest extends TestCase
         $super = $this->userWithRole('super-admin');
         $other = $this->userWithRole('super-admin');
 
-        $this->actingAs($super)->delete(route('user.destroy', $other))->assertRedirect();
+        $this->actingAs($super)->delete(route('admin.user.destroy', $other))->assertRedirect();
 
         $this->assertModelMissing($other);
     }
@@ -146,7 +146,7 @@ class RouteAuthorizationTest extends TestCase
         $admin = $this->userWithRole('admin');
         $target = $this->userWithRole('guest');
 
-        $this->actingAs($admin)->delete(route('user.destroy', $target))->assertRedirect();
+        $this->actingAs($admin)->delete(route('admin.user.destroy', $target))->assertRedirect();
 
         $this->assertModelMissing($target);
     }
@@ -156,7 +156,7 @@ class RouteAuthorizationTest extends TestCase
         $guest = $this->userWithRole('guest');
         $target = $this->userWithRole('guest');
 
-        $this->actingAs($guest)->delete(route('user.destroy', $target))->assertForbidden();
+        $this->actingAs($guest)->delete(route('admin.user.destroy', $target))->assertForbidden();
 
         $this->assertModelExists($target);
     }
@@ -171,10 +171,10 @@ class RouteAuthorizationTest extends TestCase
         $super = $this->userWithRole('super-admin');
         $emailAsli = $super->email;
 
-        $this->actingAs($admin)->getJson(route('user.edit', $super))->assertForbidden();
+        $this->actingAs($admin)->getJson(route('admin.user.edit', $super))->assertForbidden();
 
         $this->actingAs($admin)
-            ->put(route('user.update', $super), [
+            ->put(route('admin.user.update', $super), [
                 'name' => 'Diambil Alih',
                 'email' => 'pengambil@example.com',
                 'password' => 'password-baru-123',
@@ -193,8 +193,8 @@ class RouteAuthorizationTest extends TestCase
         $target = $this->userWithRole('guest');
 
         $this->actingAs($admin)
-            ->put(route('user.update', $target), ['name' => 'Nama Baru', 'email' => $target->email])
-            ->assertRedirect(route('user.index'));
+            ->put(route('admin.user.update', $target), ['name' => 'Nama Baru', 'email' => $target->email])
+            ->assertRedirect(route('admin.user.index'));
 
         $this->assertSame('Nama Baru', $target->fresh()->name);
     }
@@ -204,7 +204,7 @@ class RouteAuthorizationTest extends TestCase
         $admin = $this->userWithRole('admin');
 
         $this->actingAs($admin)
-            ->post(route('user.store'), [
+            ->post(route('admin.user.store'), [
                 'name' => 'Super Baru',
                 'email' => 'super-baru@example.com',
                 'password' => 'password-baru-123',
@@ -222,7 +222,7 @@ class RouteAuthorizationTest extends TestCase
         $target = $this->userWithRole('guest');
 
         $this->actingAs($admin)
-            ->patchJson(route('user.update-role', $target->id), ['role' => 'super-admin'])
+            ->patchJson(route('admin.user.update-role', $target->id), ['role' => 'super-admin'])
             ->assertForbidden();
 
         $this->assertTrue($target->fresh()->hasRole('guest'));
