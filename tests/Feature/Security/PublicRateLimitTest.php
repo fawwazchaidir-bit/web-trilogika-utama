@@ -4,7 +4,6 @@ namespace Tests\Feature\Security;
 
 use App\Models\Program;
 use App\Models\PromoCode;
-use App\Models\ReferralCode;
 use App\Models\User;
 use App\Providers\RouteServiceProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -113,6 +112,20 @@ class PublicRateLimitTest extends TestCase
         $this->postJson(route('promo-code.validate'), [])->assertStatus(429);
     }
 
+    public function test_cek_kode_promo_429_berbahasa_indonesia_dan_siap_tampil_di_form(): void
+    {
+        for ($i = 1; $i <= 10; $i++) {
+            $this->postJson(route('promo-code.validate'), []);
+        }
+
+        $response = $this->postJson(route('promo-code.validate'), [])->assertStatus(429);
+
+        // Form membaca `message` lalu menampilkannya apa adanya di bawah kolom kode.
+        $this->assertStringContainsString('Terlalu banyak permintaan', $response->json('message'));
+        $this->assertStringNotContainsString('Too Many Attempts', $response->json('message'));
+        $this->assertNull($response->json('valid'));
+    }
+
     public function test_pencarian_sertifikat_request_ke_31_per_menit_kena_429(): void
     {
         for ($i = 1; $i <= 30; $i++) {
@@ -123,7 +136,7 @@ class PublicRateLimitTest extends TestCase
     }
 
     // ------------------------------------------------------------------
-    // Pesan error kode seragam (anti enumerasi)
+    // Validasi kode (alasan spesifik: lihat PromoCodeValidationMessageTest)
     // ------------------------------------------------------------------
 
     private function cek(string $code, Program $program)
@@ -133,45 +146,6 @@ class PublicRateLimitTest extends TestCase
             'price' => 1000000,
             'program_id' => $program->id,
         ]);
-    }
-
-    public function test_semua_kegagalan_kode_dijawab_identik(): void
-    {
-        $program = Program::create(['title' => 'Program Uji', 'harga' => 1000000, 'content' => 'x', 'status' => 'active']);
-        $admin = $this->admin();
-
-        PromoCode::create([
-            'code' => 'MATI', 'name' => 'Mati', 'value' => 1000, 'is_percentage' => false,
-            'is_active' => false, 'used_count' => 0, 'created_by' => $admin->id,
-        ]);
-        PromoCode::create([
-            'code' => 'KADALUARSA', 'name' => 'Lama', 'value' => 1000, 'is_percentage' => false,
-            'is_active' => true, 'expired_at' => now()->subDay(), 'used_count' => 0, 'created_by' => $admin->id,
-        ]);
-        PromoCode::create([
-            'code' => 'HABIS', 'name' => 'Habis', 'value' => 1000, 'is_percentage' => false,
-            'is_active' => true, 'max_usage' => 1, 'used_count' => 1, 'created_by' => $admin->id,
-        ]);
-        ReferralCode::create([
-            'code' => 'REFMATI', 'type' => 'cashback', 'name' => 'Ref', 'value' => 10, 'is_percentage' => true,
-            'is_active' => false, 'used_count' => 0, 'created_by' => $admin->id,
-        ]);
-        ReferralCode::create([
-            'code' => 'REFLAMA', 'type' => 'cashback', 'name' => 'Ref', 'value' => 10, 'is_percentage' => true,
-            'is_active' => true, 'expired_at' => now()->subDay(), 'used_count' => 0, 'created_by' => $admin->id,
-        ]);
-
-        $jawaban = [];
-        foreach (['TIDAKADA', 'MATI', 'KADALUARSA', 'HABIS', 'REFMATI', 'REFLAMA'] as $kode) {
-            $res = $this->cek($kode, $program);
-            $jawaban[$kode] = [$res->getStatusCode(), $res->json()];
-        }
-
-        $this->assertSame([422, ['valid' => false, 'message' => 'Kode tidak valid']], $jawaban['TIDAKADA']);
-        // Semua jawaban gagal identik dengan "kode tidak ada".
-        foreach ($jawaban as $kode => $hasil) {
-            $this->assertSame($jawaban['TIDAKADA'], $hasil, "Jawaban untuk {$kode} membedakan penyebab gagal");
-        }
     }
 
     public function test_kode_valid_tetap_diterima(): void

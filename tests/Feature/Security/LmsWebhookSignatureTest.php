@@ -167,4 +167,66 @@ class LmsWebhookSignatureTest extends TestCase
 
         $this->assertSame('inactive', $program->fresh()->status);
     }
+
+    // ------------------------------------------------------------------
+    // Review PR #2: signature dilepas lagi bila pemrosesan gagal
+    // ------------------------------------------------------------------
+
+    private function bodyCourseCreated(): string
+    {
+        return json_encode([
+            'event' => 'course.created',
+            'course' => ['id' => 4242, 'title' => 'Kursus Baru', 'description' => 'Deskripsi', 'price' => 150000, 'status' => 'published'],
+        ]);
+    }
+
+    public function test_pemrosesan_gagal_melepas_signature_sehingga_retry_diterima(): void
+    {
+        $body = $this->bodyCourseCreated();
+        $headers = $this->signedHeaders($body);
+
+        // Percobaan pertama gagal di tengah proses (mis. DB timeout)
+        $gagal = true;
+        Program::creating(function () use (&$gagal) {
+            if ($gagal) {
+                throw new \RuntimeException('DB timeout (simulasi)');
+            }
+        });
+
+        $this->send($body, $headers)->assertStatus(500);
+        $this->assertFalse(Cache::has('lms-sig:'.$headers['X-LMS-Signature']), 'Signature harus dilepas saat pemrosesan gagal');
+        $this->assertDatabaseCount('programs', 0);
+
+        // LMS mengirim ulang payload & signature yang SAMA: harus diproses, bukan 401 replay
+        $gagal = false;
+        $this->send($body, $headers)->assertStatus(201);
+        $this->assertDatabaseHas('programs', ['lms_course_id' => 4242]);
+
+        // Setelah sukses, pengiriman ulang yang sama persis tetap ditolak sebagai replay
+        $this->send($body, $headers)->assertStatus(401);
+        $this->assertDatabaseCount('programs', 1);
+    }
+
+    public function test_payload_tidak_valid_melepas_signature(): void
+    {
+        $body = json_encode(['event' => 'course.updated']); // tanpa course
+        $headers = $this->signedHeaders($body);
+
+        $this->send($body, $headers)->assertStatus(400);
+
+        $this->assertFalse(Cache::has('lms-sig:'.$headers['X-LMS-Signature']));
+    }
+
+    public function test_replay_yang_ditolak_tidak_melepas_signature_milik_request_sukses(): void
+    {
+        $body = $this->body();
+        $headers = $this->signedHeaders($body);
+
+        $this->send($body, $headers)->assertOk();
+        $this->send($body, $headers)->assertStatus(401);
+
+        // Request replay yang ditolak tidak boleh menghapus tanda request pertama
+        $this->assertTrue(Cache::has('lms-sig:'.$headers['X-LMS-Signature']));
+        $this->send($body, $headers)->assertStatus(401);
+    }
 }

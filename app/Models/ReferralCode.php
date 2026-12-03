@@ -153,16 +153,16 @@ class ReferralCode extends Model
     public function getValidationError($programId = null)
     {
         if (!$this->is_active) {
-            return 'Kode referral tidak aktif';
+            return 'Kode ini sedang tidak aktif.';
         }
         if ($this->isExpired()) {
-            return 'Kode referral sudah expired';
+            return 'Kode ini sudah kedaluwarsa.';
         }
         if ($this->isUsageLimitReached()) {
-            return 'Kuota penggunaan kode sudah habis';
+            return 'Kuota kode ini sedang penuh. Coba lagi nanti atau gunakan kode lain.';
         }
         if ($programId && !$this->isApplicableForProgram($programId)) {
-            return 'Kode referral tidak berlaku untuk program ini';
+            return 'Kode ini tidak berlaku untuk program ini.';
         }
         return null;
     }

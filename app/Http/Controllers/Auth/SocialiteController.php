@@ -23,6 +23,8 @@ class SocialiteController extends Controller
      */
     private const LINKABLE_ROLES = ['guest', 'alumni'];
 
+    public const PESAN_AKUN_TERHUBUNG = 'Akun Anda sekarang terhubung dengan Google. Jika ingin login dengan email & password, gunakan menu Lupa Password.';
+
     public function redirectToProvider(string $provider)
     {
         abort_unless(in_array($provider, self::PROVIDERS, true), 404);
@@ -74,7 +76,7 @@ class SocialiteController extends Controller
             return null;
         }
 
-        return DB::transaction(function () use ($provider, $socialUser, $email) {
+        $user = DB::transaction(function () use ($provider, $socialUser, $email) {
             $user = User::where('email', $email)->first();
 
             if ($user) {
@@ -116,6 +118,14 @@ class SocialiteController extends Controller
 
             return $user;
         });
+
+        // Password lokal baru saja dicabut (cabang anti pre-hijacking di atas). Pemilik akun
+        // tidak akan tahu kenapa login password-nya berhenti, jadi beri tahu setelah login.
+        if ($user && $user->wasChanged('password') && $user->password === null) {
+            session()->flash('akun_google_terhubung', self::PESAN_AKUN_TERHUBUNG);
+        }
+
+        return $user;
     }
 
     private function emailTerverifikasi($socialUser): bool

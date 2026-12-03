@@ -904,7 +904,7 @@
                     currentPromo = null;
                     hiddenPromoInput.value = '';
                     hiddenReferralInput.value = '';
-                    feedback.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>' + data.message + '</span>';
+                    feedback.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>' + (data.message || 'Kode tidak valid') + '</span>';
                     feedback.style.display = 'block';
                     promoInput.classList.remove('is-valid');
                     promoInput.classList.add('is-invalid');

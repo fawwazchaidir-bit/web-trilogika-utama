@@ -124,6 +124,7 @@
                         </div>
                     @endif
                     
+                    @include('partials.flash-akun-google')
                     @yield('content')
                 </div>
             </div>

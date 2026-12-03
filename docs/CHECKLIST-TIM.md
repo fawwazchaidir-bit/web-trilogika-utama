@@ -155,7 +155,7 @@ Uji di **staging dengan hosting yang sama** dulu bila memungkinkan; ulangi cepat
 - [ ] Dari **dua jaringan berbeda**, kirim beberapa pendaftaran: limit (60/menit, 500/jam) dihitung **per pengunjung**, bukan satu counter untuk semua.
 - [ ] Beberapa pendaftar sekaligus lewat satu WiFi/IP (simulasi rombongan, ≥ 10 orang dalam semenit) → semuanya lolos, tidak ada yang kena 429.
 - [ ] Request ke-61 dalam semenit dari satu IP ke `/pesan-program/store` → 429 dengan pesan berbahasa Indonesia (*Terlalu banyak permintaan dari jaringan Anda...*), bukan *Too Many Attempts.*
-- [ ] Kode promo salah / nonaktif / habis → semuanya menampilkan pesan yang sama: **"Kode tidak valid"**; kode benar tetap diterima.
+- [ ] Kode promo/referral yang **tidak ada** → pesan generik **"Kode tidak valid"**. Kode yang **ada** tapi ditolak → alasan spesifik: *Kuota kode ini sedang penuh. Coba lagi nanti atau gunakan kode lain.* (termasuk slot yang direservasi pesanan belum bayar), *Kode ini sudah kedaluwarsa.*, *Kode ini tidak berlaku untuk program ini.*, *Kode ini sedang tidak aktif.* Kode benar tetap diterima. Lebih dari 10 cek per menit → pesan 429 berbahasa Indonesia tampil rapi di bawah kolom kode.
 
 ### E4. Login & otorisasi
 - [ ] **Login Google** dari `/login` sampai masuk dashboard. Jika gagal tanpa pesan jelas: periksa `GOOGLE_CLIENT_REDIRECT` dan `SESSION_*`.
@@ -164,7 +164,7 @@ Uji di **staging dengan hosting yang sama** dulu bila memungkinkan; ulangi cepat
 - [ ] Alumni bisa membuka `/alumni` dan `/alumni/settings`; admin biasa → 403.
 - [ ] Admin biasa tidak bisa menghapus super-admin / dirinya sendiri (403); menghapus user biasa tetap jalan.
 - [ ] `/programs/{id}/edit` dan `/cek-imagick` → 404. **Beri tahu admin**: gunakan `/admin/program/{id}/edit`. Ganti bila ada monitoring uptime yang memakai `/cek-imagick`.
-- [ ] Pemilik akun lokal yang **belum terverifikasi** dan kemudian login Google akan **kehilangan password lokal** (sengaja, menutup pre-hijacking); mereka perlu *Lupa Password* bila ingin login dengan password lagi. Beri tahu CS.
+- [ ] Pemilik akun lokal yang **belum terverifikasi** dan kemudian login Google akan **kehilangan password lokal** (sengaja, menutup pre-hijacking); mereka perlu *Lupa Password* bila ingin login dengan password lagi. Beri tahu CS. Setelah login Google, mereka kini melihat pemberitahuan *Akun Anda sekarang terhubung dengan Google...* di dashboard, dan percobaan login password pada akun tanpa password menampilkan arahan ke *Login Google* / *Lupa Password*. Uji: buat akun lokal belum terverifikasi → login Google → pemberitahuan muncul → *Lupa Password* → atur password → login email & password berhasil.
 
 ### E5. Halaman admin (DataTables server-side)
 **Wajib di MySQL staging/produksi** — test otomatis hanya memakai SQLite (urutan teks/collation bisa beda).

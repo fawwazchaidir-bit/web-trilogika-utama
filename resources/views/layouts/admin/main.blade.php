@@ -10,6 +10,7 @@
             </a>
         </header>
 
+        @include('partials.flash-akun-google')
         @yield('content')
 
         <footer>
