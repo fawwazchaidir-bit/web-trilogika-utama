@@ -234,7 +234,14 @@ class PesanProgramController extends Controller
 
             return response()->json(["success" => true, "message" => "Data berhasil diexport ke peserta", "peserta" => $peserta]);
         } catch (\Exception $e) {
-            return response()->json(["success" => false, "message" => "Gagal export: " . $e->getMessage()], 500);
+            // Detail hanya di log server; pesan ke admin sengaja umum.
+            \Log::error('Ekspor pendaftar ke peserta gagal', [
+                'pesan_program_id' => $pesanProgram->getKey(),
+                'error' => $e->getMessage(),
+                'exception' => $e,
+            ]);
+
+            return response()->json(["success" => false, "message" => "Gagal mengekspor data ke peserta. Silakan coba lagi."], 500);
         }
     }
 
