@@ -411,6 +411,16 @@ php artisan route:cache        # aman sejak TUGAS 1.4
 # 5. Smoke test: daftar program murah -> bayar -> status otomatis lunas
 ```
 
+## Syarat Deploy: Reverse Proxy & Rate Limit (Fase 2.1)
+
+Semua rate limit (`public-form`, `promo-check`, `sertifikat-search`, login) memakai `$request->ip()` sebagai kunci. Jika produksi berada di belakang reverse proxy (Cloudflare, load balancer, nginx di host lain), IP yang terlihat aplikasi adalah IP proxy, sehingga **semua pengunjung berbagi satu counter** dan pendaftaran sah bisa kena 429.
+
+Sebelum rilis, tim **wajib memastikan topologi produksi**:
+
+- **Tanpa proxy** (cPanel diakses langsung): jangan isi apa pun. `TRUSTED_PROXIES` kosong = header `X-Forwarded-For` dari klien diabaikan.
+- **Di belakang proxy**: isi `.env` dengan IP/CIDR proxy yang dipercaya, dipisah koma, mis. `TRUSTED_PROXIES=173.245.48.0/20,103.21.244.0/22` (daftar resmi Cloudflare: https://www.cloudflare.com/ips/). Jangan pakai `*` kecuali proxy dijamin menimpa `X-Forwarded-For`, karena penyerang bisa memalsukan header untuk menghindari limit.
+- Setelah deploy, cek dari dua jaringan berbeda bahwa limit dihitung per pengunjung (bukan satu counter global). Test: `tests/Feature/Security/TrustedProxiesTest.php`.
+
 ## Aturan Kerja untuk Developer
 
 1. Satu tugas = satu branch = satu Pull Request, dengan judul diawali ID tugas (mis. `[1.1] Fix IDOR form APL-01`).
