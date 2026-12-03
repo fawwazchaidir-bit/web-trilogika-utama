@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\DataTables\CashbackTransactionsDataTable;
 use App\Models\PesanProgram;
 use App\Models\ReferralCode;
 use App\Models\User;
@@ -229,6 +230,48 @@ class CashbackReportController extends Controller
         return response()->json([
             'success' => true,
             'message' => "{$updated} cashback berhasil ditandai sudah ditransfer"
+        ]);
+    }
+
+    /**
+     * Laporan cashback lama (rute referral-code-cashback-report): satu baris per pesanan.
+     * Laporan per pemilik kode ada di index() dan summaryData().
+     */
+    public function legacyIndex()
+    {
+        if (request()->ajax()) {
+            return (new CashbackTransactionsDataTable)->response();
+        }
+
+        // Summary statistics
+        $totalCashback = PesanProgram::where('cashback_amount', '>', 0)
+            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->sum('cashback_amount');
+
+        $totalTransactions = PesanProgram::where('cashback_amount', '>', 0)
+            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->count();
+
+        return view('referral_code.cashback_report', compact('totalCashback', 'totalTransactions'));
+    }
+
+    /**
+     * Toggle cashback transferred status (saklar di laporan lama)
+     */
+    public function toggleTransferred(Request $request, $id)
+    {
+        $pesanProgram = PesanProgram::findOrFail($id);
+
+        $pesanProgram->cashback_transferred = ! $pesanProgram->cashback_transferred;
+        $pesanProgram->cashback_transferred_at = $pesanProgram->cashback_transferred ? now() : null;
+        $pesanProgram->save();
+
+        return response()->json([
+            'success' => true,
+            'transferred' => $pesanProgram->cashback_transferred,
+            'message' => $pesanProgram->cashback_transferred
+                ? 'Cashback ditandai sudah ditransfer'
+                : 'Cashback ditandai belum ditransfer',
         ]);
     }
 }

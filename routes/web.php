@@ -28,6 +28,7 @@ use App\Http\Controllers\SchemaController;
 use App\Http\Controllers\UnitKompetensiController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\TestimonialController;
+use App\Http\Controllers\PromoCodeValidationController;
 use App\Http\Controllers\ReferralCodeController;
 use App\Http\Controllers\PromoCodeController;
 use App\Http\Controllers\CashbackReportController;
@@ -95,7 +96,7 @@ Route::post('/pay-success/{pesanProgram:uuid}', [CheckoutController::class, 'suc
 Route::view('/payment-method', 'guest.payment_method')->name('payment.method');
 Route::get('/gallery', [ArticlePageController::class, 'gallery'])->name('page.gallery');
 // API untuk validasi kode promo (publik, tanpa auth)
-Route::post('/api/promo-code/validate', [ReferralCodeController::class, 'validateCode'])->middleware('throttle:promo-check')->name('promo-code.validate');
+Route::post('/api/promo-code/validate', PromoCodeValidationController::class)->middleware('throttle:promo-check')->name('promo-code.validate');
 
 // socialite auth
 Route::get('auth/{provider}', [SocialiteController::class, 'redirectToProvider'])->whereIn('provider', ['google']);
@@ -204,8 +205,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     // Kode Promo/Referral Management
     Route::resource('referral-code', ReferralCodeController::class)->except(['show']);
     Route::post('referral-code-config', [ReferralCodeController::class, 'updateConfiguration'])->name('referral-code.update-config');
-    Route::get('referral-code-cashback-report', [ReferralCodeController::class, 'cashbackReport'])->name('referral-code.cashback-report');
-    Route::post('referral-code-toggle-transfer/{id}', [ReferralCodeController::class, 'toggleCashbackTransferred'])->name('referral-code.toggle-transfer');
+    Route::get('referral-code-cashback-report', [CashbackReportController::class, 'legacyIndex'])->name('referral-code.cashback-report');
+    Route::post('referral-code-toggle-transfer/{id}', [CashbackReportController::class, 'toggleTransferred'])->name('referral-code.toggle-transfer');
     Route::post('alumni-reset-password/{userId}', [ReferralCodeController::class, 'resetAlumniPassword'])->name('alumni.reset-password');
 
     // Kode Promo Management (Diskon)
