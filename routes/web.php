@@ -1,6 +1,9 @@
 <?php
 
 use App\Http\Controllers\ArticleController;
+use App\Http\Controllers\ArticlePageController;
+use App\Http\Controllers\CatalogController;
+use App\Http\Controllers\MetaLeadController;
 use App\Http\Controllers\Auth\SocialiteController;
 use App\Http\Controllers\CardController;
 use App\Http\Controllers\CheckoutController;
@@ -54,27 +57,27 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::get('/', [PageController::class, 'home'])->name('page.home');
-Route::get('/contact', [PageController::class, 'contact'])->name('page.contact');
-Route::get('/list_portofolio', [PageController::class, 'list_portofolio'])->name('page.list.portofolio');
-Route::get('/privacy-policy', [PageController::class, 'privacy_policy'])->name('page.privacy_policy');
+Route::view('/contact', 'guest.contact')->name('page.contact');
+Route::get('/list_portofolio', [ArticlePageController::class, 'portofolios'])->name('page.list.portofolio');
+Route::view('/privacy-policy', 'guest.privacy-policy')->name('page.privacy_policy');
 
-Route::get('/programs', [PageController::class, 'programs'])->name('page.programs');
-Route::get('/category-program/{category}', [PageController::class, 'categoryProgram'])->name('page.category.program');
-Route::get('/articles', [PageController::class, 'articles'])->name('page.articles');
-Route::get('/visi-misi', [PageController::class, 'visiMisi'])->name('page.visi-misi');
-Route::get('/history', [PageController::class, 'history'])->name('page.history');
-Route::get('/cara-daftar', [PageController::class, 'howToRegister'])->name('page.how.to.register');
-Route::get('/cara-bayar', [PageController::class, 'howToPay'])->name('page.how.to.pay');
-Route::get('/contoh-sertifikat', [PageController::class, 'sampleCertificate'])->name('certificate.sample');
-Route::get('/sertif-dummy', [PageController::class, 'sertifDummy'])->name('certificate.sertif-dummy');
-Route::get('/profil-pimpinan', [PageController::class, 'profilPimpinan'])->name('page.profil-pimpinan');
-Route::get('/kerja-sama', [PageController::class, 'kerjaSama'])->name('page.kerja-sama');
+Route::get('/programs', [CatalogController::class, 'index'])->name('page.programs');
+Route::get('/category-program/{category}', [CatalogController::class, 'category'])->name('page.category.program');
+Route::get('/articles', [ArticlePageController::class, 'articles'])->name('page.articles');
+Route::view('/visi-misi', 'guest.visi-misi')->name('page.visi-misi');
+Route::view('/history', 'guest.history')->name('page.history');
+Route::view('/cara-daftar', 'guest.how-to-register')->name('page.how.to.register');
+Route::view('/cara-bayar', 'guest.how-to-pay')->name('page.how.to.pay');
+Route::view('/contoh-sertifikat', 'certificates.sample')->name('certificate.sample');
+Route::view('/sertif-dummy', 'certificates.sertif-dummy')->name('certificate.sertif-dummy');
+Route::view('/profil-pimpinan', 'guest.profil-pimpinan')->name('page.profil-pimpinan');
+Route::view('/kerja-sama', 'guest.kerja-sama')->name('page.kerja-sama');
 Route::get('/kelas-alumni', [PageController::class, 'kelasAlumni'])->name('page.kelas-alumni');
-Route::get('/profil-lembaga', [PageController::class, 'profilLembaga'])->name('page.profil-lembaga');
+Route::view('/profil-lembaga', 'guest.profil-lembaga')->name('page.profil-lembaga');
 
 // route meta
-Route::get('/meta/{link}', [PageController::class, 'meta'])->name('page.meta');
-Route::post('/meta/sukses', [PageController::class, 'metaStore'])->middleware('throttle:public-form')->name('meta.store');
+Route::get('/meta/{link}', [MetaLeadController::class, 'show'])->name('page.meta');
+Route::post('/meta/sukses', [MetaLeadController::class, 'store'])->middleware('throttle:public-form')->name('meta.store');
 
 Route::get('/metamassage', function () {
     return view('layouts/meta/fb_massage');
@@ -89,8 +92,8 @@ Route::get('/pay-program/{uuid}', [CheckoutController::class, 'pay'])->name('pay
 Route::post('/pay-success/{pesanProgram:uuid}', [CheckoutController::class, 'success'])
     ->middleware('throttle:20,1')
     ->name('pay.success');
-Route::get('/payment-method', [PageController::class, 'paymentMethod'])->name('payment.method');
-Route::get('/gallery', [PageController::class, 'gallery'])->name('page.gallery');
+Route::view('/payment-method', 'guest.payment_method')->name('payment.method');
+Route::get('/gallery', [ArticlePageController::class, 'gallery'])->name('page.gallery');
 // API untuk validasi kode promo (publik, tanpa auth)
 Route::post('/api/promo-code/validate', [ReferralCodeController::class, 'validateCode'])->middleware('throttle:promo-check')->name('promo-code.validate');
 
@@ -262,9 +265,9 @@ Route::get('/surat/verify/{uuid}', [SuratPublicController::class, 'verify'])->na
 Route::get('/surat/verify/{uuid}/render', [SuratPublicController::class, 'renderPDF'])->name('surat.verify.render');
 Route::get('/api/surat/verify/{uuid}', [SuratPublicController::class, 'verifyApi'])->name('surat.verify.api');
 
-Route::get('/program/{slug}', [PageController::class, 'programSlug'])->name('program.slug');
-Route::get('/article/{slug}', [PageController::class, 'articleSlug'])->name('article.slug');
-Route::get('/portofolio/{slug}', [PageController::class, 'portofolioSlug'])->name('portofolio.slug');
+Route::get('/program/{slug}', [CatalogController::class, 'show'])->name('program.slug');
+Route::get('/article/{slug}', [ArticlePageController::class, 'article'])->name('article.slug');
+Route::get('/portofolio/{slug}', [ArticlePageController::class, 'portofolio'])->name('portofolio.slug');
 
 require __DIR__ . '/auth.php';
 
