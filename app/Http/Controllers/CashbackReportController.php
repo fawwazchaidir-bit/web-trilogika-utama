@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\DataTables\CashbackTransactionsDataTable;
 use App\Models\PesanProgram;
 use App\Models\ReferralCode;
+use App\Models\Program;
 use App\Models\User;
+use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -56,10 +58,12 @@ class CashbackReportController extends Controller
     public function summaryData(Request $request)
     {
         // Get referral codes with their owners and cashback summary
+        // select('referral_codes.*'): hanya kolom tabel sendiri (join relasi tidak boleh membawa users.* / hash password)
         $query = ReferralCode::with(['user', 'pesanPrograms' => function ($q) {
             $q->where('cashback_amount', '>', 0)
               ->whereIn('status', ['paid_full', 'paid_dp']);
         }])
+        ->select('referral_codes.*')
         ->whereHas('pesanPrograms', function ($q) {
             $q->where('cashback_amount', '>', 0)
               ->whereIn('status', ['paid_full', 'paid_dp']);
@@ -68,6 +72,18 @@ class CashbackReportController extends Controller
         return DataTables::eloquent($query)
             // Whitelist: hanya kolom yang tampil yang boleh dicari/diurutkan (hash password tidak boleh jadi oracle)
             ->whitelist(['code', 'user.name', 'user.email'])
+            // Urutan lewat subquery (bukan join users), hanya kolom yang tampil
+            ->order(function ($q) {
+                DataTableOrder::apply($q, [
+                    'code' => 'referral_codes.code $1',
+                    'user.name' => function ($q, $dir) {
+                        $q->orderBy(User::select('name')->whereColumn('users.id', 'referral_codes.user_id')->limit(1), $dir);
+                    },
+                    'user.email' => function ($q, $dir) {
+                        $q->orderBy(User::select('email')->whereColumn('users.id', 'referral_codes.user_id')->limit(1), $dir);
+                    },
+                ], 'referral_codes.id asc');
+            })
             ->addIndexColumn()
             ->addColumn('owner_name', function ($row) {
                 if ($row->user) {
@@ -149,13 +165,26 @@ class CashbackReportController extends Controller
      */
     public function transactionsData(Request $request, ReferralCode $referralCode)
     {
+        // select('pesan_programs.*') + kolom di-qualify: join relasi saat diurutkan tidak boleh menimpa id/created_at
         $query = PesanProgram::with('program')
-            ->where('referral_code_id', $referralCode->id)
-            ->where('cashback_amount', '>', 0)
-            ->whereIn('status', ['paid_full', 'paid_dp'])
-            ->orderBy('created_at', 'desc');
+            ->select('pesan_programs.*')
+            ->where('pesan_programs.referral_code_id', $referralCode->id)
+            ->where('pesan_programs.cashback_amount', '>', 0)
+            ->whereIn('pesan_programs.status', ['paid_full', 'paid_dp']);
 
         return DataTables::eloquent($query)
+            ->order(function ($q) {
+                DataTableOrder::apply($q, [
+                    'nama' => 'pesan_programs.nama $1',
+                    'created_at' => 'pesan_programs.created_at $1',
+                    'harga' => 'pesan_programs.harga $1',
+                    'cashback_amount' => 'pesan_programs.cashback_amount $1',
+                    'cashback_transferred' => 'pesan_programs.cashback_transferred $1',
+                    'program.title' => function ($q, $dir) {
+                        $q->orderBy(Program::withTrashed()->select('title')->whereColumn('programs.id', 'pesan_programs.id_program')->limit(1), $dir);
+                    },
+                ], 'pesan_programs.created_at desc, pesan_programs.id desc');
+            })
             // Whitelist: hanya kolom yang tampil yang boleh dicari/diurutkan
             ->whitelist(['nama', 'program.title', 'created_at', 'harga', 'cashback_amount', 'cashback_transferred'])
             ->addIndexColumn()

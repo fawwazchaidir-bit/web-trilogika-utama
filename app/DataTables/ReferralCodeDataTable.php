@@ -3,6 +3,8 @@
 namespace App\DataTables;
 
 use App\Models\ReferralCode;
+use App\Models\User;
+use App\Support\DataTableOrder;
 use Yajra\DataTables\Facades\DataTables;
 
 /**
@@ -12,10 +14,31 @@ class ReferralCodeDataTable
 {
     public function response()
     {
-        $data = ReferralCode::with(['creator', 'user'])->orderBy('created_at', 'desc');
+        // Hanya kolom tabel sendiri: tanpa ini, join relasi saat diurutkan ikut membawa users.* (hash password)
+        // ke JSON dan menimpa id/created_at, sehingga tombol Edit/Hapus menunjuk baris yang salah
+        $data = ReferralCode::with(['creator', 'user'])->select('referral_codes.*');
 
         return DataTables::of($data)
             ->addIndexColumn()
+            // Urutan lewat subquery (bukan join users) dengan daftar kolom yang eksplisit
+            ->order(function ($q) {
+                DataTableOrder::apply($q, [
+                    'code' => 'referral_codes.code $1',
+                    'name' => 'referral_codes.name $1',
+                    'value' => 'referral_codes.value $1',
+                    'used_count' => 'referral_codes.used_count $1',
+                    'is_active' => 'referral_codes.is_active $1',
+                    'user.name' => function ($q, $dir) {
+                        $q->orderBy(User::select('name')->whereColumn('users.id', 'referral_codes.user_id')->limit(1), $dir);
+                    },
+                    'user.email' => function ($q, $dir) {
+                        $q->orderBy(User::select('email')->whereColumn('users.id', 'referral_codes.user_id')->limit(1), $dir);
+                    },
+                    'creator.name' => function ($q, $dir) {
+                        $q->orderBy(User::select('name')->whereColumn('users.id', 'referral_codes.created_by')->limit(1), $dir);
+                    },
+                ], 'referral_codes.created_at desc, referral_codes.id desc');
+            })
             // Whitelist (bukan blacklist): hanya kolom yang tampil yang boleh dicari/diurutkan, sehingga
             // hash password (user.password, creator.password) tidak bisa dijadikan oracle lewat nama berprefiks
             ->whitelist([

@@ -359,8 +359,8 @@ class ReferralCashbackXssWhitelistTest extends TestCase
         $this->kode(['code' => 'BBB']);
         $this->kode(['code' => 'AAA']);
 
-        // Catatan: query dasar sudah punya order by created_at desc (perilaku lama, tidak diubah di sini);
-        // yang dibuktikan: kolom sah tidak dibuang oleh whitelist sehingga tetap masuk ke ORDER BY.
+        // Urutan pilihan admin didahulukan; created_at desc hanya tie-breaker (lihat DataTableOrder).
+        // Yang dibuktikan: kolom sah tetap masuk ke ORDER BY.
         $sql = [];
         DB::listen(function ($q) use (&$sql) {
             $sql[] = $q->sql;
@@ -368,7 +368,7 @@ class ReferralCashbackXssWhitelistTest extends TestCase
         $this->dt($this->urlReferral(), $this->kolomReferral(), '', ['order' => [['column' => 1, 'dir' => 'asc']]]);
 
         $this->assertTrue(
-            collect($sql)->contains(fn ($q) => str_contains($q, 'order by "created_at" desc, "code" asc')),
+            collect($sql)->contains(fn ($q) => str_contains($q, 'order by referral_codes.code asc, referral_codes.created_at desc')),
             'Urutan kolom code harus tetap masuk ke query'
         );
     }

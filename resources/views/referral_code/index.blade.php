@@ -189,7 +189,7 @@
                                             <div class="mb-3">
                                                 <label class="form-label fw-bold">Email</label>
                                                 <div class="input-group">
-                                                    <input type="text" class="form-control" value="${data.email}" readonly id="emailToCopy">
+                                                    <input type="text" class="form-control" readonly id="emailToCopy">
                                                     <button class="btn btn-outline-secondary" type="button" onclick="copyToClipboard('emailToCopy')">
                                                         <i class="bi bi-clipboard"></i>
                                                     </button>
@@ -198,7 +198,7 @@
                                             <div class="mb-3">
                                                 <label class="form-label fw-bold">Password Baru</label>
                                                 <div class="input-group">
-                                                    <input type="text" class="form-control" value="${data.password}" readonly id="pwdToCopy">
+                                                    <input type="text" class="form-control" readonly id="pwdToCopy">
                                                     <button class="btn btn-outline-secondary" type="button" onclick="copyToClipboard('pwdToCopy')">
                                                         <i class="bi bi-clipboard"></i>
                                                     </button>
@@ -215,6 +215,9 @@
                         // Remove old modal if exists
                         $('#credentialsModal').remove();
                         $('body').append(modalHtml);
+                        // Email berasal dari pendaftaran alumni: diisi lewat .val(), bukan disisipkan ke string HTML
+                        $('#emailToCopy').val(data.email);
+                        $('#pwdToCopy').val(data.password);
                         const modal = new bootstrap.Modal(document.getElementById('credentialsModal'));
                         modal.show();
                         showToast(data.message, true);
