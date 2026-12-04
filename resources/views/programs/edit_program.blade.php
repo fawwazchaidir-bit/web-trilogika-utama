@@ -182,6 +182,8 @@
                                 </div>
                             </div>
 
+                            @include('programs._seo_kurikulum', ['program' => $program])
+
                             <div class="col-12">
                                 <div class="form-group">
                                     <label for="meta_pixel_id">Meta Pixel ID</label>

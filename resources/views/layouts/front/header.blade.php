@@ -4,9 +4,10 @@
 <head>
     <meta charset="utf-8">
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
-    <title>{{ config('app.name') }}</title>
-    <meta name="description" content="">
-    <meta name="keywords" content="">
+    {{-- Meta SEO per program (halaman detail dan daftar program); tanpa isian memakai nilai bawaan situs --}}
+    <title>{{ !empty($program->meta_title ?? null) ? $program->meta_title : config('app.name') }}</title>
+    <meta name="description" content="{{ $program->meta_description ?? '' }}">
+    <meta name="keywords" content="{{ $program->meta_keywords ?? '' }}">
     @yield('meta')
 
     <!-- Favicons -->

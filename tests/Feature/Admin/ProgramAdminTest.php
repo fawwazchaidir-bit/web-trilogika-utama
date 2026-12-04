@@ -563,7 +563,7 @@ class ProgramAdminTest extends TestCase
     {
         $kategori = Category::create(['name' => 'Kat', 'slug' => 'kat']);
         $skema = Schema::create(['jenis' => 'KKNI', 'nomor' => '1', 'judul' => 'Skema', 'status' => 'active']);
-        $kurikulum = json_encode([['judul' => 'Modul Pengantar Satu', 'materi' => ['A', 'B']]]);
+        $kurikulum = json_encode([['title' => 'Modul Pengantar Satu', 'materi' => [['name' => 'A', 'jp' => '2'], ['name' => 'B', 'jp' => '3']]]]);
 
         $this->simpan([
             'link' => 'daftar-k3',
@@ -821,7 +821,7 @@ class ProgramAdminTest extends TestCase
         $program = $this->program(['meta_title' => 'Lama']);
         $program->kurikulum = [['judul' => 'Lama']];
         $program->save();
-        $baru = [['judul' => 'Modul Baru', 'materi' => ['X']]];
+        $baru = [['title' => 'Modul Baru', 'materi' => [['name' => 'X', 'jp' => '1']]]];
 
         $this->ubah($program, $this->dataUbah([
             'curriculum' => json_encode($baru),
@@ -952,9 +952,6 @@ class ProgramAdminTest extends TestCase
             'tanggal selesai tidak boleh sebelum mulai' => [['start_date' => '2026-06-05', 'end_date' => '2026-06-01'], [], 'end_date'],
             'pixel maks 50' => [['meta_pixel_id' => str_repeat('1', 51)], [], 'meta_pixel_id'],
             'kursus lms harus bilangan bulat' => [['lms_course_id' => 'abc'], [], 'lms_course_id'],
-            'status jadwal terbatas' => [['schedule_status' => ['draft', 'tidak-dikenal']], [], 'schedule_status.1'],
-            'kuota jadwal bilangan bulat' => [['schedule_quota' => [5, 'banyak']], [], 'schedule_quota.1'],
-            'kuota jadwal minimal 1' => [['schedule_quota' => [0]], [], 'schedule_quota.0'],
         ];
     }
 
@@ -1006,27 +1003,19 @@ class ProgramAdminTest extends TestCase
         $this->assertSame('Judul Baru', $program->refresh()->title);
     }
 
-    /**
-     * @dataProvider dataWaktuJadwalTidakValid
-     */
-    public function test_update_dengan_waktu_jadwal_tidak_valid_ditolak_bukan_500(array $override, string $kolom): void
+    public function test_update_dengan_waktu_jadwal_tidak_valid_diabaikan_bukan_500(): void
     {
         $program = $this->program(['title' => 'Asli']);
+        $jadwal = $this->jadwal($program, '2026-09-01 09:00:00', 'open', 10);
 
-        $this->actingAs($this->admin)->from(route('admin.program.edit', $program->id))
-            ->put(route('admin.program.update', $program->id), $this->dataUbah($override))
-            ->assertRedirect(route('admin.program.edit', $program->id))
-            ->assertSessionHasErrors($kolom);
+        // Field schedule_* tidak dipakai dan tidak divalidasi lagi (BL-6): jadwal tetap utuh.
+        $this->ubah($program, $this->dataUbah([
+            'schedule_start_time' => ['bukan tanggal'],
+            'schedule_quota' => [0],
+        ]))->assertRedirect(route('admin.program.index'))->assertSessionHasNoErrors();
 
-        $this->assertSame('Asli', $program->refresh()->title);
-    }
-
-    public static function dataWaktuJadwalTidakValid(): array
-    {
-        return [
-            'waktu mulai bukan tanggal' => [['schedule_start_time' => ['2026-10-01T09:00', 'bukan tanggal']], 'schedule_start_time.1'],
-            'waktu selesai bukan tanggal' => [['schedule_end_time' => ['bukan tanggal']], 'schedule_end_time.0'],
-        ];
+        $this->assertSame('Judul Baru', $program->refresh()->title);
+        $this->assertSame(10, (int) $jadwal->refresh()->quota);
     }
 
     public function test_update_dengan_kursus_lms_membuat_jadwal_hanya_bila_belum_ada(): void
