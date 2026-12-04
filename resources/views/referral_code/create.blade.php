@@ -421,7 +421,14 @@
                     // Generate code preview
                     const code = generateCodeFromName(name);
                     $('#codePreview').text(code);
-                    $('#participantInfo').html(`<strong>${name}</strong><br>${email ? email : '-'}<br><small class="opacity-75">${infoText}</small>`);
+                    // Nama/email berasal dari data-* opsi alumni atau input admin: harus lewat .text(), bukan .html()
+                    $('#participantInfo').empty().append(
+                        $('<strong>').text(name),
+                        '<br>',
+                        document.createTextNode(email ? email : '-'),
+                        '<br>',
+                        $('<small class="opacity-75">').text(infoText)
+                    );
                     $('#previewBox').removeClass('d-none');
                 } else {
                     $('#previewBox').addClass('d-none');

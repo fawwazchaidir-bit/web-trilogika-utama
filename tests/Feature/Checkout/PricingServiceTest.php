@@ -38,9 +38,9 @@ test('harga dasar, status, dan biaya admin per kombinasi tipe bayar x metode', f
         ->and($quote->cashbackAmount)->toEqual(0);
 })->with([
     'FULL bank' => ['FULL', 'bank_transfer', 1000000, 4440, 1004440, 'process_full'],
-    'FULL qris (0,7%)' => ['FULL', 'qris', 1000000, 7000, 1007000, 'process_full'],
+    'FULL qris (0,7% + PPN 11% dari total bayar)' => ['FULL', 'qris', 1000000, 7831, 1007831, 'process_full'],
     'DP bank' => ['DP', 'bank_transfer', 300000, 4440, 304440, 'process_dp'],
-    'DP qris (0,7% dari DP)' => ['DP', 'qris', 300000, 2100, 302100, 'process_dp'],
+    'DP qris (dari nominal DP)' => ['DP', 'qris', 300000, 2350, 302350, 'process_dp'],
 ]);
 
 test('DP hanya berlaku bila harga_dp lebih dari 100', function (int $dp, string $status, int $harga) {
@@ -59,8 +59,9 @@ test('FULL mengabaikan harga_dp', function () {
 });
 
 test('biaya admin persen dibulatkan ke atas', function () {
-    expect($this->pricing->adminFee(1000001, 'qris'))->toEqual(7001)   // ceil(7000,007)
-        ->and($this->pricing->adminFee(100, 'qris'))->toEqual(1)        // ceil(0,7)
+    // r = 0,007 x 1,11 = 0,00777; biaya = ceil(harga x r / (1 - r))
+    expect($this->pricing->adminFee(1000001, 'qris'))->toEqual(7831)   // ceil(7830,85)
+        ->and($this->pricing->adminFee(100, 'qris'))->toEqual(1)        // ceil(0,78)
         ->and($this->pricing->adminFee(0, 'qris'))->toEqual(0)
         ->and($this->pricing->adminFee(100, 'bank_transfer'))->toEqual(4440); // flat
 });
@@ -77,10 +78,14 @@ test('diskon promo: persen, nominal, pecahan, dan batas harga', function (float 
 
     $hasil = $this->pricing->applyPromo($quote, kode(PromoCode::class, $nilai, $persen));
 
+    // Harga akhir Rp0 tidak dikenai biaya layanan (total Rp0 -> langsung lunas)
+    $biaya = $hargaAkhir > 0 ? 4440 : 0;
+
     expect($hasil->discountAmount)->toEqual($diskon)
         ->and($hasil->harga)->toEqual($hargaAkhir)
-        ->and($hasil->adminFee)->toEqual(4440)
-        ->and($hasil->total())->toEqual($hargaAkhir + 4440)
+        ->and($hasil->adminFee)->toEqual($biaya)
+        ->and($hasil->total())->toEqual($hargaAkhir + $biaya)
+        ->and($hasil->isFree())->toBe($hargaAkhir === 0)
         ->and($hasil->cashbackAmount)->toEqual(0);
 })->with([
     'persen 10' => [10, true, 1000000, 100000, 900000],
@@ -90,11 +95,21 @@ test('diskon promo: persen, nominal, pecahan, dan batas harga', function (float 
     'nominal melebihi harga dibatasi' => [2000000, false, 1000000, 1000000, 0],
 ]);
 
-test('biaya admin persen tidak ikut turun saat ada diskon', function () {
+test('biaya admin persen dihitung ulang dari harga setelah diskon', function () {
     $quote = $this->pricing->quote(programHarga(1000000), 'FULL', 'qris');
+    expect($quote->adminFee)->toEqual(7831);
+
     $hasil = $this->pricing->applyPromo($quote, kode(PromoCode::class, 10, true));
 
-    expect($hasil->adminFee)->toEqual(7000)->and($hasil->total())->toEqual(907000);
+    // 900.000 x 0,00777 / (1 - 0,00777) = 7.047,7 -> 7.048
+    expect($hasil->adminFee)->toEqual(7048)->and($hasil->total())->toEqual(907048);
+});
+
+test('biaya admin flat tidak berubah oleh diskon', function () {
+    $quote = $this->pricing->quote(programHarga(1000000), 'FULL', 'bank_transfer');
+    $hasil = $this->pricing->applyPromo($quote, kode(PromoCode::class, 10, true));
+
+    expect($hasil->adminFee)->toEqual(4440)->and($hasil->total())->toEqual(904440);
 });
 
 test('referral memberi cashback tanpa mengubah harga', function (float $nilai, bool $persen, int $cashback) {

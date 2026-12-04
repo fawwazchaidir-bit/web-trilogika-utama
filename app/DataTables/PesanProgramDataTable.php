@@ -83,7 +83,7 @@ class PesanProgramDataTable
                 ], 'pesan_programs.created_at desc, pesan_programs.id desc'); // terbaru di atas
             })
             ->editColumn('program.title', function ($data) {
-                return $data->program ? $data->program->title : '<span class="text-muted">(Program terhapus)</span>';
+                return $data->program ? e($data->program->title) : '<span class="text-muted">(Program terhapus)</span>';
             })
             ->addColumn('jadwal', function ($data) {
                 if ($data->schedule) {

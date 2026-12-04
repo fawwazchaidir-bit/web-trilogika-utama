@@ -7,7 +7,6 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Carbon\Carbon;
 use Cviebrock\EloquentSluggable\Sluggable;
 
 
@@ -57,6 +56,15 @@ class Program extends Model
     }
 
     /**
+     * Kategori program (kolom category_id). Category tidak memakai SoftDeletes;
+     * kategori yang terhapus membuat relasi bernilai null.
+     */
+    public function category()
+    {
+        return $this->belongsTo(Category::class);
+    }
+
+    /**
      * Relationship: Program has many Peserta
      */
     public function pesertas()
@@ -96,20 +104,54 @@ class Program extends Model
      */
     public function getNearestScheduleAttribute(): ?ProgramSchedule
     {
-        $now = Carbon::now();
-
         return $this->activeSchedules
-            ->filter(fn ($schedule) => $schedule->end_time && $now->lte($schedule->end_time))
+            ->filter(fn (ProgramSchedule $schedule) => $schedule->isOpenForRegistration())
             ->sortBy('start_time')
             ->first();
     }
 
     /**
-     * Apakah pendaftaran untuk jadwal ini masih dibuka (program aktif dan jadwal belum berakhir).
+     * Harga siap tampil. Harga NULL (belum ditetapkan, mis. kursus LMS tanpa harga) bukan gratis,
+     * jadi tidak boleh tampil "Rp 0"; hanya harga 0 eksplisit yang tampil "Rp 0".
+     */
+    public function getHargaLabelAttribute(): string
+    {
+        if ($this->harga === null) {
+            return 'Belum ditetapkan';
+        }
+
+        return 'Rp '.number_format((float) $this->harga, 0, ',', '.');
+    }
+
+    /** Harga untuk disisipkan ke JavaScript (selalu angka valid; NULL jadi 0 karena form pendaftaran ditutup). */
+    public function getHargaJsAttribute(): int|float|string
+    {
+        return $this->harga ?? 0;
+    }
+
+    /**
+     * Apakah pendaftaran untuk jadwal ini masih dibuka: program aktif DAN jadwal terbuka
+     * (ProgramSchedule::isOpenForRegistration: status open, end_time NULL atau belum lewat).
+     * Dipakai server (CreateRegistration) dan halaman publik agar aturannya satu.
      */
     public function isScheduleOpenForRegistration(ProgramSchedule $schedule): bool
     {
-        return $this->status === 'active' && $schedule->end_time && Carbon::now()->lte($schedule->end_time);
+        return $this->status === 'active' && $schedule->isOpenForRegistration();
+    }
+
+    /**
+     * Jadwal yang boleh ditawarkan pada form pendaftaran, urut start_time.
+     *
+     * @return \Illuminate\Support\Collection<int, ProgramSchedule>
+     */
+    public function registrationSchedules(): \Illuminate\Support\Collection
+    {
+        return $this->schedules()
+            ->where('status', 'open')
+            ->orderBy('start_time')
+            ->get()
+            ->filter(fn (ProgramSchedule $schedule) => $this->isScheduleOpenForRegistration($schedule))
+            ->values();
     }
 
     /**
@@ -149,14 +191,31 @@ class Program extends Model
         return is_array($value) ? $value : [];
     }
 
-    // Fallback attributes to keep legacy views working after schedule fields moved
+    // Fallback attributes to keep legacy views working after schedule fields moved.
+    //
+    // Accessor ini TIDAK memicu query sendiri (dulu `$this->schedules->first()` memuat
+    // semua jadwal tiap diakses = N+1 di halaman daftar). Pemanggil wajib
+    // eager load `schedules` (mis. `->with('schedules')`); tanpa itu dan tanpa kolom
+    // start_date/end_date, hasilnya null.
+    //
+    // Fallback memakai jadwal PALING AWAL (urut start_time), dan end_date diambil dari
+    // jadwal yang sama dengan start_date, bukan max(end_time).
     public function getStartDateAttribute($value)
     {
-        return $value ?? optional($this->schedules->first())->start_time;
+        return $value ?? $this->earliestLoadedSchedule()?->start_time;
     }
 
     public function getEndDateAttribute($value)
     {
-        return $value ?? optional($this->schedules->first())->end_time;
+        return $value ?? $this->earliestLoadedSchedule()?->end_time;
+    }
+
+    private function earliestLoadedSchedule(): ?ProgramSchedule
+    {
+        if (! $this->relationLoaded('schedules')) {
+            return null;
+        }
+
+        return $this->schedules->sortBy('start_time')->first();
     }
 }

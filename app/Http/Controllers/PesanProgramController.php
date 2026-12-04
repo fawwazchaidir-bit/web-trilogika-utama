@@ -10,6 +10,7 @@ use App\Models\Peserta;
 use App\Models\Program;
 use App\Services\Payment\MidtransPaymentService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
 use Midtrans\Transaction;
@@ -107,12 +108,17 @@ class PesanProgramController extends Controller
         // $tags = $pesanProgram->tags ? $pesanProgram->tags->pluck('name')->toArray() : [];
         // $tags = implode(',', $tags);
 
-        try {
-            $transaction = Transaction::status($pesanProgram->order_id);
-            $status = $transaction->transaction_status;
-            // dd($transaction);
-        } catch (\Exception $e) {
-            $status = 'not found';
+        if ($pesanProgram->payment_type === MidtransPaymentService::PAYMENT_TYPE_FREE) {
+            // Pesanan gratis (Rp0) tidak punya transaksi di Midtrans
+            $status = MidtransPaymentService::PAYMENT_TYPE_FREE;
+        } else {
+            try {
+                $transaction = Transaction::status($pesanProgram->order_id);
+                $status = $transaction->transaction_status;
+                // dd($transaction);
+            } catch (\Exception $e) {
+                $status = 'not found';
+            }
         }
 
         // dd($transaction->transaction_status);
@@ -233,7 +239,14 @@ class PesanProgramController extends Controller
 
             return response()->json(["success" => true, "message" => "Data berhasil diexport ke peserta", "peserta" => $peserta]);
         } catch (\Exception $e) {
-            return response()->json(["success" => false, "message" => "Gagal export: " . $e->getMessage()], 500);
+            // Detail hanya di log server; pesan ke admin sengaja umum.
+            \Log::error('Ekspor pendaftar ke peserta gagal', [
+                'pesan_program_id' => $pesanProgram->getKey(),
+                'error' => $e->getMessage(),
+                'exception' => $e,
+            ]);
+
+            return response()->json(["success" => false, "message" => "Gagal mengekspor data ke peserta. Silakan coba lagi."], 500);
         }
     }
 
@@ -245,36 +258,52 @@ class PesanProgramController extends Controller
     public function promoteToAlumni(PesanProgram $pesanProgram, PromoteToAlumni $promoteToAlumni)
     {
         try {
-            // Check if already promoted
-            if ($pesanProgram->is_alumni && $pesanProgram->alumni_user_id) {
+            // Seluruh langkah satu transaksi: akun, role, dan penanda pesanan berhasil bersama
+            // atau dibatalkan bersama. Baris pesanan dikunci agar dua klik bersamaan tidak
+            // sama-sama lolos pengecekan "sudah alumni".
+            return DB::transaction(function () use ($pesanProgram, $promoteToAlumni) {
+                // Query pertama di dalam transaksi: ambil ulang baris terkini sambil mengunci.
+                // Model dari route binding bisa basi bila proses lain selesai lebih dulu.
+                $pesanan = PesanProgram::whereKey($pesanProgram->getKey())->lockForUpdate()->firstOrFail();
+
+                // Check if already promoted
+                if ($pesanan->is_alumni && $pesanan->alumni_user_id) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Peserta ini sudah menjadi alumni.',
+                    ], 409);
+                }
+
+                // Akun dipakai ulang bila emailnya sudah terdaftar; password hanya ada untuk akun baru
+                [$user, $password] = $promoteToAlumni->forEmail($pesanan->nama, $pesanan->email);
+
+                // Update PesanProgram
+                $pesanan->forceFill([
+                    'is_alumni' => true,
+                    'alumni_user_id' => $user->id,
+                ])->save();
+
                 return response()->json([
-                    'success' => false,
-                    'message' => 'Peserta ini sudah menjadi alumni.',
-                ], 409);
-            }
-
-            // Akun dipakai ulang bila emailnya sudah terdaftar; password hanya ada untuk akun baru
-            [$user, $password] = $promoteToAlumni->forEmail($pesanProgram->nama, $pesanProgram->email);
-
-            // Update PesanProgram
-            $pesanProgram->forceFill([
-                'is_alumni' => true,
-                'alumni_user_id' => $user->id,
-            ])->save();
-
-            return response()->json([
-                'success' => true,
-                'message' => $password
-                    ? 'Alumni berhasil dibuat!'
-                    : 'Berhasil ditandai sebagai alumni (user sudah ada).',
-                'email' => $pesanProgram->email,
-                'password' => $password,
-                'user_id' => $user->id,
-            ]);
+                    'success' => true,
+                    'message' => $password
+                        ? 'Alumni berhasil dibuat!'
+                        : 'Berhasil ditandai sebagai alumni (user sudah ada).',
+                    'email' => $pesanan->email,
+                    'password' => $password,
+                    'user_id' => $user->id,
+                ]);
+            });
         } catch (\Exception $e) {
+            // Detail hanya di log server; pesan ke admin sengaja umum.
+            \Log::error('Promosi alumni gagal', [
+                'pesan_program_id' => $pesanProgram->getKey(),
+                'error' => $e->getMessage(),
+                'exception' => $e,
+            ]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal: '.$e->getMessage(),
+                'message' => 'Gagal menjadikan peserta sebagai alumni. Silakan coba lagi.',
             ], 500);
         }
     }

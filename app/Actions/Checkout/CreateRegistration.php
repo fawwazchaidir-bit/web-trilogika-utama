@@ -6,6 +6,7 @@ use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Services\Checkout\PriceQuote;
 use App\Services\Checkout\PricingService;
+use App\Services\Payment\MidtransPaymentService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -28,8 +29,24 @@ class CreateRegistration
         $program = Program::with('schedules')->find($data['id_program']);
         $schedule = $program?->schedules->firstWhere('id', $data['program_schedule_id']);
 
-        if (! $program || ! $schedule || $schedule->status !== 'open') {
+        if (! $program || ! $schedule) {
             abort(404);
+        }
+
+        // Pendaftaran ditolak bila program nonaktif ATAU jadwal yang dipilih tidak terbuka
+        // (status bukan 'open' atau end_time sudah lewat). Aturannya sama dengan halaman publik
+        // (Program::isScheduleOpenForRegistration); tanpa ini request langsung ke server tetap
+        // membuat pesanan (termasuk lunas gratis lewat promo 100%) pada program/jadwal yang ditutup.
+        if (! $program->isScheduleOpenForRegistration($schedule)) {
+            abort(404);
+        }
+
+        // Harga NULL (data lama/impor) bukan program gratis. Gratis harus eksplisit (harga 0);
+        // tanpa ini harga NULL dihitung Rp0 dan pendaftar langsung lunas tanpa membayar.
+        if ($program->harga === null) {
+            throw ValidationException::withMessages([
+                'harga' => 'Harga program ini belum ditetapkan. Silakan hubungi admin.',
+            ]);
         }
 
         $paymentMethod = $data['payment_method'];
@@ -134,7 +151,25 @@ class CreateRegistration
             'referral_code_id' => $referralCodeId,
             'discount_amount' => $quote->discountAmount,
             'cashback_amount' => $quote->cashbackAmount,
-        ])->save();
+        ]);
+
+        // Total Rp0 (promo 100%, promo nominal >= harga, program gratis): langsung lunas, tanpa
+        // Midtrans. Status lunas dari awal berarti PesanProgramObserver menghitung kuota kode
+        // tepat sekali pada save() ini (code_usage_counted_at mencegah hitung ganda). Jalur ini
+        // hanya tercapai SETELAH kode lolos validasi di dalam transaksi yang sama.
+        // Kode hanya berlaku untuk FULL, jadi total Rp0 tidak pernah terjadi pada opsi DP;
+        // bila suatu saat terjadi, tetap dicatat paid_full sesuai keputusan manajemen.
+        if ($quote->isFree()) {
+            $order->forceFill([
+                'status' => MidtransPaymentService::STATUS_PAID_FULL,
+                'admin_fee' => 0,
+                'paid_at' => now(),
+                'payment_type' => MidtransPaymentService::PAYMENT_TYPE_FREE,
+                'midtrans_status' => MidtransPaymentService::PAYMENT_TYPE_FREE,
+            ]);
+        }
+
+        $order->save();
 
         // uuid dibuat di event creating; order_id Midtrans = uuid
         $order->forceFill(['order_id' => $order->uuid])->save();

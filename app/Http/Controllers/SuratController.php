@@ -22,10 +22,12 @@ class SuratController extends Controller
     public function index(Request $request)
     {
         if ($request->ajax()) {
-            $data = Surat::with('creator')->select('surats.*'); // Specify table name if needed, assuming 'surats'
+            $data = Surat::with('creator')->select('surats.*');
 
             return DataTables::of($data)
                 ->addIndexColumn()
+                // Whitelist: hanya kolom yang tampil yang boleh dicari/diurutkan (hash password pembuat tidak boleh jadi oracle)
+                ->whitelist(['nomor_surat', 'tipe', 'perihal', 'tujuan_nama', 'status'])
                 ->editColumn('tipe', function ($row) {
                     if ($row->tipe == 'external') {
                         return '<span class="badge bg-primary">External</span>';
@@ -34,10 +36,10 @@ class SuratController extends Controller
                     }
                 })
                 ->addColumn('perihal', function ($row) {
-                    return '<div class="text-truncate-2" title="' . $row->perihal . '">' . $row->perihal . '</div>';
+                    return '<div class="text-truncate-2" title="' . e($row->perihal) . '">' . e($row->perihal) . '</div>';
                 })
                 ->addColumn('tujuan', function ($row) {
-                    $tujuan = $row->tujuan_nama . ', ' . $row->tujuan_perusahaan;
+                    $tujuan = e($row->tujuan_nama . ', ' . $row->tujuan_perusahaan);
                     return '<div class="text-truncate-2" title="' . $tujuan . '">' . $tujuan . '</div>';
                 })
                 ->editColumn('tanggal_surat', function ($row) {

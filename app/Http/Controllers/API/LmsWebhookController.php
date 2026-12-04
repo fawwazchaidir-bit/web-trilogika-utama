@@ -55,6 +55,16 @@ class LmsWebhookController extends Controller
             return response()->json(['error' => 'Invalid payload'], 400);
         }
 
+        // Payload minimal harus valid sebelum dibaca: tanpa ini kunci yang hilang (title/status/id)
+        // memicu "undefined array key" dan respons 500. Detail kekurangan hanya masuk log server.
+        $problem = $this->payloadProblem($event, $course);
+
+        if ($problem !== null) {
+            Log::warning('LMS webhook ditolak: payload tidak valid', ['problem' => $problem, 'ip' => $request->ip()]);
+
+            return response()->json(['error' => 'Invalid payload'], 422);
+        }
+
         Log::info("LMS Webhook received: {$event}", ['course_id' => $course['id'] ?? 'unknown']);
 
         switch ($event) {
@@ -70,6 +80,58 @@ class LmsWebhookController extends Controller
             default:
                 return response()->json(['message' => 'Event ignored'], 200);
         }
+    }
+
+    /**
+     * Alasan (untuk log, bukan untuk respons) payload tidak bisa diproses, atau NULL bila valid.
+     *
+     * Hanya kunci yang benar-benar dibaca yang diwajibkan, supaya payload yang valid hari ini tetap
+     * valid: course.deleted butuh id; created/updated butuh id dan status, ditambah title bila
+     * program belum ada (updateProgram untuk program yang belum ada membuatnya, dan sebaliknya).
+     * Event yang tidak dikenal tidak membaca course, jadi hanya tipenya yang diperiksa.
+     */
+    protected function payloadProblem(mixed $event, mixed $course): ?string
+    {
+        if (! is_string($event)) {
+            return 'event bukan string';
+        }
+
+        if (! is_array($course)) {
+            return 'course bukan objek';
+        }
+
+        if (! in_array($event, ['course.created', 'course.updated', 'course.deleted'], true)) {
+            return null;
+        }
+
+        $id = $course['id'] ?? null;
+
+        // lms_course_id adalah kolom integer: id yang bukan angka akan gagal saat insert (500 di MySQL strict).
+        if (! (is_int($id) || (is_string($id) && ctype_digit($id)))) {
+            return 'course.id tidak ada atau bukan angka';
+        }
+
+        if ($event === 'course.deleted') {
+            return null;
+        }
+
+        // Field opsional dibaca sebagai teks; array/objek akan meledak saat dibuat/diubah.
+        foreach (['description', 'category_name', 'thumbnail'] as $field) {
+            if (isset($course[$field]) && ! is_scalar($course[$field])) {
+                return "course.{$field} bukan teks";
+            }
+        }
+
+        if (! array_key_exists('status', $course)) {
+            return 'course.status tidak ada';
+        }
+
+        if (! Program::where('lms_course_id', $id)->exists()
+            && ! (isset($course['title']) && is_string($course['title']))) {
+            return 'course.title tidak ada atau bukan string';
+        }
+
+        return null;
     }
 
     /**
@@ -186,7 +248,9 @@ class LmsWebhookController extends Controller
             $program = Program::create([
                 'title' => $course['title'],
                 'content' => $course['description'] ?? 'Kursus online dari LMS',
-                'harga' => $course['price'] ?? 0,
+                // Harga TIDAK PERNAH di-default ke 0: Rp0 berarti gratis (langsung lunas tanpa bayar).
+                // Tanpa harga valid dari LMS, simpan NULL; pendaftaran ditolak sampai admin menetapkan harga.
+                'harga' => $this->extractPrice($course),
                 'harga_dp' => 0,
                 'image' => $course['thumbnail'] ?? null,
                 'status' => $course['status'] === 'published' ? 'active' : 'inactive',
@@ -205,6 +269,53 @@ class LmsWebhookController extends Controller
 
         Log::info("LMS Webhook: Created program with schedule", ['program_id' => $program->id]);
         return response()->json(['message' => 'Program created', 'program_id' => $program->id], 201);
+    }
+
+    /**
+     * Harga dari payload LMS, atau NULL bila kunci tidak ada, null, string kosong,
+     * bukan angka, negatif, positif yang dibulatkan jadi 0.00, atau >= 1e12
+     * (di luar decimal(14,2)). Angka 0 / "0" yang dikirim eksplisit tetap 0 (gratis).
+     * Jangan memakai empty()/?:/cast (int): semuanya mengubah "tidak ada" menjadi 0.
+     */
+    protected function extractPrice(array $course): int|float|null
+    {
+        if (! array_key_exists('price', $course)) {
+            return null;
+        }
+
+        $price = $course['price'];
+
+        if (is_string($price)) {
+            $price = trim($price);
+        }
+
+        if (! (is_int($price) || is_float($price) || (is_string($price) && $price !== '' && is_numeric($price)))) {
+            return null;
+        }
+
+        $price = $price + 0; // string numerik -> int/float
+
+        if (is_float($price) && ! is_finite($price)) {
+            return null;
+        }
+
+        if ($price < 0) {
+            return null;
+        }
+
+        // Kolom programs.harga adalah decimal(14,2): bulatkan ke 2 desimal. Harga positif yang
+        // jadi 0.00 (mis. "0.001") dianggap tidak valid, bukan gratis; nilai >= 1e12 tidak muat.
+        $rounded = round($price, 2);
+
+        if ($price > 0 && $rounded <= 0) {
+            return null;
+        }
+
+        if ($rounded >= 1.0e12) {
+            return null;
+        }
+
+        return is_int($price) ? $price : $rounded;
     }
 
     /**
@@ -241,10 +352,18 @@ class LmsWebhookController extends Controller
 
         // Create-Only Logic: Only update price and status
         // Title, Content, Image are preserved for selling purposes
-        $program->update([
-            'harga' => $course['price'] ?? $program->harga,
+        $attributes = [
             'status' => $course['status'] === 'published' ? 'active' : 'inactive',
-        ]);
+        ];
+
+        // Harga hanya diubah bila LMS mengirim harga yang valid (termasuk 0 eksplisit);
+        // harga yang sudah ada tidak pernah ditimpa dengan 0/NULL karena payload kosong.
+        $price = $this->extractPrice($course);
+        if ($price !== null) {
+            $attributes['harga'] = $price;
+        }
+
+        $program->update($attributes);
         
         Log::info("LMS Webhook: Updated program (price/status only)", ['program_id' => $program->id]);
         return response()->json(['message' => 'Program updated', 'program_id' => $program->id]);

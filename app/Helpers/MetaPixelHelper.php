@@ -91,22 +91,41 @@ class MetaPixelHelper
      * Urutan key dan tipe nilai dipertahankan persis seperti yang sebelumnya
      * dibangun di view, karena dipakai untuk optimasi iklan Meta.
      *
-     * Catatan: model Program tidak punya relasi `category`, jadi
-     * content_category selalu 'Program'. Dipertahankan agar data event
-     * tidak berubah; memperbaikinya = perubahan data iklan, putuskan terpisah.
+     * content_category: nama kategori program ("Induk > Anak" bila kategori
+     * punya induk); 'Program' bila program tidak punya kategori.
      *
      * @return array<string, mixed>
      */
     public static function programViewContent(Program $program): array
     {
+        // Eager load eksplisit (bukan lazy loading), aman dari preventLazyLoading.
+        $program->loadMissing('category.parent');
+
         return [
             'content_name' => $program->title ?? 'Unknown Program',
             'content_ids' => [strval($program->id ?? 'unknown')],
             'content_type' => 'product',
-            'content_category' => trim($program->category->name ?? 'Program'),
+            'content_category' => self::programCategoryName($program),
             'value' => (float) ($program->harga ?? 0),
             'currency' => 'IDR',
         ];
+    }
+
+    /**
+     * Nama kategori untuk content_category: "Induk > Anak" bila punya induk,
+     * nama kategori bila tanpa induk, 'Program' bila tanpa kategori / nama kosong.
+     */
+    private static function programCategoryName(Program $program): string
+    {
+        $kategori = $program->category;
+        $nama = trim((string) ($kategori->name ?? ''));
+        if ($nama === '') {
+            return 'Program';
+        }
+
+        $induk = trim((string) ($kategori->parent->name ?? ''));
+
+        return $induk !== '' ? $induk.' > '.$nama : $nama;
     }
 
     /**

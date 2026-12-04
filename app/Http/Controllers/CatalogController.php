@@ -81,6 +81,7 @@ class CatalogController extends Controller
                     $q->orderBy('start_time');
                 },
                 'schema.unitKompetensis',
+                'category.parent',
             ])
             ->first();
         if (! $program) {

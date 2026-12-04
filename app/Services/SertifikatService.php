@@ -254,7 +254,7 @@ class SertifikatService
      */
     public function getSertifikatData($id)
     {
-        $sertifikat = ESertif::with(['peserta', 'program', 'programSchedule', 'schema.unitKompetensis'])->findOrFail($id);
+        $sertifikat = ESertif::with(['peserta', 'program.schedules', 'programSchedule', 'schema.unitKompetensis'])->findOrFail($id);
 
         $program = $sertifikat->program;
 
@@ -651,7 +651,7 @@ class SertifikatService
 
     public function getSertifikatKompetensiData($id)
     {
-        $sertifikat = \App\Models\SertifikatKompetensi::with(['peserta', 'program', 'schema.unitKompetensis'])->findOrFail($id);
+        $sertifikat = \App\Models\SertifikatKompetensi::with(['peserta', 'program.schedules', 'schema.unitKompetensis'])->findOrFail($id);
 
         $program = $sertifikat->program;
         $schedule = ProgramSchedule::where('program_id', $sertifikat->program_id)->first();
