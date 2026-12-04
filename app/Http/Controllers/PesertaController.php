@@ -172,7 +172,7 @@ class PesertaController extends Controller
             $pesan = 'Data sedang diproses, silakan coba lagi.';
 
             if (request()->ajax() || request()->wantsJson()) {
-                return response()->json(['error' => $pesan], 409);
+                return response()->json(['message' => $pesan, 'error' => $pesan], 409);
             }
 
             return redirect()->back()->with('error', $pesan);

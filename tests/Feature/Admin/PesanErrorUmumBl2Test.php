@@ -237,7 +237,7 @@ class PesanErrorUmumBl2Test extends TestCase
 
         $res = $this->actingAs($this->admin)->deleteJson(route('admin.peserta.destroy', $peserta->id));
 
-        $res->assertStatus(409)->assertJson(['error' => 'Data sedang diproses, silakan coba lagi.']);
+        $res->assertStatus(409)->assertJson(['message' => 'Data sedang diproses, silakan coba lagi.', 'error' => 'Data sedang diproses, silakan coba lagi.']);
         $this->assertTanpaRahasia($res->getContent());
         $this->assertNotNull(Peserta::find($peserta->id), 'Tidak ada data yang hilang');
     }

@@ -299,6 +299,10 @@
                     showToast("{{ session('success') }}", true);
                 @endif
 
+                @if (session('error'))
+                    showToast(@json(session('error')), false);
+                @endif
+
                 // Submission Modal Handler
                 $(document).on('click', '.btn-submit-sertif', function () {
                     const id = $(this).data('id');
