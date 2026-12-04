@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Surat;
 use App\Services\SuratService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Yajra\DataTables\Facades\DataTables;
 
 class SuratController extends Controller
@@ -103,9 +104,11 @@ class SuratController extends Controller
                 ->route('admin.surat.index')
                 ->with('success', 'Surat berhasil dibuat (Status: Draft)');
         } catch (\Exception $e) {
+            Log::error('Gagal membuat surat', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+
             return back()
                 ->withInput()
-                ->with('error', 'Gagal membuat surat: ' . $e->getMessage());
+                ->with('error', 'Gagal membuat surat. Silakan coba lagi.');
         }
     }
 
@@ -166,9 +169,11 @@ class SuratController extends Controller
                 ->route('admin.surat.show', $surat->id)
                 ->with('success', 'Surat berhasil diupdate!');
         } catch (\Exception $e) {
+            Log::error('Gagal mengupdate surat', ['id' => $surat->id, 'error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+
             return back()
                 ->withInput()
-                ->with('error', 'Gagal mengupdate surat: ' . $e->getMessage());
+                ->with('error', 'Gagal mengupdate surat. Silakan coba lagi.');
         }
     }
 
@@ -189,8 +194,10 @@ class SuratController extends Controller
                 ->route('admin.surat.index')
                 ->with('success', 'Surat berhasil dihapus!');
         } catch (\Exception $e) {
+            Log::error('Gagal menghapus surat', ['id' => $surat->id, 'error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+
             return back()
-                ->with('error', 'Gagal menghapus surat: ' . $e->getMessage());
+                ->with('error', 'Gagal menghapus surat. Silakan coba lagi.');
         }
     }
 
@@ -204,7 +211,9 @@ class SuratController extends Controller
 
             return back()->with('success', 'Surat berhasil dipublish!');
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal mempublish surat: ' . $e->getMessage());
+            Log::error('Gagal mempublish surat', ['id' => $id, 'error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+
+            return back()->with('error', 'Gagal mempublish surat. Silakan coba lagi.');
         }
     }
 

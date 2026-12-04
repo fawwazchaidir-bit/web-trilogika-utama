@@ -119,7 +119,7 @@ class ProgramController extends Controller
             DB::rollBack();
             Log::error('Failed to delete program', ['id' => $program->id, 'error' => $e->getMessage()]);
 
-            return redirect()->back()->with('danger', 'Gagal menghapus program: '.$e->getMessage());
+            return redirect()->back()->with('danger', 'Gagal menghapus program. Silakan coba lagi.');
         }
     }
 

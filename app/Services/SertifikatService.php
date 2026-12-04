@@ -480,7 +480,8 @@ class SertifikatService
 
                 $created[] = $sertifikat;
             } catch (\Exception $e) {
-                $errors[] = ['peserta_id' => $pesertaId, 'error' => $e->getMessage()];
+                \Log::error('Gagal membuat sertifikat massal', ['peserta_id' => $pesertaId, 'program_id' => $programId, 'error' => $e->getMessage()]);
+                $errors[] = ['peserta_id' => $pesertaId, 'error' => 'Gagal membuat sertifikat.'];
             }
         }
 

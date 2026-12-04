@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Peserta;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\HtmlString;
 
 use Yajra\DataTables\Facades\DataTables;
@@ -143,21 +145,38 @@ class PesertaController extends Controller
         // Sertifikat terbit hanya boleh dihapus super-admin, jadi peserta yang memilikinya juga.
         // Pemeriksaan dan penghapusan satu transaksi: baris peserta dikunci lalu status sertifikat
         // dihitung ulang, supaya sertifikat yang di-publish setelah route binding tidak ikut terhapus.
-        $diizinkan = DB::transaction(function () use ($pesertum) {
-            $peserta = Peserta::whereKey($pesertum->getKey())->lockForUpdate()->first();
+        try {
+            $diizinkan = DB::transaction(function () use ($pesertum) {
+                $peserta = Peserta::whereKey($pesertum->getKey())->lockForUpdate()->first();
 
-            if (! $peserta) {
-                abort(404);
+                if (! $peserta) {
+                    abort(404);
+                }
+
+                if ($peserta->punyaSertifikatTerbitTerkunci() && ! auth()->user()?->hasRole('super-admin')) {
+                    return false;
+                }
+
+                $peserta->delete();
+
+                return true;
+            });
+        } catch (QueryException $e) {
+            // Deadlock / lock wait timeout: transaksi sudah di-rollback, tidak ada data yang hilang.
+            if (! $this->karenaKunciDatabase($e)) {
+                throw $e;
             }
 
-            if ($peserta->punyaSertifikatTerbitTerkunci() && ! auth()->user()?->hasRole('super-admin')) {
-                return false;
+            Log::warning('Hapus peserta bentrok kunci database', ['peserta_id' => $pesertum->getKey(), 'error' => $e->getMessage()]);
+
+            $pesan = 'Data sedang diproses, silakan coba lagi.';
+
+            if (request()->ajax() || request()->wantsJson()) {
+                return response()->json(['message' => $pesan, 'error' => $pesan], 409);
             }
 
-            $peserta->delete();
-
-            return true;
-        });
+            return redirect()->back()->with('error', $pesan);
+        }
 
         if (! $diizinkan) {
             abort(403, 'Peserta yang memiliki sertifikat terbit hanya dapat dihapus oleh super-admin.');
@@ -169,5 +188,15 @@ class PesertaController extends Controller
 
         return redirect()->route('admin.peserta.index')
             ->with('success', 'Peserta berhasil dihapus');
+    }
+
+    /**
+     * Deadlock (SQLSTATE 40001 / MySQL 1213) atau lock wait timeout (MySQL 1205).
+     */
+    private function karenaKunciDatabase(QueryException $e): bool
+    {
+        $info = $e->errorInfo ?? [];
+
+        return ($info[0] ?? null) === '40001' || in_array($info[1] ?? null, [1213, 1205], true);
     }
 }
