@@ -785,11 +785,78 @@ class ProgramAdminTest extends TestCase
         $this->assertNull($program->category_id);
         $this->assertNull($program->link);
         $this->assertSame([], $program->content_images);
-        $this->assertNull($program->meta_title);
         $this->assertNull($program->meta_pixel_id);
         $this->assertNull($program->lms_course_id);
         $this->assertNull($program->start_date);
+        // Kurikulum dan meta SEO tidak punya input di form admin: tidak dikirim berarti
+        // "jangan diubah", bukan "kosongkan" (lihat test_update_tidak_menghapus_...).
+        $this->assertSame('Ada', $program->meta_title);
+        $this->assertSame(['x'], $program->kurikulum);
+    }
+
+    public function test_update_tidak_menghapus_kurikulum_dan_meta_seo_yang_tidak_ada_di_form(): void
+    {
+        $program = $this->program([
+            'meta_title' => 'Judul SEO',
+            'meta_description' => 'Deskripsi SEO',
+            'meta_keywords' => 'k3, k3 umum',
+        ]);
+        $kurikulum = [['judul' => 'Modul Satu', 'materi' => ['A', 'B']]];
+        $program->kurikulum = $kurikulum;
+        $program->save();
+
+        // Persis seperti form admin: tanpa curriculum, meta_title, meta_description, meta_keywords
+        $this->ubah($program, $this->dataUbah(['title' => 'Judul Baru']))->assertSessionHasNoErrors();
+
+        $program->refresh();
+        $this->assertSame('Judul Baru', $program->title);
+        $this->assertSame($kurikulum, $program->kurikulum);
+        $this->assertSame('Judul SEO', $program->meta_title);
+        $this->assertSame('Deskripsi SEO', $program->meta_description);
+        $this->assertSame('k3, k3 umum', $program->meta_keywords);
+    }
+
+    public function test_update_yang_mengirim_kurikulum_dan_meta_tetap_mengubahnya(): void
+    {
+        $program = $this->program(['meta_title' => 'Lama']);
+        $program->kurikulum = [['judul' => 'Lama']];
+        $program->save();
+        $baru = [['judul' => 'Modul Baru', 'materi' => ['X']]];
+
+        $this->ubah($program, $this->dataUbah([
+            'curriculum' => json_encode($baru),
+            'meta_title' => 'Baru',
+            'meta_description' => 'Desk Baru',
+            'meta_keywords' => 'kata',
+        ]))->assertSessionHasNoErrors();
+
+        $program->refresh();
+        // Hanya isi yang dikunci (bentuk encode ditangani PR perbaikan kurikulum terpisah)
+        $this->assertStringContainsString('Modul Baru', (string) \DB::table('programs')->where('id', $program->id)->value('kurikulum'));
+        $this->assertStringNotContainsString('Lama', (string) \DB::table('programs')->where('id', $program->id)->value('kurikulum'));
+        $this->assertSame('Baru', $program->meta_title);
+        $this->assertSame('Desk Baru', $program->meta_description);
+        $this->assertSame('kata', $program->meta_keywords);
+    }
+
+    public function test_update_yang_mengirim_kurikulum_dan_meta_kosong_menghapusnya(): void
+    {
+        $program = $this->program(['meta_title' => 'Lama', 'meta_description' => 'D', 'meta_keywords' => 'K']);
+        $program->kurikulum = [['judul' => 'Lama']];
+        $program->save();
+
+        $this->ubah($program, $this->dataUbah([
+            'curriculum' => '',
+            'meta_title' => '',
+            'meta_description' => '',
+            'meta_keywords' => '',
+        ]))->assertSessionHasNoErrors();
+
+        $program->refresh();
         $this->assertNull($program->kurikulum);
+        $this->assertNull($program->meta_title);
+        $this->assertNull($program->meta_description);
+        $this->assertNull($program->meta_keywords);
     }
 
     public function test_update_mengganti_gambar_dan_menghapus_berkas_lama(): void
