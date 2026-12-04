@@ -268,4 +268,28 @@ class LmsWebhookPayloadValidationTest extends TestCase
         $this->assertNotContains('', $slugs);
         $this->assertCount(2, array_unique($slugs));
     }
+
+    public function test_pembuatan_program_menunggu_kunci_dan_menjawab_503_bila_kunci_tidak_dilepas(): void
+    {
+        $kunci = Cache::lock('lms-program-create', 30);
+        $this->assertTrue($kunci->get());
+
+        $this->webhook('course.created', $this->course(['id' => 1501, 'title' => 'Kelas Sibuk']))
+            ->assertStatus(503);
+        $this->assertSame(0, Program::count());
+
+        // Kunci dilepas: LMS me-retry (signature dilepas pada respons >= 400) dan program terbentuk sekali.
+        $kunci->release();
+        $this->webhook('course.created', $this->course(['id' => 1501, 'title' => 'Kelas Sibuk']))->assertStatus(201);
+        $this->assertSame(1, Program::where('lms_course_id', 1501)->count());
+    }
+
+    public function test_kunci_pembuatan_dilepas_setelah_program_dibuat(): void
+    {
+        $this->webhook('course.created', $this->course(['id' => 1601, 'title' => 'Kelas Satu']))->assertStatus(201);
+
+        $kunci = Cache::lock('lms-program-create', 5);
+        $this->assertTrue($kunci->get(), 'kunci harus sudah dilepas');
+        $kunci->release();
+    }
 }

@@ -6,6 +6,7 @@ use App\Actions\Program\CreateDefaultSchedule;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Program;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -239,6 +240,40 @@ class LmsWebhookController extends Controller
             return $this->updateProgram($course);
         }
 
+        // Pembuatan program LMS jarang terjadi, jadi satu kunci global cukup: menutup (1) dua webhook untuk
+        // kursus yang sama yang lolos pemeriksaan "sudah ada" bersamaan (kolom lms_course_id tidak unik, dan
+        // slug unik tidak lagi menggagalkan duplikat), dan (2) dua kursus berjudul sama yang memilih slug yang sama.
+        $kunci = Cache::lock('lms-program-create', 30);
+        try {
+            $kunci->block(self::LOCK_WAIT_SECONDS);
+        } catch (LockTimeoutException) {
+            Log::warning('LMS Webhook: pembuatan program menunggu kunci terlalu lama', ['lms_course_id' => $course['id']]);
+
+            // Respons >= 400 melepas signature (anti-replay), jadi retry LMS diterima.
+            return response()->json(['error' => 'Busy, please retry'], 503);
+        }
+
+        try {
+            // Pemeriksaan ulang di dalam kunci: webhook lain mungkin baru saja membuat program ini.
+            $sudahAda = Program::where('lms_course_id', $course['id'])->exists();
+
+            if (! $sudahAda) {
+                return $this->buatProgram($course);
+            }
+        } finally {
+            $kunci->release();
+        }
+
+        return $this->updateProgram($course);
+    }
+
+    private const LOCK_WAIT_SECONDS = 2;
+
+    /**
+     * Buat program + jadwal bawaan. Dipanggil hanya dari createProgram() di dalam kunci pembuatan.
+     */
+    private function buatProgram(array $course)
+    {
         $categoryId = $this->getOrCreateLmsCategory($course['category_name'] ?? null);
 
         // Program + jadwal default atomik: jika jadwal gagal dibuat, program ikut batal,
