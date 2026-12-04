@@ -3,6 +3,7 @@
 namespace Tests\Feature\Lms;
 
 use App\Models\Program;
+use App\Models\ProgramSchedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -198,14 +199,97 @@ class LmsWebhookPayloadValidationTest extends TestCase
         $this->webhook('course.archived', ['id' => 1])->assertOk()->assertExactJson(['message' => 'Event ignored']);
     }
 
-    // ---- di luar lingkup: bukti perilaku judul kembar ---------------------------
+    // ---- BL-3: judul kembar menghasilkan slug/link unik -------------------------
 
-    public function test_dua_course_berjudul_sama_bentrok_pada_slug_unik_dan_menjadi_500(): void
+    public function test_dua_course_berjudul_sama_menjadi_dua_program_dengan_slug_dan_link_berbeda(): void
     {
         $this->webhook('course.created', $this->course(['id' => 1001, 'title' => 'Judul Kembar']))->assertStatus(201);
+        $this->webhook('course.created', $this->course(['id' => 1002, 'title' => 'Judul Kembar']))->assertStatus(201);
+        $this->webhook('course.created', $this->course(['id' => 1003, 'title' => 'Judul Kembar']))->assertStatus(201);
 
-        // Bukti saja (BUKAN perilaku yang diinginkan): slug/link unik dari Str::slug(title) bentrok.
-        $this->webhook('course.created', $this->course(['id' => 1002, 'title' => 'Judul Kembar']))->assertStatus(500);
-        $this->assertSame(1, Program::count());
+        $this->assertSame(3, Program::count());
+        $this->assertSame(
+            ['judul-kembar', 'judul-kembar-2', 'judul-kembar-3'],
+            Program::orderBy('lms_course_id')->pluck('slug')->all()
+        );
+        $this->assertSame(
+            ['judul-kembar', 'judul-kembar-2', 'judul-kembar-3'],
+            Program::orderBy('lms_course_id')->pluck('link')->all()
+        );
+        $this->assertSame(3, ProgramSchedule::count(), 'tiap program tetap mendapat jadwal bawaan');
+    }
+
+    public function test_slug_yang_dipakai_program_soft_delete_tidak_dipakai_ulang(): void
+    {
+        $this->webhook('course.created', $this->course(['id' => 1101, 'title' => 'Kelas Lama']))->assertStatus(201);
+        Program::where('lms_course_id', 1101)->firstOrFail()->delete();
+
+        $this->webhook('course.created', $this->course(['id' => 1102, 'title' => 'Kelas Lama']))->assertStatus(201);
+
+        $baru = Program::where('lms_course_id', 1102)->firstOrFail();
+        $this->assertSame('kelas-lama-2', $baru->slug);
+        $this->assertSame('kelas-lama-2', $baru->link);
+    }
+
+    public function test_slug_yang_dipakai_link_program_buatan_admin_tidak_bentrok(): void
+    {
+        Program::forceCreate([
+            'title' => 'Program Manual', 'slug' => 'program-manual-x', 'link' => 'kelas-bentrok',
+            'harga' => 1000, 'harga_dp' => 0, 'content' => 'c', 'image' => 'i.jpg', 'status' => 'active',
+        ]);
+
+        $this->webhook('course.created', $this->course(['id' => 1201, 'title' => 'Kelas Bentrok']))->assertStatus(201);
+
+        $baru = Program::where('lms_course_id', 1201)->firstOrFail();
+        $this->assertSame('kelas-bentrok-2', $baru->slug);
+        $this->assertSame('kelas-bentrok-2', $baru->link);
+    }
+
+    public function test_update_dari_lms_tidak_mengubah_slug_dan_link_yang_sudah_ada(): void
+    {
+        $this->webhook('course.created', $this->course(['id' => 1301, 'title' => 'Kelas Tetap']))->assertStatus(201);
+        $this->webhook('course.created', $this->course(['id' => 1302, 'title' => 'Kelas Tetap']))->assertStatus(201);
+
+        $this->webhook('course.updated', $this->course(['id' => 1302, 'title' => 'Judul Baru Dari LMS', 'price' => 250000]))->assertOk();
+        $this->webhook('course.created', $this->course(['id' => 1302, 'title' => 'Kelas Tetap Dikirim Ulang']))->assertOk();
+
+        $p = Program::where('lms_course_id', 1302)->firstOrFail();
+        $this->assertSame('kelas-tetap-2', $p->slug);
+        $this->assertSame('kelas-tetap-2', $p->link);
+        $this->assertSame(2, Program::count());
+    }
+
+    public function test_judul_tanpa_huruf_latin_tetap_mendapat_slug_tidak_kosong_dan_unik(): void
+    {
+        $this->webhook('course.created', $this->course(['id' => 1401, 'title' => '!!!']))->assertStatus(201);
+        $this->webhook('course.created', $this->course(['id' => 1402, 'title' => '???']))->assertStatus(201);
+
+        $slugs = Program::orderBy('lms_course_id')->pluck('slug')->all();
+        $this->assertNotContains('', $slugs);
+        $this->assertCount(2, array_unique($slugs));
+    }
+
+    public function test_pembuatan_program_menunggu_kunci_dan_menjawab_503_bila_kunci_tidak_dilepas(): void
+    {
+        $kunci = Cache::lock('lms-program-create', 30);
+        $this->assertTrue($kunci->get());
+
+        $this->webhook('course.created', $this->course(['id' => 1501, 'title' => 'Kelas Sibuk']))
+            ->assertStatus(503);
+        $this->assertSame(0, Program::count());
+
+        // Kunci dilepas: LMS me-retry (signature dilepas pada respons >= 400) dan program terbentuk sekali.
+        $kunci->release();
+        $this->webhook('course.created', $this->course(['id' => 1501, 'title' => 'Kelas Sibuk']))->assertStatus(201);
+        $this->assertSame(1, Program::where('lms_course_id', 1501)->count());
+    }
+
+    public function test_kunci_pembuatan_dilepas_setelah_program_dibuat(): void
+    {
+        $this->webhook('course.created', $this->course(['id' => 1601, 'title' => 'Kelas Satu']))->assertStatus(201);
+
+        $kunci = Cache::lock('lms-program-create', 5);
+        $this->assertTrue($kunci->get(), 'kunci harus sudah dilepas');
+        $kunci->release();
     }
 }
