@@ -6,15 +6,15 @@
         'content_name' => 'Form Pendaftaran - ' . $program->title,
         'content_category' => 'registration',
         'content_ids' => [(string) $program->id],
-        'value' => $program->harga,
+        'value' => $program->harga_js,
         'currency' => 'IDR',
     ];
 
     // Get schedule_id from URL parameter
     $selectedScheduleId = request()->query('schedule_id');
 
-    // Harga NULL (belum ditetapkan, mis. kursus LMS tanpa harga) bukan gratis: pendaftaran ditutup di server.
-    $priceUnset = $program->harga === null;
+    // Harga NULL (belum ditetapkan, mis. kursus LMS tanpa harga) atau negatif bukan gratis: pendaftaran ditutup di server.
+    $priceUnset = $program->hasUnsetPrice();
 @endphp
 @section('meta')
     <meta name="csrf-token" content="{{ csrf_token() }}">
@@ -337,8 +337,8 @@
                                         <div class="d-flex gap-3 mb-3">
                                             <input type="radio" class="btn-check" id="success-outlined" autocomplete="off"
                                                 checked name="harga" value="FULL">
-                                            <label class="btn btn-outline-light" for="success-outlined">Full payment {{ $program->harga_label }}</label>
-                                            @if ($program->harga_dp > 10000)
+                                            <label class="btn btn-outline-light" for="success-outlined">{{ $program->isFree() ? 'Gratis (tanpa pembayaran)' : 'Full payment ' . $program->harga_label }}</label>
+                                            @if ($program->harga > 0 && $program->harga_dp > 10000)
                                                 <input type="radio" class="btn-check" id="danger-outlined" autocomplete="off"
                                                     name="harga" value="DP">
                                                 <label class="btn btn-outline-light" for="danger-outlined">DP Down payment
@@ -1197,6 +1197,11 @@
                 return 'Rp ' + Math.ceil(angka).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
             }
 
+            // Harga/total Rp0 tampil "Gratis" (sama dengan label di halaman program)
+            function formatHarga(angka) {
+                return angka <= 0 ? 'Gratis' : formatRupiah(angka);
+            }
+
             function calculateFee(harga) {
                 const selectedMethod = document.querySelector('input[name="payment_method"]:checked');
                 if (!selectedMethod) return 0;
@@ -1262,9 +1267,9 @@
                 const rowDiskon = document.getElementById('row-diskon');
                 const nilaiDiskon = document.getElementById('nilai-diskon');
 
-                if (hargaEl) hargaEl.textContent = formatRupiah(harga);
+                if (hargaEl) hargaEl.textContent = formatHarga(harga);
                 if (feeEl) feeEl.textContent = formatRupiah(adminFee);
-                if (totalEl) totalEl.textContent = formatRupiah(total);
+                if (totalEl) totalEl.textContent = formatHarga(total);
 
                 // Show/hide diskon row
                 if (rowDiskon) {

@@ -18,6 +18,20 @@ abstract class ProgramRequest extends FormRequest
     }
 
     /**
+     * Program gratis (harga 0): harga_dp otomatis 0, walau form mengirim nilai bawaan (500000).
+     * Tanpa ini aturan harga_dp <= harga memblokir simpan program gratis, dan harga_dp yang tersimpan
+     * bisa menagih DP pada program gratis.
+     */
+    protected function prepareForValidation(): void
+    {
+        $harga = $this->input('harga');
+
+        if (is_numeric($harga) && (float) $harga == 0.0) {
+            $this->merge(['harga_dp' => 0]);
+        }
+    }
+
+    /**
      * Aturan bersama; hanya gambar sampul yang berbeda (wajib saat tambah, opsional saat ubah).
      *
      * @return array<string, mixed>
@@ -27,7 +41,16 @@ abstract class ProgramRequest extends FormRequest
         return [
             'title' => 'required',
             // min:0 dan max (muat decimal(14,2)): harga negatif dianggap gratis oleh pendaftaran, jadi ditolak.
-            'harga' => 'required|numeric|min:0|max:999999999999.99',
+            'harga' => [
+                'required', 'numeric', 'min:0', 'max:999999999999.99',
+                // Kolom decimal(14,2): harga positif yang dibulatkan jadi 0.00 (mis. 0.001) akan tersimpan
+                // sebagai Rp0 = gratis. Gratis harus eksplisit (isi 0), sama seperti webhook LMS.
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (is_numeric($value) && (float) $value > 0 && round((float) $value, 2) <= 0) {
+                        $fail('Harga minimal Rp 0,01. Isi 0 bila program gratis.');
+                    }
+                },
+            ],
             'content' => 'required',
             'content_images' => 'nullable|array',
             'content_images.*' => 'nullable|string',
