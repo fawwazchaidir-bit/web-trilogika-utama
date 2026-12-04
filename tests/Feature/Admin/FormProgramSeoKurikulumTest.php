@@ -157,7 +157,7 @@ class FormProgramSeoKurikulumTest extends TestCase
             'kata kunci maks 255' => [['meta_keywords' => str_repeat('a', 256)], 'meta_keywords'],
             'kurikulum bukan json' => [['curriculum' => 'bukan json'], 'curriculum'],
             'kurikulum bukan daftar' => [['curriculum' => '"teks"'], 'curriculum'],
-            'bagian tanpa judul' => [['curriculum' => '[{"materi":[]}]'], 'curriculum'],
+            'judul bagian bukan teks' => [['curriculum' => '[{"title":123,"materi":[]}]'], 'curriculum'],
             'judul bagian terlalu panjang' => [['curriculum' => json_encode([['title' => str_repeat('a', 256), 'materi' => []]])], 'curriculum'],
             'materi tanpa nama' => [['curriculum' => json_encode([['title' => 'M', 'materi' => [['jp' => '2']]]])], 'curriculum'],
             'materi bukan daftar' => [['curriculum' => json_encode([['title' => 'M', 'materi' => 'x']])], 'curriculum'],
@@ -263,5 +263,54 @@ class FormProgramSeoKurikulumTest extends TestCase
             ->assertSee('Modul 1 – Pengantar &quot;Dasar&quot;', false)
             ->assertSee('Materi A / B')
             ->assertSee('Modul 2');
+    }
+
+    // ---- temuan review ------------------------------------------------------------------------------------------
+
+    public function test_halaman_katalog_tidak_memakai_meta_seo_program_yang_bocor_dari_loop(): void
+    {
+        $this->program(['meta_title' => 'META A', 'meta_description' => 'DESC A', 'slug' => 'a', 'link' => 'a']);
+        $this->program(['title' => 'Program B', 'meta_title' => 'META B', 'meta_description' => 'DESC B', 'slug' => 'b', 'link' => 'b']);
+
+        foreach (['/programs', '/programs?sort=oldest'] as $url) {
+            $this->get($url)->assertOk()
+                ->assertDontSee('META A')->assertDontSee('META B')
+                ->assertDontSee('DESC A', false)->assertDontSee('DESC B', false)
+                ->assertSee('<title>'.e(config('app.name')).'</title>', false);
+        }
+    }
+
+    public function test_builder_tidak_mengirim_kurikulum_bila_admin_tidak_mengubahnya(): void
+    {
+        $program = $this->program(['kurikulum' => json_encode(['Bab 1' => ['Materi lama']])]);
+
+        $html = $this->actingAs($this->admin)->get(route('admin.program.edit', $program->id))->assertOk()->getContent();
+
+        // Input tersembunyi non-aktif sampai admin benar-benar menyentuh builder; server mempertahankan data lama.
+        $this->assertMatchesRegularExpression('/<input[^>]*id="curriculum-json"[^>]*\bdisabled\b/', $html);
+        $this->assertStringContainsString('format kurikulum lama', $html);
+    }
+
+    public function test_kurikulum_lama_tidak_terhapus_saat_edit_tanpa_field_curriculum(): void
+    {
+        $lama = ['Bab 1' => ['Materi lama']];
+        $program = $this->program(['kurikulum' => json_encode($lama)]);
+
+        $this->actingAs($this->admin)->put(route('admin.program.update', $program->id), $this->dataUbah())
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame($lama, $program->refresh()->kurikulum);
+    }
+
+    public function test_bagian_tanpa_judul_dan_jp_kosong_tetap_diterima(): void
+    {
+        $program = $this->program();
+        $data = [['title' => '', 'materi' => [['name' => 'Materi X', 'jp' => '']]]];
+
+        $this->actingAs($this->admin)->put(route('admin.program.update', $program->id), $this->dataUbah([
+            'curriculum' => json_encode($data),
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame($data, $program->refresh()->kurikulum);
     }
 }

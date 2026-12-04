@@ -79,7 +79,7 @@ abstract class ProgramRequest extends FormRequest
     private const KURIKULUM_MAKS_MATERI = 100;
 
     /**
-     * Struktur kurikulum: daftar bagian, tiap bagian punya "title" (teks <= 255) dan "materi"
+     * Struktur kurikulum: daftar bagian, tiap bagian punya "title" (teks <= 255, boleh kosong: halaman publik memakai "Section N") dan "materi"
      * (daftar [{name <= 255, jp angka <= 10 karakter}]). Batas jumlah mencegah payload raksasa.
      */
     private function kurikulumStruktur(string $attribute, mixed $value, \Closure $fail): void
@@ -98,7 +98,7 @@ abstract class ProgramRequest extends FormRequest
         }
 
         foreach ($data as $bagian) {
-            if (! is_array($bagian) || ! $this->teksValid($bagian['title'] ?? null, 255)) {
+            if (! is_array($bagian) || ! is_string($bagian['title'] ?? '') || mb_strlen($bagian['title'] ?? '') > 255) {
                 $fail($pesan);
 
                 return;

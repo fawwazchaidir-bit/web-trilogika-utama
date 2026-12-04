@@ -461,6 +461,8 @@
                                         </a>
                                     </div>
                                 @endforeach
+                                {{-- Variabel loop tidak boleh bocor ke layout (header memakai $program untuk meta SEO dan Pixel) --}}
+                                @php unset($program); @endphp
                             </div>
                         @else
                             <!-- Empty State -->

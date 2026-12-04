@@ -4,10 +4,11 @@
 <head>
     <meta charset="utf-8">
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
-    {{-- Meta SEO per program (halaman detail dan daftar program); tanpa isian memakai nilai bawaan situs --}}
-    <title>{{ !empty($program->meta_title ?? null) ? $program->meta_title : config('app.name') }}</title>
-    <meta name="description" content="{{ $program->meta_description ?? '' }}">
-    <meta name="keywords" content="{{ $program->meta_keywords ?? '' }}">
+    {{-- Meta SEO per program, hanya bila $program memang sebuah Program (bukan variabel loop yang bocor); tanpa isian memakai nilai bawaan situs --}}
+    @php($seoProgram = ($program ?? null) instanceof \App\Models\Program ? $program : null)
+    <title>{{ !empty($seoProgram?->meta_title) ? $seoProgram->meta_title : config('app.name') }}</title>
+    <meta name="description" content="{{ $seoProgram?->meta_description ?? '' }}">
+    <meta name="keywords" content="{{ $seoProgram?->meta_keywords ?? '' }}">
     @yield('meta')
 
     <!-- Favicons -->
