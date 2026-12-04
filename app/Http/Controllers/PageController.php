@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Helpers\MetaPixelHelper;
 use App\Models\PesanProgram;
 use Illuminate\Http\Request;
 use App\Models\Card;
@@ -218,7 +219,11 @@ class PageController extends Controller
         }
         $nextSchedule = $program->activeSchedules->first();
 
-        return view('guest.show_program', compact('program', 'nextSchedule'));
+        // Meta Pixel: ViewContent untuk detail program (dirender oleh layouts.front.header)
+        $metaPixelEvent = 'ViewContent';
+        $metaPixelData = MetaPixelHelper::programViewContent($program);
+
+        return view('guest.show_program', compact('program', 'nextSchedule', 'metaPixelEvent', 'metaPixelData'));
     }
 
     public function articles(Request $request)
