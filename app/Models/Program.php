@@ -112,22 +112,41 @@ class Program extends Model
     }
 
     /**
-     * Harga siap tampil. Harga NULL (belum ditetapkan, mis. kursus LMS tanpa harga) bukan gratis,
-     * jadi tidak boleh tampil "Rp 0"; hanya harga 0 eksplisit yang tampil "Rp 0".
+     * Harga belum bisa dipakai: NULL (belum ditetapkan, mis. kursus LMS tanpa harga) atau NEGATIF
+     * (salah ketik/data lama). Keduanya BUKAN gratis; pendaftaran ditolak di server (CreateRegistration).
+     */
+    public function hasUnsetPrice(): bool
+    {
+        return $this->harga === null || (float) $this->harga < 0;
+    }
+
+    /** Program gratis: harga 0 yang eksplisit (NULL dan negatif tidak termasuk). */
+    public function isFree(): bool
+    {
+        return ! $this->hasUnsetPrice() && (float) $this->harga == 0.0;
+    }
+
+    /**
+     * Harga siap tampil. Belum ditetapkan (NULL atau negatif) tampil "Belum ditetapkan", bukan "Rp 0"
+     * atau "Rp -100.000"; hanya harga 0 eksplisit yang tampil "Gratis".
      */
     public function getHargaLabelAttribute(): string
     {
-        if ($this->harga === null) {
+        if ($this->hasUnsetPrice()) {
             return 'Belum ditetapkan';
+        }
+
+        if ($this->isFree()) {
+            return 'Gratis';
         }
 
         return 'Rp '.number_format((float) $this->harga, 0, ',', '.');
     }
 
-    /** Harga untuk disisipkan ke JavaScript (selalu angka valid; NULL jadi 0 karena form pendaftaran ditutup). */
+    /** Harga untuk disisipkan ke JavaScript (selalu angka valid >= 0; belum ditetapkan jadi 0 karena form pendaftaran ditutup). */
     public function getHargaJsAttribute(): int|float|string
     {
-        return $this->harga ?? 0;
+        return $this->hasUnsetPrice() ? 0 : $this->harga;
     }
 
     /**
