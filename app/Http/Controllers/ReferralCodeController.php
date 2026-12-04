@@ -47,7 +47,7 @@ class ReferralCodeController extends Controller
                     return '<span class="text-muted">-</span>';
                 })
                 ->addColumn('action', function ($row) {
-                    $editBtn = '<a href="' . route('referral-code.edit', $row->id) . '" class="btn btn-sm btn-warning" title="Edit"><i class="bi bi-pencil"></i></a>';
+                    $editBtn = '<a href="' . route('admin.referral-code.edit', $row->id) . '" class="btn btn-sm btn-warning" title="Edit"><i class="bi bi-pencil"></i></a>';
                     $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" onclick="deleteReferral(' . $row->id . ')" title="Hapus"><i class="bi bi-trash"></i></button>';
                     $resetPwdBtn = '';
                     if ($row->user) {
@@ -183,7 +183,7 @@ class ReferralCodeController extends Controller
             $message .= " (User sudah ada, role alumni/affiliate dipastikan)";
         }
 
-        return redirect()->route('referral-code.index')
+        return redirect()->route('admin.referral-code.index')
             ->with('success', $message);
     }
 
@@ -265,7 +265,7 @@ public function edit(ReferralCode $referralCode)
         // Sync programs
         $referralCode->programs()->sync($request->programs);
 
-        return redirect()->route('referral-code.index')
+        return redirect()->route('admin.referral-code.index')
             ->with('success', 'Kode referral berhasil diupdate');
     }
 
@@ -280,7 +280,7 @@ public function edit(ReferralCode $referralCode)
             return response()->json(['success' => 'Kode referral berhasil dihapus']);
         }
 
-        return redirect()->route('referral-code.index')
+        return redirect()->route('admin.referral-code.index')
             ->with('success', 'Kode referral berhasil dihapus');
     }
 

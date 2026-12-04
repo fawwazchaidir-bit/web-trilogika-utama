@@ -146,7 +146,7 @@
                                 <div class="card-header d-flex justify-content-between align-items-center">
                                     <h5 class="mb-0"><i class="bi bi-person-lines-fill text-warning me-2"></i>Pendaftaran
                                         Langsung</h5>
-                                    <a href="{{ route('pesan-program.index') }}"
+                                    <a href="{{ route('admin.pesan-program.index') }}"
                                         class="btn btn-sm btn-outline-primary">Lihat Semua</a>
                                 </div>
                                 <div class="card-body">
@@ -174,7 +174,7 @@
                                                     @foreach($pendaftaranNeedAction as $pendaftar)
                                                         <tr>
                                                             <td>
-                                                                <a href="{{ route('pesan-program.show', $pendaftar->id) }}">
+                                                                <a href="{{ route('admin.pesan-program.show', $pendaftar->id) }}">
                                                                     {{ Str::limit($pendaftar->nama ?? $pendaftar->name ?? '-', 20) }}
                                                                 </a>
                                                             </td>
@@ -250,7 +250,7 @@
                             <div class="card h-100">
                                 <div class="card-header d-flex justify-content-between align-items-center">
                                     <h5 class="mb-0"><i class="bi bi-megaphone text-primary me-2"></i>FB Ads Form</h5>
-                                    <a href="{{ route('fbAds.index') }}" class="btn btn-sm btn-outline-primary">Lihat
+                                    <a href="{{ route('admin.fbAds.index') }}" class="btn btn-sm btn-outline-primary">Lihat
                                         Semua</a>
                                 </div>
                                 <div class="card-body">
@@ -273,7 +273,7 @@
                                                                     pesan</span>
                                                             </td>
                                                             <td>
-                                                                <a href="{{ route('fbAds.show', $fb->id) }}"
+                                                                <a href="{{ route('admin.fbAds.show', $fb->id) }}"
                                                                     class="btn btn-xs btn-outline-primary">
                                                                     <i class="bi bi-eye"></i>
                                                                 </a>
@@ -295,7 +295,7 @@
                             <div class="card h-100">
                                 <div class="card-header d-flex justify-content-between align-items-center">
                                     <h5 class="mb-0"><i class="bi bi-award text-success me-2"></i>E-Sertifikat</h5>
-                                    <a href="{{ route('esertif.index') }}" class="btn btn-sm btn-outline-primary">Lihat
+                                    <a href="{{ route('admin.esertif.index') }}" class="btn btn-sm btn-outline-primary">Lihat
                                         Semua</a>
                                 </div>
                                 <div class="card-body">
@@ -321,7 +321,7 @@
                                             @foreach($latestDraftSertif as $sertif)
                                                 <li class="d-flex justify-content-between align-items-center py-1 border-bottom">
                                                     <span>{{ Str::limit($sertif->peserta->nama ?? '-', 20) }}</span>
-                                                    <a href="{{ route('esertif.show', $sertif->id) }}"
+                                                    <a href="{{ route('admin.esertif.show', $sertif->id) }}"
                                                         class="btn btn-xs btn-warning">
                                                         <i class="bi bi-check2"></i> ACC
                                                     </a>

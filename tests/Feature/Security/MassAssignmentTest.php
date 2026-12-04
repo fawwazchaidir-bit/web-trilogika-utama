@@ -425,8 +425,8 @@ class MassAssignmentTest extends TestCase
         $order = $this->pesanan();
 
         $this->actingAs($this->admin())
-            ->put(route('pesan-program.update', $order->id), ['status' => 'paid_full'])
-            ->assertRedirect(route('pesan-program.index'));
+            ->put(route('admin.pesan-program.update', $order->id), ['status' => 'paid_full'])
+            ->assertRedirect(route('admin.pesan-program.index'));
 
         $this->assertSame('paid_full', $order->fresh()->status);
     }
@@ -437,7 +437,7 @@ class MassAssignmentTest extends TestCase
         $order = $this->pesanan(['status' => 'paid_full']);
 
         $this->actingAs($this->admin())
-            ->postJson(route('pesan-program.promote-to-alumni', $order->id))
+            ->postJson(route('admin.pesan-program.promote-to-alumni', $order->id))
             ->assertOk()
             ->assertJson(['success' => true]);
 
@@ -456,7 +456,7 @@ class MassAssignmentTest extends TestCase
         $order = $this->pesanan(['referral_code_id' => $referral->id, 'cashback_amount' => 5000]);
 
         $this->actingAs($this->admin())
-            ->postJson(route('cashback-report.mark-transferred', $order->id))
+            ->postJson(route('admin.cashback-report.mark-transferred', $order->id))
             ->assertOk()
             ->assertJson(['success' => true]);
 
@@ -477,7 +477,7 @@ class MassAssignmentTest extends TestCase
         $this->assertSame('+628123456789', $lead->no_tlp);
 
         $this->actingAs($this->admin())
-            ->postJson(route('fbMessage.update.status', $lead->id))
+            ->postJson(route('admin.fbMessage.update-status', $lead->id))
             ->assertOk();
         $this->assertSame('check', $lead->fresh()->status);
     }

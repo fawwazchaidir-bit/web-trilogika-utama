@@ -16,10 +16,10 @@
                 <div class="card-header">
                     <h3>Manajemen Kode Referral</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <a href="{{ route('referral-code.create') }}" class="btn btn-primary mb-3">
+                    <a href="{{ route('admin.referral-code.create') }}" class="btn btn-primary mb-3">
                         <i class="bi bi-plus-circle"></i> Tambah Kode Referral
                     </a>
-                    <a href="{{ route('cashback-report.index') }}" class="btn btn-info mb-3 ms-2">
+                    <a href="{{ route('admin.cashback-report.index') }}" class="btn btn-info mb-3 ms-2">
                         <i class="bi bi-file-earmark-text"></i> Laporan Cashback
                     </a>
                     <button type="button" class="btn btn-secondary mb-3 ms-2" data-bs-toggle="modal" data-bs-target="#configModal">
@@ -67,7 +67,7 @@
                     <h5 class="modal-title">Konfigurasi Global Referral</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <form action="{{ route('referral-code.update-config') }}" method="POST">
+                <form action="{{ route('admin.referral-code.update-config') }}" method="POST">
                     @csrf
                     <div class="modal-body">
                         <div class="alert alert-info">
@@ -114,7 +114,7 @@
                     processing: true,
                     serverSide: true,
                     ajax: {
-                        url: "{{ route('referral-code.index') }}",
+                        url: "{{ route('admin.referral-code.index') }}",
                         type: 'GET'
                     },
                     columns: [

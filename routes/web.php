@@ -27,17 +27,16 @@ use App\Http\Controllers\TestimonialController;
 use App\Http\Controllers\ReferralCodeController;
 use App\Http\Controllers\PromoCodeController;
 use App\Http\Controllers\CashbackReportController;
+use App\Http\Controllers\Admin\EnrollmentController;
 use App\Http\Controllers\Alumni\AlumniController;
+use App\Http\Controllers\SuratController;
+use App\Http\Controllers\SuratPublicController;
 
-
-// use App\Http\Controllers\CertificateController;
 
 use App\Http\Controllers\ESertifController;
 use App\Http\Controllers\SertifikatKompetensiController;
 use App\Http\Controllers\SertifikatPublicController;
 
-use App\Models\FbMessage;
-use App\Models\Partner;
 use Illuminate\Support\Facades\Route;
 
 
@@ -57,8 +56,6 @@ Route::get('/', [PageController::class, 'home'])->name('page.home');
 Route::get('/contact', [PageController::class, 'contact'])->name('page.contact');
 Route::get('/list_portofolio', [PageController::class, 'list_portofolio'])->name('page.list.portofolio');
 Route::get('/privacy-policy', [PageController::class, 'privacy_policy'])->name('page.privacy_policy');
-// Route::get('/delivery-policy', [PageController::class, 'delivery_policy'])->name('page.delivery_policy');
-// Route::get('/refund-policy', [PageController::class, 'refund_policy'])->name('page.refund_policy');
 
 Route::get('/programs', [PageController::class, 'programs'])->name('page.programs');
 Route::get('/category-program/{category}', [PageController::class, 'categoryProgram'])->name('page.category.program');
@@ -76,8 +73,6 @@ Route::get('/profil-lembaga', [PageController::class, 'profilLembaga'])->name('p
 
 // route meta
 Route::get('/meta/{link}', [PageController::class, 'meta'])->name('page.meta');
-
-
 Route::post('/meta/sukses', [PageController::class, 'metaStore'])->middleware('throttle:public-form')->name('meta.store');
 
 Route::get('/metamassage', function () {
@@ -97,20 +92,6 @@ Route::get('/payment-method', [PageController::class, 'paymentMethod'])->name('p
 Route::get('/gallery', [PageController::class, 'gallery'])->name('page.gallery');
 // API untuk validasi kode promo (publik, tanpa auth)
 Route::post('/api/promo-code/validate', [ReferralCodeController::class, 'validateCode'])->middleware('throttle:promo-check')->name('promo-code.validate');
-// Route::patch('/pay-dp/{pesanProgram}', [PageController::class, 'payDP'])->name('down.payment.program');
-
-// Route::get('/pesan-program/{slug}', [PageController::class, 'pesanProgram'])->name('pesan.program');
-
-// certificate start
-// Route::get('/certificate/{id}/preview', [CertificateController::class, 'preview'])
-//     ->name('certificate.preview');
-
-// Route::get('/certificate/{id}/pdf', [CertificateController::class, 'pdf'])
-//     ->name('certificate.pdf');
-
-// Route::get('/certificate/{id}/verify', [CertificateController::class, 'verify'])
-//     ->name('certificate.verify');
-// certificate end
 
 // socialite auth
 Route::get('auth/{provider}', [SocialiteController::class, 'redirectToProvider'])->whereIn('provider', ['google']);
@@ -132,9 +113,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/bukti-persyaratan', [GuestController::class, 'buktiPersyaratanStore'])->name('bukti.persyaratan.store');
     Route::patch('/bukti-persyaratan', [GuestController::class, 'buktiPersyaratanUpdate'])->name('bukti.persyaratan.update');
 
-    // Route::get('/berkas',[GuestController::class,'berkas'])->name('berkas');
-    // Route::post('/berkas',[GuestController::class,'berkasStore'])->name('berkas.store');
-    // Route::patch('/berkas/{buktiPersyaratan}',[GuestController::class,'berkasUpdate'])->name('berkas.update');
     Route::get('/daftar-sertifikasi', [GuestController::class, 'allSertifikasi'])->name('all.sertifikasi');
     Route::get('/show-sertifikasi/{id}', [GuestController::class, 'showSertifikasi'])->name('show.sertifikasi');
     Route::post('/daftar-sertifikasi', [GuestController::class, 'daftarSertifikasi'])->name('daftar.sertifikasi');
@@ -147,129 +125,129 @@ Route::middleware('auth')->group(function () {
     Route::post('/test/form', [GuestController::class, 'testFormStore'])->name('test.form.store');
 });
 
-Route::middleware(['auth', 'role:admin|super-admin'])->group(function () {
-    Route::resource('/admin/card', CardController::class);
+/*
+|--------------------------------------------------------------------------
+| Admin (/admin/*) — nama route: admin.<modul>.<aksi>
+|--------------------------------------------------------------------------
+| Satu grup: prefix /admin, middleware auth + role admin|super-admin.
+| Urutan pendaftaran dipertahankan: route statis harus lebih dulu dari
+| resource yang punya segmen {param} di posisi yang sama.
+*/
+Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-admin'])->group(function () {
+    Route::resource('card', CardController::class);
 
     // FilePond image upload for program content.
-    // Harus didaftarkan SEBELUM resource admin/program, kalau tidak
+    // Harus didaftarkan SEBELUM resource program, kalau tidak
     // DELETE /admin/program/delete-content-image tertangkap destroy({program}).
-    Route::post('/admin/program/upload-content-image', [ProgramImageController::class, 'upload'])->name('admin.program.upload-content-image');
-    Route::delete('/admin/program/delete-content-image', [ProgramImageController::class, 'delete'])->name('admin.program.delete-content-image');
+    Route::post('program/upload-content-image', [ProgramImageController::class, 'upload'])->name('program.upload-content-image');
+    Route::delete('program/delete-content-image', [ProgramImageController::class, 'delete'])->name('program.delete-content-image');
 
-    Route::resource('/admin/program', ProgramController::class)->names('admin.program');
+    Route::resource('program', ProgramController::class);
 
     // Categories Management
-    Route::resource('/admin/categories', CategoryController::class)->names('admin.categories');
+    Route::resource('categories', CategoryController::class);
+
     // Program Schedules Management (separated UI)
-    Route::get('/admin/program/{program}/schedules', [ProgramScheduleController::class, 'index'])->name('admin.program.schedules.index');
-    Route::get('/admin/program/{program}/schedules/create', [ProgramScheduleController::class, 'create'])->name('admin.program.schedules.create');
-    Route::post('/admin/program/{program}/schedules', [ProgramScheduleController::class, 'store'])->name('admin.program.schedules.store');
-    Route::get('/admin/program-schedules/{schedule}/edit', [ProgramScheduleController::class, 'edit'])->name('admin.program.schedules.edit');
-    Route::patch('/admin/program-schedules/{schedule}', [ProgramScheduleController::class, 'update'])->name('admin.program.schedules.update');
-    Route::delete('/admin/program-schedules/{programSchedule}', [ProgramScheduleController::class, 'destroy'])->name('admin.program.schedules.destroy');
-    Route::get('/admin/program/{program}/json-schedules', [ProgramScheduleController::class, 'getSchedules'])->name('admin.program.schedules.json');
-    Route::resource('/admin/article', ArticleController::class);
+    Route::get('program/{program}/schedules', [ProgramScheduleController::class, 'index'])->name('program.schedules.index');
+    Route::get('program/{program}/schedules/create', [ProgramScheduleController::class, 'create'])->name('program.schedules.create');
+    Route::post('program/{program}/schedules', [ProgramScheduleController::class, 'store'])->name('program.schedules.store');
+    Route::get('program-schedules/{schedule}/edit', [ProgramScheduleController::class, 'edit'])->name('program.schedules.edit');
+    Route::patch('program-schedules/{schedule}', [ProgramScheduleController::class, 'update'])->name('program.schedules.update');
+    Route::delete('program-schedules/{programSchedule}', [ProgramScheduleController::class, 'destroy'])->name('program.schedules.destroy');
+    Route::get('program/{program}/json-schedules', [ProgramScheduleController::class, 'getSchedules'])->name('program.schedules.json');
 
-    Route::resource('/admin/portofolio', PortofolioController::class);
-    Route::post('/admin/pesan-program/export', [PesanProgramController::class, 'export'])->name('pesan.program.export');
-    Route::resource('/admin/pesan-program', PesanProgramController::class);
-    Route::post('/admin/pesan-program/export-to-peserta/{pesanProgram}', [PesanProgramController::class, 'exportToPeserta'])->name('pesan-program.export-to-peserta');
-    Route::post('/admin/pesan-program/promote-to-alumni/{pesanProgram}', [PesanProgramController::class, 'promoteToAlumni'])->name('pesan-program.promote-to-alumni');
+    Route::resource('article', ArticleController::class);
+    Route::resource('portofolio', PortofolioController::class);
 
-    Route::resource('/admin/fbAds', FbAdsController::class);
-    Route::resource('/admin/fbMessage', FbMessageController::class);
-    Route::post('/admin/fbMessage/update-status/{id}', [FbMessageController::class, 'updateStatus'])->name('fbMessage.update.status');
-
-    // SCHEMA
-    Route::patch('/admin/schema-status/{schema}', [SchemaController::class, 'status'])->name('schema.status');
-    Route::get('/admin/schema/get-schema', [SchemaController::class, 'getSchema'])->name('getSchema');
-    Route::resource('/admin/schema', SchemaController::class);
-    // END SCHEMA
-
-    Route::resource('/admin/data-sertifikasi', DataSertifikasiController::class);
-    Route::patch('/admin/update_status_sertifikasi', [DataSertifikasiController::class, 'updateStatus'])->name('update_status_sertifikasi');
-    Route::get('/admin/getDataSertifikasi', [DataSertifikasiController::class, 'getDataSertifikasi'])->name('getdataSertifikasi');
-    Route::get('/admin/downloadPdf/{id}', [DataSertifikasiController::class, 'downloadPdf'])->name('sertifikasi.pdf');
-
-    Route::get('/admin/unit-kompetensi/{schemaId}', [UnitKompetensiController::class, 'index'])->name('unit-kompetensi.index');
-    Route::resource('/admin/unit-kompetensi', UnitKompetensiController::class)->except('index');
-
-    Route::get('/admin/get-user', [UserController::class, 'getUsers'])->name('getUsers');
-    Route::resource('/admin/user', UserController::class);
-
-    Route::get('/admin/pesan-program', [PesanProgramController::class, 'index'])->name('pesan.program.index');
-    Route::resource('/admin/pesan-program', PesanProgramController::class);
-    Route::patch('/admin/pesan-program/update-status/{pesanProgram}', [PesanProgramController::class, 'updateStatus'])->name('pesan-program.update-status');
+    // Pendaftar program (resource ini sebelumnya terdaftar dua kali)
+    Route::post('pesan-program/export', [PesanProgramController::class, 'export'])->name('pesan-program.export');
+    Route::resource('pesan-program', PesanProgramController::class);
+    Route::post('pesan-program/export-to-peserta/{pesanProgram}', [PesanProgramController::class, 'exportToPeserta'])->name('pesan-program.export-to-peserta');
+    Route::post('pesan-program/promote-to-alumni/{pesanProgram}', [PesanProgramController::class, 'promoteToAlumni'])->name('pesan-program.promote-to-alumni');
+    Route::patch('pesan-program/update-status/{pesanProgram}', [PesanProgramController::class, 'updateStatus'])->name('pesan-program.update-status');
 
     // Pendaftaran Webinar (halaman terpisah)
-    Route::get('/admin/pesan-webinar', [PesanProgramController::class, 'webinarIndex'])->name('pesan.webinar.index');
-    Route::post('/admin/pesan-webinar/export', [PesanProgramController::class, 'export'])->name('pesan.webinar.export');
+    Route::get('pesan-webinar', [PesanProgramController::class, 'webinarIndex'])->name('pesan-webinar.index');
+    Route::post('pesan-webinar/export', [PesanProgramController::class, 'export'])->name('pesan-webinar.export');
 
-    Route::resource('admin/partner', PartnerController::class);
+    Route::resource('fbAds', FbAdsController::class);
+    Route::resource('fbMessage', FbMessageController::class);
+    Route::post('fbMessage/update-status/{id}', [FbMessageController::class, 'updateStatus'])->name('fbMessage.update-status');
 
-    Route::resource('admin/testimonial', TestimonialController::class);
+    // SCHEMA
+    Route::patch('schema-status/{schema}', [SchemaController::class, 'status'])->name('schema.status');
+    Route::get('schema/get-schema', [SchemaController::class, 'getSchema'])->name('schema.get-schema');
+    Route::resource('schema', SchemaController::class);
+    // END SCHEMA
 
+    Route::resource('data-sertifikasi', DataSertifikasiController::class);
+    Route::patch('update_status_sertifikasi', [DataSertifikasiController::class, 'updateStatus'])->name('data-sertifikasi.update-status');
+    Route::get('getDataSertifikasi', [DataSertifikasiController::class, 'getDataSertifikasi'])->name('data-sertifikasi.data');
+    Route::get('downloadPdf/{id}', [DataSertifikasiController::class, 'downloadPdf'])->name('data-sertifikasi.pdf');
 
+    Route::get('unit-kompetensi/{schemaId}', [UnitKompetensiController::class, 'index'])->name('unit-kompetensi.index');
+    Route::resource('unit-kompetensi', UnitKompetensiController::class)->except('index');
+
+    Route::get('get-user', [UserController::class, 'getUsers'])->name('user.data');
+    Route::resource('user', UserController::class);
+
+    Route::resource('partner', PartnerController::class);
+    Route::resource('testimonial', TestimonialController::class);
 
     // Peserta Management
-    Route::resource('/admin/peserta', PesertaController::class);
+    Route::resource('peserta', PesertaController::class);
 
     // Kode Promo/Referral Management
-    Route::resource('/admin/referral-code', ReferralCodeController::class)
-        ->except(['show']);
-    Route::post('/admin/referral-code-config', [ReferralCodeController::class, 'updateConfiguration'])->name('referral-code.update-config');
-    Route::get('/admin/referral-code-cashback-report', [ReferralCodeController::class, 'cashbackReport'])->name('referral-code.cashback-report');
-    Route::post('/admin/referral-code-toggle-transfer/{id}', [ReferralCodeController::class, 'toggleCashbackTransferred'])->name('referral-code.toggle-transfer');
-    Route::post('/admin/alumni-reset-password/{userId}', [ReferralCodeController::class, 'resetAlumniPassword'])->name('alumni.reset-password');
+    Route::resource('referral-code', ReferralCodeController::class)->except(['show']);
+    Route::post('referral-code-config', [ReferralCodeController::class, 'updateConfiguration'])->name('referral-code.update-config');
+    Route::get('referral-code-cashback-report', [ReferralCodeController::class, 'cashbackReport'])->name('referral-code.cashback-report');
+    Route::post('referral-code-toggle-transfer/{id}', [ReferralCodeController::class, 'toggleCashbackTransferred'])->name('referral-code.toggle-transfer');
+    Route::post('alumni-reset-password/{userId}', [ReferralCodeController::class, 'resetAlumniPassword'])->name('alumni.reset-password');
 
     // Kode Promo Management (Diskon)
-    Route::resource('/admin/promo-code', PromoCodeController::class);
-    Route::post('/admin/promo-code/validate', [PromoCodeController::class, 'validateCode'])->name('promo-code.validate-admin');
+    Route::resource('promo-code', PromoCodeController::class);
+    Route::post('promo-code/validate', [PromoCodeController::class, 'validateCode'])->name('promo-code.validate');
 
     // Laporan Cashback
-    Route::get('/admin/cashback-report', [CashbackReportController::class, 'index'])->name('cashback-report.index');
-    Route::get('/admin/cashback-report/summary-data', [CashbackReportController::class, 'summaryData'])->name('cashback-report.summary-data');
-    Route::get('/admin/cashback-report/{referralCode}', [CashbackReportController::class, 'detail'])->name('cashback-report.detail');
-    Route::get('/admin/cashback-report/{referralCode}/transactions-data', [CashbackReportController::class, 'transactionsData'])->name('cashback-report.transactions-data');
-    Route::post('/admin/cashback-report/mark-transferred/{pesanProgram}', [CashbackReportController::class, 'markTransferred'])->name('cashback-report.mark-transferred');
-    Route::post('/admin/cashback-report/{referralCode}/mark-all-transferred', [CashbackReportController::class, 'markAllTransferred'])->name('cashback-report.mark-all-transferred');
+    Route::get('cashback-report', [CashbackReportController::class, 'index'])->name('cashback-report.index');
+    Route::get('cashback-report/summary-data', [CashbackReportController::class, 'summaryData'])->name('cashback-report.summary-data');
+    Route::get('cashback-report/{referralCode}', [CashbackReportController::class, 'detail'])->name('cashback-report.detail');
+    Route::get('cashback-report/{referralCode}/transactions-data', [CashbackReportController::class, 'transactionsData'])->name('cashback-report.transactions-data');
+    Route::post('cashback-report/mark-transferred/{pesanProgram}', [CashbackReportController::class, 'markTransferred'])->name('cashback-report.mark-transferred');
+    Route::post('cashback-report/{referralCode}/mark-all-transferred', [CashbackReportController::class, 'markAllTransferred'])->name('cashback-report.mark-all-transferred');
 
     // E-Sertifikat Management (CRUD - accessible by admin)
-    Route::resource('/admin/esertif', ESertifController::class);
-    Route::get('/admin/esertif/{id}/preview', [ESertifController::class, 'preview'])->name('esertif.preview');
-    Route::get('/admin/esertif/{id}/download', [ESertifController::class, 'download'])->name('esertif.download');
-    Route::get('/admin/esertif/bulk/create', [ESertifController::class, 'bulkCreate'])->name('esertif.bulk.create');
-    Route::post('/admin/esertif/bulk/store', [ESertifController::class, 'bulkStore'])->name('esertif.bulk.store');
+    Route::resource('esertif', ESertifController::class);
+    Route::get('esertif/{id}/preview', [ESertifController::class, 'preview'])->name('esertif.preview');
+    Route::get('esertif/{id}/download', [ESertifController::class, 'download'])->name('esertif.download');
+    Route::get('esertif/bulk/create', [ESertifController::class, 'bulkCreate'])->name('esertif.bulk.create');
+    Route::post('esertif/bulk/store', [ESertifController::class, 'bulkStore'])->name('esertif.bulk.store');
 
     // Sertifikat Kompetensi Management
-    Route::get('/admin/sertifikat-kompetensi/settings', [SertifikatKompetensiController::class, 'getSettings'])->name('sertifikat-kompetensi.settings.get');
-    Route::post('/admin/sertifikat-kompetensi/settings', [SertifikatKompetensiController::class, 'saveSettings'])->name('sertifikat-kompetensi.settings.save');
-    Route::resource('/admin/sertifikat-kompetensi', SertifikatKompetensiController::class);
-    Route::get('/admin/sertifikat-kompetensi/{id}/preview', [SertifikatKompetensiController::class, 'preview'])->name('sertifikat-kompetensi.preview');
-    Route::get('/admin/sertifikat-kompetensi/{id}/download', [SertifikatKompetensiController::class, 'download'])->name('sertifikat-kompetensi.download');
+    Route::get('sertifikat-kompetensi/settings', [SertifikatKompetensiController::class, 'getSettings'])->name('sertifikat-kompetensi.settings.get');
+    Route::post('sertifikat-kompetensi/settings', [SertifikatKompetensiController::class, 'saveSettings'])->name('sertifikat-kompetensi.settings.save');
+    Route::resource('sertifikat-kompetensi', SertifikatKompetensiController::class);
+    Route::get('sertifikat-kompetensi/{id}/preview', [SertifikatKompetensiController::class, 'preview'])->name('sertifikat-kompetensi.preview');
+    Route::get('sertifikat-kompetensi/{id}/download', [SertifikatKompetensiController::class, 'download'])->name('sertifikat-kompetensi.download');
 
     // LMS Enrollment Management
-    Route::get('/admin/enrollment', [App\Http\Controllers\Admin\EnrollmentController::class, 'index'])->name('admin.enrollment.index');
-    Route::post('/admin/enrollment', [App\Http\Controllers\Admin\EnrollmentController::class, 'store'])->name('admin.enrollment.store');
-    Route::post('/admin/enrollment/reset-password', [App\Http\Controllers\Admin\EnrollmentController::class, 'resetPassword'])->name('admin.enrollment.reset-password');
+    Route::get('enrollment', [EnrollmentController::class, 'index'])->name('enrollment.index');
+    Route::post('enrollment', [EnrollmentController::class, 'store'])->name('enrollment.store');
+    Route::post('enrollment/reset-password', [EnrollmentController::class, 'resetPassword'])->name('enrollment.reset-password');
 
     // Surat Management (Admin & Super Admin can CRUD, but only Super Admin can Publish)
-    Route::post('/admin/surat/check-nomor', [App\Http\Controllers\SuratController::class, 'checkNomor'])->name('surat.check-nomor');
-    Route::resource('/admin/surat', App\Http\Controllers\SuratController::class);
-    Route::get('/admin/surat/{id}/preview', [App\Http\Controllers\SuratController::class, 'preview'])->name('surat.preview');
-    Route::get('/admin/surat/{id}/download', [App\Http\Controllers\SuratController::class, 'download'])->name('surat.download');
-});
+    Route::post('surat/check-nomor', [SuratController::class, 'checkNomor'])->name('surat.check-nomor');
+    Route::resource('surat', SuratController::class);
+    Route::get('surat/{id}/preview', [SuratController::class, 'preview'])->name('surat.preview');
+    Route::get('surat/{id}/download', [SuratController::class, 'download'])->name('surat.download');
 
-// Super Admin Only - ACC/Publish Sertifikat
-Route::middleware(['auth', 'role:super-admin'])->group(function () {
-    Route::post('/admin/esertif/{id}/publish', [ESertifController::class, 'publish'])->name('esertif.publish');
-    Route::post('/admin/sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
-
-    // Surat Management (Super Admin Only - Publish Access)
-    Route::post('/admin/surat/{id}/publish', [App\Http\Controllers\SuratController::class, 'publish'])->name('surat.publish');
-
-    // User Role Management (Super Admin Only)
-    Route::patch('/admin/user/{id}/update-role', [UserController::class, 'updateRole'])->name('user.update-role');
+    // Super Admin Only - ACC/Publish Sertifikat, publish surat, kelola role user
+    Route::middleware('role:super-admin')->group(function () {
+        Route::post('esertif/{id}/publish', [ESertifController::class, 'publish'])->name('esertif.publish');
+        Route::post('sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
+        Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->name('surat.publish');
+        Route::patch('user/{id}/update-role', [UserController::class, 'updateRole'])->name('user.update-role');
+    });
 });
 
 // Public Certificate Routes (no auth required)
@@ -279,14 +257,13 @@ Route::get('/sertifikat/scanner', [SertifikatPublicController::class, 'scanner']
 Route::get('/api/sertifikat/validate/{uuid}', [SertifikatPublicController::class, 'validateApi'])->name('sertifikat.validate.api');
 
 // Public Surat Verification (no auth required)
-Route::get('/surat/verify/{uuid}', [App\Http\Controllers\SuratPublicController::class, 'verify'])->name('surat.verify');
-Route::get('/surat/verify/{uuid}/render', [App\Http\Controllers\SuratPublicController::class, 'renderPDF'])->name('surat.verify.render');
-Route::get('/api/surat/verify/{uuid}', [App\Http\Controllers\SuratPublicController::class, 'verifyApi'])->name('surat.verify.api');
+Route::get('/surat/verify/{uuid}', [SuratPublicController::class, 'verify'])->name('surat.verify');
+Route::get('/surat/verify/{uuid}/render', [SuratPublicController::class, 'renderPDF'])->name('surat.verify.render');
+Route::get('/api/surat/verify/{uuid}', [SuratPublicController::class, 'verifyApi'])->name('surat.verify.api');
 
 Route::get('/program/{slug}', [PageController::class, 'programSlug'])->name('program.slug');
 Route::get('/article/{slug}', [PageController::class, 'articleSlug'])->name('article.slug');
 Route::get('/portofolio/{slug}', [PageController::class, 'portofolioSlug'])->name('portofolio.slug');
-// Route::get('/data/create', 'DataController@create')->name('data.create');
 
 require __DIR__ . '/auth.php';
 

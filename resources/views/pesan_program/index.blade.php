@@ -74,7 +74,7 @@
     <div class="modal fade text-left" id="default" tabindex="-1" role="dialog" aria-labelledby="myModalLabel1"
         aria-hidden="true">
         <div class="modal-dialog modal-dialog-scrollable" role="document">
-            <form action="{{ route('pesan.program.export') }}" method="POST">
+            <form action="{{ route('admin.pesan-program.export') }}" method="POST">
                 @csrf
                 <div class="modal-content">
                     <div class="modal-header">
@@ -248,7 +248,7 @@
                 if (!confirm('Export data pendaftar ini ke tabel peserta?')) return;
 
                 $.ajax({
-                    url: '{{ route("pesan-program.export-to-peserta", [":id"]) }}'.replace(':id', id),
+                    url: '{{ route("admin.pesan-program.export-to-peserta", [":id"]) }}'.replace(':id', id),
                     type: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
@@ -276,7 +276,7 @@
                 if (!confirm('Jadikan peserta ini sebagai Alumni? Akun user akan dibuat/diaktifkan.')) return;
 
                 $.ajax({
-                    url: '{{ route("pesan-program.promote-to-alumni", [":id"]) }}'.replace(':id', id),
+                    url: '{{ route("admin.pesan-program.promote-to-alumni", [":id"]) }}'.replace(':id', id),
                     type: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
@@ -317,7 +317,7 @@
 
                 // Kirim permintaan AJAX untuk memperbarui status
                 $.ajax({
-                    url: '{{ route("pesan-program.update-status", ":id") }}'.replace(':id', id),
+                    url: '{{ route("admin.pesan-program.update-status", ":id") }}'.replace(':id', id),
                     type: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': '{{ csrf_token() }}',

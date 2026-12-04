@@ -20,19 +20,19 @@
                     <h5 class="card-title">{{ $sertifikat->no_sertifikat }}</h5>
                     <div>
                             @if($sertifikat->status == 'published')
-                                <a href="{{ route('esertif.preview', $sertifikat->id) }}"
+                                <a href="{{ route('admin.esertif.preview', $sertifikat->id) }}"
                                    class="btn btn-success"
                                    target="_blank">
                                     <i class="bi bi-file-earmark-text"></i> Preview
                                 </a>
-                                <a href="{{ route('esertif.download', $sertifikat->id) }}"
+                                <a href="{{ route('admin.esertif.download', $sertifikat->id) }}"
                                    class="btn btn-primary">
                                     <i class="bi bi-download"></i> Download PDF
                                 </a>
                             @else
                                 <button class="btn btn-secondary" disabled>Draft (Belum Published)</button>
                             @endif
-                        <a href="{{ route('esertif.edit', $sertifikat->id) }}"
+                        <a href="{{ route('admin.esertif.edit', $sertifikat->id) }}"
                            class="btn btn-warning">
                             <i class="bi bi-pencil"></i> Edit
                         </a>
@@ -179,7 +179,7 @@
                 </div>
 
                 <div class="mt-4">
-                    <a href="{{ route('esertif.index') }}" class="btn btn-secondary">
+                    <a href="{{ route('admin.esertif.index') }}" class="btn btn-secondary">
                         <i class="bi bi-arrow-left"></i> Kembali
                     </a>
                 </div>

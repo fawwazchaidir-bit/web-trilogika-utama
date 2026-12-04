@@ -164,8 +164,8 @@ class PesanProgramController extends Controller
             ->addColumn('action', function ($row) {
                 $button = '
                 <div class="btn-group" role="group" aria-label="Actions">
-                    <a href="' . route('pesan-program.show', $row->id) . '" class="btn icon btn-primary"><i class="bi bi-eye"></i></a>
-                    <a href="' . route('pesan-program.edit', $row->id) . '" class="btn icon btn-warning"><i class="bi bi-pencil"></i></a>';
+                    <a href="' . route('admin.pesan-program.show', $row->id) . '" class="btn icon btn-primary"><i class="bi bi-eye"></i></a>
+                    <a href="' . route('admin.pesan-program.edit', $row->id) . '" class="btn icon btn-warning"><i class="bi bi-pencil"></i></a>';
 
                 // Tombol delete hanya untuk super-admin
                 if (auth()->user()->hasRole('super-admin')) {
@@ -277,18 +277,18 @@ class PesanProgramController extends Controller
         //     $pesanProgram->tags()->sync($tagIds);
         // }
 
-        return redirect()->route('pesan-program.index')->with('success', 'Program berhasil diperbarui');
+        return redirect()->route('admin.pesan-program.index')->with('success', 'Program berhasil diperbarui');
     }
     public function destroy(PesanProgram $pesanProgram)
     {
         // Hanya super-admin yang boleh menghapus data pendaftaran
         if (!auth()->user()->hasRole('super-admin')) {
-            return redirect()->route('pesan-program.index')
+            return redirect()->route('admin.pesan-program.index')
                 ->with('error', 'Anda tidak memiliki izin untuk menghapus data pendaftaran.');
         }
 
         $pesanProgram->delete();
-        return redirect()->route('pesan-program.index')->with('success', 'Program berhasil di hapus');
+        return redirect()->route('admin.pesan-program.index')->with('success', 'Program berhasil di hapus');
     }
 
     public function export(Request $request)

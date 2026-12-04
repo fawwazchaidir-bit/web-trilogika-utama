@@ -29,7 +29,7 @@ class PesertaController extends Controller
                     return $badges[$row->status] ?? '<span class="badge bg-secondary">-</span>';
                 })
                 ->addColumn('action', function ($row) {
-                    $editBtn = '<a href="' . route('peserta.edit', $row->id) . '" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>';
+                    $editBtn = '<a href="' . route('admin.peserta.edit', $row->id) . '" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>';
                     $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" onclick="deletePeserta(' . $row->id . ')"><i class="bi bi-trash"></i></button>';
                     $programId = $row->program_id ?? '';
                     $sertifBtn = '<button type="button" class="btn btn-sm btn-info btn-submit-sertif" data-id="' . $row->id . '" data-nama="' . $row->nama . '" data-program-id="' . $programId . '" title="Pengajuan E-Sertifikat (Pelatihan)"><i class="bi bi-file-earmark-plus"></i></button>';
@@ -78,7 +78,7 @@ class PesertaController extends Controller
 
         Peserta::create($validated);
 
-        return redirect()->route('peserta.index')
+        return redirect()->route('admin.peserta.index')
             ->with('success', 'Peserta berhasil ditambahkan');
     }
 
@@ -131,7 +131,7 @@ class PesertaController extends Controller
 
         $pesertum->update($validated);
 
-        return redirect()->route('peserta.index')
+        return redirect()->route('admin.peserta.index')
             ->with('success', 'Peserta berhasil diupdate');
     }
 
@@ -143,7 +143,7 @@ class PesertaController extends Controller
             return response()->json(['success' => 'Peserta berhasil dihapus']);
         }
 
-        return redirect()->route('peserta.index')
+        return redirect()->route('admin.peserta.index')
             ->with('success', 'Peserta berhasil dihapus');
     }
 }

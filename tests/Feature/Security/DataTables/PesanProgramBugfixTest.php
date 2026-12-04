@@ -71,8 +71,8 @@ class PesanProgramBugfixTest extends TestCase
         $order = $this->pesanan();
 
         $this->actingAs($this->admin)
-            ->patch(route('pesan-program.update', $order), ['status' => $status])
-            ->assertRedirect(route('pesan-program.index'))
+            ->patch(route('admin.pesan-program.update', $order), ['status' => $status])
+            ->assertRedirect(route('admin.pesan-program.index'))
             ->assertSessionHasNoErrors();
 
         $this->assertSame($status, $order->fresh()->status);
@@ -96,8 +96,8 @@ class PesanProgramBugfixTest extends TestCase
         $order = $this->pesanan();
 
         $this->actingAs($this->admin)
-            ->from(route('pesan-program.edit', $order))
-            ->patch(route('pesan-program.update', $order), ['status' => $status])
+            ->from(route('admin.pesan-program.edit', $order))
+            ->patch(route('admin.pesan-program.update', $order), ['status' => $status])
             ->assertSessionHasErrors('status');
 
         $this->assertSame('process_full', $order->fresh()->status);
@@ -108,7 +108,7 @@ class PesanProgramBugfixTest extends TestCase
         $order = $this->pesanan();
 
         $this->actingAs($this->admin)
-            ->patch(route('pesan-program.update', $order), ['status' => ['paid_full']])
+            ->patch(route('admin.pesan-program.update', $order), ['status' => ['paid_full']])
             ->assertSessionHasErrors('status');
 
         $this->assertSame('process_full', $order->fresh()->status);
@@ -122,14 +122,14 @@ class PesanProgramBugfixTest extends TestCase
         ]);
         $order = $this->pesanan(['promo_code_id' => $promo->id]);
 
-        $this->actingAs($this->admin)->patch(route('pesan-program.update', $order), ['status' => 'paid_full'])
-            ->assertRedirect(route('pesan-program.index'));
+        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'paid_full'])
+            ->assertRedirect(route('admin.pesan-program.index'));
         $this->assertSame(1, $promo->fresh()->used_count);
 
         // Admin mengubah-ubah lagi: kuota tidak boleh bertambah dua kali
-        $this->actingAs($this->admin)->patch(route('pesan-program.update', $order), ['status' => 'paid_dp']);
-        $this->actingAs($this->admin)->patch(route('pesan-program.update', $order), ['status' => 'canceled']);
-        $this->actingAs($this->admin)->patch(route('pesan-program.update', $order), ['status' => 'paid_full']);
+        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'paid_dp']);
+        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'canceled']);
+        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'paid_full']);
         $this->assertSame(1, $promo->fresh()->used_count);
     }
 
@@ -141,7 +141,7 @@ class PesanProgramBugfixTest extends TestCase
         ]);
         $order = $this->pesanan(['promo_code_id' => $promo->id]);
 
-        $this->actingAs($this->admin)->patch(route('pesan-program.update', $order), ['status' => 'lunas']);
+        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'lunas']);
 
         $this->assertSame(0, $promo->fresh()->used_count);
     }
@@ -155,8 +155,8 @@ class PesanProgramBugfixTest extends TestCase
         $order = $this->pesanan();
 
         $this->actingAs($this->admin)
-            ->delete(route('pesan-program.destroy', $order))
-            ->assertRedirect(route('pesan-program.index'))
+            ->delete(route('admin.pesan-program.destroy', $order))
+            ->assertRedirect(route('admin.pesan-program.index'))
             ->assertSessionHas('success');
 
         $this->assertSoftDeleted($order);
@@ -169,8 +169,8 @@ class PesanProgramBugfixTest extends TestCase
         $admin->assignRole('admin');
 
         $this->actingAs($admin)
-            ->delete(route('pesan-program.destroy', $order))
-            ->assertRedirect(route('pesan-program.index'))
+            ->delete(route('admin.pesan-program.destroy', $order))
+            ->assertRedirect(route('admin.pesan-program.index'))
             ->assertSessionHas('error');
 
         $this->assertNotSoftDeleted($order);
@@ -182,7 +182,7 @@ class PesanProgramBugfixTest extends TestCase
 
     public static function endpointExport(): array
     {
-        return ['PBK' => ['pesan.program.export'], 'webinar' => ['pesan.webinar.export']];
+        return ['PBK' => ['admin.pesan-program.export'], 'webinar' => ['admin.pesan-webinar.export']];
     }
 
     /** @dataProvider endpointExport */
@@ -237,7 +237,7 @@ class PesanProgramBugfixTest extends TestCase
         Excel::fake();
 
         $this->actingAs($this->admin)
-            ->post(route('pesan.program.export'), ['start_date' => '2026-11-15', 'end_date' => '2026-11-15'])
+            ->post(route('admin.pesan-program.export'), ['start_date' => '2026-11-15', 'end_date' => '2026-11-15'])
             ->assertSessionHasNoErrors();
 
         Excel::assertDownloaded('pesan_program2026-11-15_2026-11-15.xlsx');
@@ -252,7 +252,7 @@ class PesanProgramBugfixTest extends TestCase
         $iklan = FbAds::create(['title' => 'Iklan', 'price' => 1, 'image' => 'a.jpg', 'pixels' => '1', 'link' => 'https://example.com/x']);
         $pesan = FbMessage::unguarded(fn () => FbMessage::create(['fbads_id' => $iklan->id, 'name' => 'Lead Rahasia', 'no_tlp' => '628111', 'instansi' => 'PT Rahasia']));
 
-        $response = $this->actingAs($this->admin)->get(route('fbMessage.show', $pesan));
+        $response = $this->actingAs($this->admin)->get(route('admin.fbMessage.show', $pesan));
 
         $response->assertNotFound();
         $this->assertStringNotContainsString('Lead Rahasia', $response->getContent());

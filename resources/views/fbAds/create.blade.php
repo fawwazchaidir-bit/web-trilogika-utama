@@ -17,7 +17,7 @@
             <h4 class="card-title">New FbAds</h4>
         </div>
         <div class="card-body">
-            <form id="form" action="{{ route('fbAds.store') }}" method="post" enctype="multipart/form-data">
+            <form id="form" action="{{ route('admin.fbAds.store') }}" method="post" enctype="multipart/form-data">
                 @csrf
                 @method('POST')
 

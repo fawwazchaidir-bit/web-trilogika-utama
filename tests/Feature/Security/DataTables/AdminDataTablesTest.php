@@ -215,8 +215,8 @@ class AdminDataTablesTest extends TestCase
     public static function kontenProvider(): array
     {
         return [
-            'artikel' => ['/admin/article', Article::class, 'article.edit'],
-            'portofolio' => ['/admin/portofolio', Portofolio::class, 'portofolio.edit'],
+            'artikel' => ['/admin/article', Article::class, 'admin.article.edit'],
+            'portofolio' => ['/admin/portofolio', Portofolio::class, 'admin.portofolio.edit'],
         ];
     }
 
@@ -293,7 +293,7 @@ class AdminDataTablesTest extends TestCase
         $this->assertStringContainsString('bi-eye"', $rows[0]['action']);
         $this->assertStringContainsString('btn-secondary updateStatusBtn', $rows[1]['action']);
         $this->assertStringContainsString('bi-eye-slash', $rows[1]['action']);
-        $this->assertStringContainsString(route('unit-kompetensi.index', $rows[0]['id']), $rows[0]['action']);
+        $this->assertStringContainsString(route('admin.unit-kompetensi.index', $rows[0]['id']), $rows[0]['action']);
 
         $this->assertSame([5, 6, 7, 8], array_column($this->ambilDt('/admin/schema/get-schema', $this->paramDt($kolom, 4, 4, '', 0, 'desc'))->json('data'), 'DT_RowIndex'));
 
@@ -335,7 +335,7 @@ class AdminDataTablesTest extends TestCase
         // Alumni-12 aktif (genap), Alumni-13 nonaktif
         $this->assertSame('<span class="badge bg-secondary">Nonaktif</span>', $rows[0]['status']);
         $this->assertSame('<span class="badge bg-success">Aktif</span>', $rows[1]['status']);
-        $this->assertStringContainsString(route('testimonial.edit', $rows[0]['id']), $rows[0]['action']);
+        $this->assertStringContainsString(route('admin.testimonial.edit', $rows[0]['id']), $rows[0]['action']);
         $this->assertStringContainsString('deleteTestimonial('.$rows[0]['id'].')', $rows[0]['action']);
 
         $this->assertSame([11, 12, 13], array_column($this->ambilDt('/admin/testimonial', $this->paramDt($this->kolomTestimoni(), 10, 5))->json('data'), 'DT_RowIndex'));
