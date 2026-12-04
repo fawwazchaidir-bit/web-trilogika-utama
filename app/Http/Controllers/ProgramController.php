@@ -52,7 +52,13 @@ class ProgramController extends Controller
     {
         $files = $this->images->store(null, $request->uploadedImage(), $request->uploadedRundown());
 
-        $program = Program::create($request->programAttributes('online') + $files);
+        try {
+            $program = Program::create($request->programAttributes('online') + $files);
+        } catch (\Throwable $e) {
+            $this->images->discardNew(['image' => null, 'rundown' => null], $files);
+
+            throw $e;
+        }
 
         // Auto-create Self-Paced schedule for LMS-linked programs
         if ($request->hasLmsCourse()) {
@@ -83,10 +89,21 @@ class ProgramController extends Controller
      */
     public function update(UpdateProgramRequest $request, Program $program)
     {
+        $before = ['image' => $program->image, 'rundown' => $program->rundown];
         $files = $this->images->store($program, $request->uploadedImage(), $request->uploadedRundown());
 
-        // Update program termasuk kurikulum
-        $program->update($request->programAttributes($program->tipe_pelaksanaan) + $files);
+        // Urutan aman: berkas baru tersimpan -> database diperbarui -> baru berkas lama dihapus.
+        // Bila pembaruan gagal, berkas baru dibuang dan sampul lama tetap dirujuk.
+        try {
+            // Update program termasuk kurikulum
+            $program->update($request->programAttributes($program->tipe_pelaksanaan) + $files);
+        } catch (\Throwable $e) {
+            $this->images->discardNew($before, $files);
+
+            throw $e;
+        }
+
+        $this->images->deleteReplaced($before, $files);
 
         // Auto-create Self-Paced schedule for LMS-linked programs (if not exists)
         if ($request->hasLmsCourse()) {
