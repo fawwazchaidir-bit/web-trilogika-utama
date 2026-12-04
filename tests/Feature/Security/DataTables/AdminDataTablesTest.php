@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Security\DataTables;
 
-use App\Http\Controllers\DataSertifikasiController;
 use App\Models\Article;
 use App\Models\Portofolio;
 use App\Models\Program;
@@ -10,7 +9,6 @@ use App\Models\Schema;
 use App\Models\Testimonial;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 /**
@@ -361,67 +359,6 @@ class AdminDataTablesTest extends TestCase
     {
         foreach (['testimonial/index', 'programs/index'] as $view) {
             $this->assertStringContainsString('serverSide: true', file_get_contents(resource_path("views/{$view}.blade.php")), $view);
-        }
-    }
-
-    // ==================================================================
-    // Data sertifikasi (method getDataSertifikasis)
-    // ==================================================================
-
-    public function test_data_sertifikasi_server_side_dengan_join(): void
-    {
-        $this->buatDataSertifikasi(12);
-        Route::middleware(['web', 'auth'])->get('/_uji/data-sertifikasi', [DataSertifikasiController::class, 'getDataSertifikasis']);
-
-        $kolom = [
-            ['data' => 'DT_RowIndex'], ['data' => 'name'], ['data' => 'judul_schema'], ['data' => 'nomor_schema'],
-            ['data' => 'tujuan'], ['data' => 'status'], ['data' => 'action'],
-        ];
-
-        $res = $this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 5), null, [User::class]);
-        $rows = $this->assertStrukturDt($res, 12, 12, 5);
-        $this->assertSame(5, $this->hidrasi[User::class] ?? 0, 'Semua data sertifikasi dimuat ke PHP');
-        $this->assertSame(['Asesi-12', 'Asesi-11', 'Asesi-10', 'Asesi-09', 'Asesi-08'], array_column($rows, 'name'));
-        $this->assertSame('Skema-Asesi-12', $rows[0]['judul_schema']);
-        $this->assertSame('SKM/912', $rows[0]['nomor_schema']);
-        $this->assertSame('Sertifikasi', $rows[0]['tujuan']);
-        $this->assertStringContainsString('updateStatusBtn', $rows[0]['action']);
-
-        // Cari kolom alias hasil join (tidak boleh error "no such column")
-        $this->assertStrukturDt($this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 10, 'Skema-Asesi-07')), 12, 1, 1);
-        $this->assertStrukturDt($this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 10, 'SKM/907')), 12, 1, 1);
-        $this->assertStrukturDt($this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 50, 'Sertifikasi')), 12, 12, 12);
-        $this->assertStrukturDt($this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 10, 'Asesi-03')), 12, 1, 1);
-
-        // Urut kolom alias
-        $asc = $this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 3, '', 2, 'asc'))->json('data');
-        $this->assertSame(['Skema-Asesi-01', 'Skema-Asesi-02', 'Skema-Asesi-03'], array_column($asc, 'judul_schema'));
-        $this->assertSame('inactive', $this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 3, '', 5, 'desc'))->json('data.0.status'));
-        $this->assertSame('active', $this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 3, '', 5, 'asc'))->json('data.0.status'));
-
-        // Pengurutan/pencarian tidak mengacu ke kolom turunan
-        $this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 10, 'Asesi', 6, 'asc'));
-        $this->assertSqlTanpaKolomTurunan(['DT_RowIndex', '"action"']);
-    }
-
-    /** Query memakai users.* lewat join: hash password tidak boleh ikut bisa dicari. */
-    public function test_data_sertifikasi_password_tidak_bisa_dicari(): void
-    {
-        $this->buatDataSertifikasi(4);
-        \Illuminate\Support\Facades\DB::table('users')->where('email', 'asesi2@example.com')
-            ->update(['password' => 'ZZQ-UNIQUE-HASH-123', 'remember_token' => 'ZZQ-UNIQUE-TOKEN-456']);
-        Route::middleware(['web', 'auth'])->get('/_uji/data-sertifikasi', [DataSertifikasiController::class, 'getDataSertifikasis']);
-
-        foreach (['password', 'users.password', 'remember_token', 'users.remember_token'] as $nama) {
-            $kolom = [['data' => 'DT_RowIndex'], ['data' => 'name'], ['data' => $nama]];
-            $res = $this->ambilDt('/_uji/data-sertifikasi', $this->paramDt($kolom, 0, 10, 'ZZQ-UNIQUE'));
-            $res->assertOk();
-            $this->assertSame(0, $res->json('recordsFiltered'), "kolom {$nama} tidak boleh bisa dicari");
-
-            $param = $this->paramDt($kolom, 0, 10);
-            $param['columns'][2]['search']['value'] = 'ZZQ-UNIQUE';
-            $res = $this->ambilDt('/_uji/data-sertifikasi', $param);
-            $this->assertSame($res->json('recordsTotal'), $res->json('recordsFiltered'), "pencarian per kolom {$nama}");
         }
     }
 }

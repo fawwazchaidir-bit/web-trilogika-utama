@@ -9,7 +9,6 @@ class CertificateViewData
 {
     /** Seluruh view sertifikat HTML yang dulu mendeklarasikan imgPath() di dalam Blade. */
     public const VIEWS = [
-        'certificates.sertif-dummy',
         'certificates.sertif-preview',
         'certificates.sertif-kompetensi-preview',
         'certificates.sertif-template',

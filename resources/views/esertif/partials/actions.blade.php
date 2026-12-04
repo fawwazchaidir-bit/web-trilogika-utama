@@ -19,17 +19,13 @@
             </button>
         @endif
 
-        {{-- Edit: sertifikat terbit hanya boleh diubah super-admin --}}
-        @if ($sertifikat->status === 'published' && auth()->user()->hasRole('super-admin'))
+        {{-- Edit: draft boleh diubah admin dan super-admin; sertifikat terbit hanya super-admin --}}
+        @if ($sertifikat->status !== 'published' || auth()->user()->hasRole('super-admin'))
             <a href="{{ route('admin.esertif.edit', $sertifikat->id) }}" class="btn btn-sm btn-warning" title="Edit Sertifikat">
                 <i class="bi bi-pencil"></i>
             </a>
-        @elseif ($sertifikat->status === 'published')
-            <button class="btn btn-sm btn-warning btn-disabled" title="Sertifikat terbit hanya dapat diubah oleh super-admin">
-                <i class="bi bi-pencil"></i>
-            </button>
         @else
-            <button class="btn btn-sm btn-warning btn-disabled" title="Sertifikat masih draft, tidak bisa diedit">
+            <button class="btn btn-sm btn-warning btn-disabled" title="Sertifikat terbit hanya dapat diubah oleh super-admin">
                 <i class="bi bi-pencil"></i>
             </button>
         @endif

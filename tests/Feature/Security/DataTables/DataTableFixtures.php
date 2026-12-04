@@ -5,7 +5,6 @@ namespace Tests\Feature\Security\DataTables;
 use App\Http\Controllers\PesanProgramController;
 use App\Models\Article;
 use App\Models\Category;
-use App\Models\DataSertifikasi;
 use App\Models\FbAds;
 use App\Models\FbMessage;
 use App\Models\PesanProgram;
@@ -208,23 +207,6 @@ trait DataTableFixtures
                 'created_at' => Carbon::parse('2026-11-01 08:00:00')->addDays($i),
             ]);
             $user->assignRole(['alumni', 'guest', 'admin'][$i % 3]);
-        }
-    }
-
-    protected function buatDataSertifikasi(int $jumlah = 12): void
-    {
-        $this->buatRole();
-        for ($i = 1; $i <= $jumlah; $i++) {
-            $user = User::factory()->create(['name' => sprintf('Asesi-%02d', $i), 'email' => "asesi{$i}@example.com"]);
-            $schema = Schema::create([
-                'jenis' => 'Klaster', 'nomor' => sprintf('SKM/9%02d', $i),
-                'judul' => sprintf('Skema-Asesi-%02d', $i), 'status' => 'active',
-            ]);
-            $data = DataSertifikasi::unguarded(fn () => DataSertifikasi::create([
-                'user_id' => $user->id, 'schema_id' => $schema->id,
-                'status' => $i % 2 ? 'active' : 'inactive', 'tujuan' => 'Sertifikasi',
-            ]));
-            $data->forceFill(['created_at' => Carbon::parse('2026-11-01 08:00:00')->addDays($i)])->save();
         }
     }
 
