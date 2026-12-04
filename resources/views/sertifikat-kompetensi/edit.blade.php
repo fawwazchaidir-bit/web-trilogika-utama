@@ -92,21 +92,6 @@
                                 @enderror
                             </div>
                         </div>
-
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label for="tanggal_terbit">Tanggal Terbit <span class="text-danger">*</span></label>
-                                <input type="date"
-                                       name="tanggal_terbit"
-                                       id="tanggal_terbit"
-                                       class="form-control @error('tanggal_terbit') is-invalid @enderror"
-                                       value="{{ old('tanggal_terbit', $esertif->tanggal_terbit->format('Y-m-d')) }}"
-                                       required>
-                                @error('tanggal_terbit')
-                                    <div class="invalid-feedback">{{ $message }}</div>
-                                @enderror
-                            </div>
-                        </div>
                     </div>
 
                     <div class="row">

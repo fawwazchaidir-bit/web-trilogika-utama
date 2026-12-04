@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Peserta;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 
 use Yajra\DataTables\Facades\DataTables;
@@ -15,7 +16,7 @@ class PesertaController extends Controller
     {
         // If AJAX request, return DataTables JSON
         if (request()->ajax()) {
-            $data = Peserta::orderBy('created_at', 'desc');
+            $data = Peserta::denganStatusSertifikatTerbit()->orderBy('created_at', 'desc');
 
             return DataTables::of($data)
                 ->addIndexColumn()
@@ -30,7 +31,13 @@ class PesertaController extends Controller
                 })
                 ->addColumn('action', function ($row) {
                     $editBtn = '<a href="' . route('admin.peserta.edit', $row->id) . '" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>';
-                    $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" onclick="deletePeserta(' . $row->id . ')"><i class="bi bi-trash"></i></button>';
+                    // Peserta bersertifikat terbit hanya boleh dihapus super-admin (hapus peserta ikut
+                    // menghapus sertifikatnya lewat FK cascade).
+                    if ($row->punyaSertifikatTerbit() && ! auth()->user()?->hasRole('super-admin')) {
+                        $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" disabled title="Peserta memiliki sertifikat terbit, hanya dapat dihapus oleh super-admin"><i class="bi bi-trash"></i></button>';
+                    } else {
+                        $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" onclick="deletePeserta(' . $row->id . ')"><i class="bi bi-trash"></i></button>';
+                    }
                     $programId = $row->program_id ?? '';
                     $sertifBtn = '<button type="button" class="btn btn-sm btn-info btn-submit-sertif" data-id="' . $row->id . '" data-nama="' . e($row->nama) . '" data-program-id="' . $programId . '" title="Pengajuan E-Sertifikat (Pelatihan)"><i class="bi bi-file-earmark-plus"></i></button>';
                     $sertifKompetensiBtn = '<button type="button" class="btn btn-sm btn-primary btn-submit-sertif-kompetensi" data-id="' . $row->id . '" data-nama="' . e($row->nama) . '" data-program-id="' . $programId . '" title="Pengajuan Sertifikat Kompetensi"><i class="bi bi-patch-check"></i></button>';
@@ -80,11 +87,6 @@ class PesertaController extends Controller
 
         return redirect()->route('admin.peserta.index')
             ->with('success', 'Peserta berhasil ditambahkan');
-    }
-
-    public function show(Peserta $pesertum)
-    {
-        return view('peserta.show', compact('pesertum'));
     }
 
     public function edit(Peserta $pesertum)
@@ -137,7 +139,29 @@ class PesertaController extends Controller
 
     public function destroy(Peserta $pesertum)
     {
-        $pesertum->delete();
+        // FK sertifikat memakai onDelete('cascade'): menghapus peserta menghapus semua sertifikatnya.
+        // Sertifikat terbit hanya boleh dihapus super-admin, jadi peserta yang memilikinya juga.
+        // Pemeriksaan dan penghapusan satu transaksi: baris peserta dikunci lalu status sertifikat
+        // dihitung ulang, supaya sertifikat yang di-publish setelah route binding tidak ikut terhapus.
+        $diizinkan = DB::transaction(function () use ($pesertum) {
+            $peserta = Peserta::whereKey($pesertum->getKey())->lockForUpdate()->first();
+
+            if (! $peserta) {
+                abort(404);
+            }
+
+            if ($peserta->punyaSertifikatTerbitTerkunci() && ! auth()->user()?->hasRole('super-admin')) {
+                return false;
+            }
+
+            $peserta->delete();
+
+            return true;
+        });
+
+        if (! $diizinkan) {
+            abort(403, 'Peserta yang memiliki sertifikat terbit hanya dapat dihapus oleh super-admin.');
+        }
 
         if (request()->ajax() || request()->wantsJson()) {
             return response()->json(['success' => 'Peserta berhasil dihapus']);

@@ -78,10 +78,6 @@ Route::view('/profil-lembaga', 'guest.profil-lembaga')->name('page.profil-lembag
 // route meta
 Route::get('/meta/{link}', [MetaLeadController::class, 'show'])->name('page.meta');
 Route::post('/meta/sukses', [MetaLeadController::class, 'store'])->middleware('throttle:public-form')->name('meta.store');
-
-Route::get('/metamassage', function () {
-    return view('layouts/meta/fb_massage');
-})->name('metamassage');
 // end
 
 Route::get('/daftar/{link}', [CheckoutController::class, 'form'])->name('mendaftar.program');
@@ -124,9 +120,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/regence', [IndoRegionController::class, 'getRegencies'])->name('get_regencies');
     Route::post('/district', [IndoRegionController::class, 'getDistricts'])->name('get_districts');
     Route::post('/village', [IndoRegionController::class, 'getVillages'])->name('get_villages');
-
-    Route::get('/test/form', [GuestController::class, 'testForm'])->name('test.form');
-    Route::post('/test/form', [GuestController::class, 'testFormStore'])->name('test.form.store');
 });
 
 /*
@@ -149,7 +142,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::resource('program', ProgramController::class);
 
     // Categories Management
-    Route::resource('categories', CategoryController::class);
+    Route::resource('categories', CategoryController::class)->except(['show']);
 
     // Program Schedules Management (separated UI)
     Route::get('program/{program}/schedules', [ProgramScheduleController::class, 'index'])->name('program.schedules.index');
@@ -165,10 +158,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
 
     // Pendaftar program (resource ini sebelumnya terdaftar dua kali)
     Route::post('pesan-program/export', [PesanProgramController::class, 'export'])->name('pesan-program.export');
-    Route::resource('pesan-program', PesanProgramController::class);
+    Route::resource('pesan-program', PesanProgramController::class)->except(['create']);
     Route::post('pesan-program/export-to-peserta/{pesanProgram}', [PesanProgramController::class, 'exportToPeserta'])->name('pesan-program.export-to-peserta');
     Route::post('pesan-program/promote-to-alumni/{pesanProgram}', [PesanProgramController::class, 'promoteToAlumni'])->name('pesan-program.promote-to-alumni');
-    Route::patch('pesan-program/update-status/{pesanProgram}', [PesanProgramController::class, 'updateStatus'])->name('pesan-program.update-status');
 
     // Pendaftaran Webinar (halaman terpisah)
     Route::get('pesan-webinar', [PesanProgramController::class, 'webinarIndex'])->name('pesan-webinar.index');
@@ -186,7 +178,6 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
 
     Route::resource('data-sertifikasi', DataSertifikasiController::class);
     Route::patch('update_status_sertifikasi', [DataSertifikasiController::class, 'updateStatus'])->name('data-sertifikasi.update-status');
-    Route::get('getDataSertifikasi', [DataSertifikasiController::class, 'getDataSertifikasi'])->name('data-sertifikasi.data');
     Route::get('downloadPdf/{id}', [DataSertifikasiController::class, 'downloadPdf'])->name('data-sertifikasi.pdf');
 
     Route::get('unit-kompetensi/{schemaId}', [UnitKompetensiController::class, 'index'])->name('unit-kompetensi.index');
@@ -195,11 +186,11 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::get('get-user', [UserController::class, 'getUsers'])->name('user.data');
     Route::resource('user', UserController::class);
 
-    Route::resource('partner', PartnerController::class);
-    Route::resource('testimonial', TestimonialController::class);
+    Route::resource('partner', PartnerController::class)->except(['show']);
+    Route::resource('testimonial', TestimonialController::class)->except(['show']);
 
     // Peserta Management
-    Route::resource('peserta', PesertaController::class);
+    Route::resource('peserta', PesertaController::class)->except(['show']);
 
     // Kode Promo/Referral Management
     Route::resource('referral-code', ReferralCodeController::class)->except(['show']);
@@ -209,7 +200,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::post('alumni-reset-password/{userId}', [ReferralCodeController::class, 'resetAlumniPassword'])->name('alumni.reset-password');
 
     // Kode Promo Management (Diskon)
-    Route::resource('promo-code', PromoCodeController::class);
+    Route::resource('promo-code', PromoCodeController::class)->except(['show']);
     Route::post('promo-code/validate', [PromoCodeController::class, 'validateCode'])->name('promo-code.validate');
 
     // Laporan Cashback
@@ -224,7 +215,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::resource('esertif', ESertifController::class);
     Route::get('esertif/{id}/preview', [ESertifController::class, 'preview'])->name('esertif.preview');
     Route::get('esertif/{id}/download', [ESertifController::class, 'download'])->name('esertif.download');
-    Route::get('esertif/bulk/create', [ESertifController::class, 'bulkCreate'])->name('esertif.bulk.create');
+    // Form bulk (GET esertif/bulk/create) tidak pernah dibuat view-nya dan tidak ada tautannya, jadi route-nya dihapus.
     Route::post('esertif/bulk/store', [ESertifController::class, 'bulkStore'])->name('esertif.bulk.store');
 
     // Sertifikat Kompetensi Management

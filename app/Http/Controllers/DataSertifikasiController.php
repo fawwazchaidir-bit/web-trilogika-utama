@@ -142,8 +142,8 @@ class DataSertifikasiController extends Controller
 
     public function downloadPdf($id)
     {
-        $dataSertif = DataSertifikasi::find($id);
-        $schema = Schema::with('unitKompetensis')->find($dataSertif->schema_id);
+        $dataSertif = DataSertifikasi::findOrFail($id);
+        $schema = Schema::with('unitKompetensis')->findOrFail($dataSertif->schema_id);
         $dataKerja = DataPekerjaan::where('user_id', $dataSertif->user_id)->first();
         // $user = UserData::where('user_id',$dataSertif->user_id)->first();
         // dd($schema);
@@ -163,7 +163,8 @@ class DataSertifikasiController extends Controller
             ->join('users', 'user_data.user_id', '=', 'users.id')
             ->where('user_id', $dataSertif->user_id)
             ->first();
-        // dd($user);
+        // Data diri (atau salah satu wilayahnya) belum lengkap: formulir tidak bisa dicetak.
+        abort_if($user === null, 404, 'Data diri pemohon belum lengkap.');
         $pdf = Pdf::loadView('dataSertifikasi.pdf', compact(['schema', 'user', 'dataSertif','dataKerja']));
         return $pdf->stream();
         // return view('dataSertifikasi.pdf', compact('data'));

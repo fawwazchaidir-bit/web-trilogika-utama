@@ -21,24 +21,31 @@
         @endif
 
         {{-- Edit --}}
-        @if ($sertifikat->status === 'published')
+        @if ($sertifikat->status === 'published' && auth()->user()->hasRole('super-admin'))
             <a href="{{ route('admin.sertifikat-kompetensi.edit', $sertifikat->id) }}" class="btn btn-sm btn-warning"
                 title="Edit Sertifikat">
                 <i class="bi bi-pencil"></i>
             </a>
+        @elseif ($sertifikat->status === 'published')
+            <button class="btn btn-sm btn-warning btn-disabled" title="Sertifikat terbit hanya dapat diubah super-admin">
+                <i class="bi bi-pencil"></i>
+            </button>
         @else
             <button class="btn btn-sm btn-warning btn-disabled" title="Sertifikat masih draft, tidak bisa diedit">
                 <i class="bi bi-pencil"></i>
             </button>
         @endif
-        <form action="{{ route('admin.sertifikat-kompetensi.destroy', $sertifikat->id) }}" method="POST" class="d-inline"
-            onsubmit="return confirm('Yakin ingin menghapus sertifikat ini?')">
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
-                <i class="bi bi-trash"></i>
-            </button>
-        </form>
+        {{-- Hapus: sertifikat terbit hanya boleh dihapus super-admin --}}
+        @if ($sertifikat->status !== 'published' || auth()->user()->hasRole('super-admin'))
+            <form action="{{ route('admin.sertifikat-kompetensi.destroy', $sertifikat->id) }}" method="POST" class="d-inline"
+                onsubmit="return confirm('Yakin ingin menghapus sertifikat ini?')">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </form>
+        @endif
 
         @if ($sertifikat->status == 'draft')
             @role('super-admin')
