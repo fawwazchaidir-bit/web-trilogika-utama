@@ -9,26 +9,6 @@
   @php
       $isPdfView = isset($is_pdf) && $is_pdf;
 
-      function imgPath($path, $isPdfView) {
-          if ($isPdfView) {
-              // --- LOGIKA BARU: CONVERT KE BASE64 ---
-              // Pastikan path menggunakan public_path yang benar
-              $realPath = public_path($path);
-
-              if (file_exists($realPath)) {
-                  $type = pathinfo($realPath, PATHINFO_EXTENSION);
-                  $data = file_get_contents($realPath);
-                  $base64 = 'data:image/' . $type . ';base64,' . base64_encode($data);
-                  return $base64;
-              } else {
-                  // Jika file tidak ditemukan, return string kosong atau placeholder
-                  // Ini mencegah munculnya kotak X besar error
-                  return '';
-              }
-          }
-          // Jika tampilan web biasa, pakai URL asset()
-          return asset($path);
-      }
   @endphp
 
   <style>
@@ -456,10 +436,10 @@
           <div class="bottom-side">
             <div class="lalpk-side"><img src="{{ asset('image/certif/lalpk-akre.png') }}" class="lalpk-img"></div>
             <div class="sign-side">
-              {{-- <div class="qr-side"><img src="{{ imgPath('storage/' . $esertif->qr_code_path, $isPdfView) }}" class="qr-img"></div> --}}
+              {{-- <div class="qr-side"><img src="{{ \App\Support\CertificateImage::path('storage/' . $esertif->qr_code_path, $isPdfView) }}" class="qr-img"></div> --}}
               <div class="qr-side">
                 @if(!empty($esertif->qr_code_path))
-                    <img src="{{ imgPath('storage/' . $esertif->qr_code_path, $isPdfView) }}" class="qr-img">
+                    <img src="{{ \App\Support\CertificateImage::path('storage/' . $esertif->qr_code_path, $isPdfView) }}" class="qr-img">
                 @else
                     <div class="qr-draft">DRAFT</div>
                 @endif
@@ -467,7 +447,7 @@
               <div class="sign">Fawwaz Chaidir, S.Psi.</div>
               <div class="sign-sit">Direktur Utama</div></div>
             
-            {{-- <div class="qr-side"><img src="{{ imgPath('storage/' . $esertif->qr_code_path, $isPdfView) }}" class="qr-img"></div> --}}
+            {{-- <div class="qr-side"><img src="{{ \App\Support\CertificateImage::path('storage/' . $esertif->qr_code_path, $isPdfView) }}" class="qr-img"></div> --}}
           </div>
          
         </div>

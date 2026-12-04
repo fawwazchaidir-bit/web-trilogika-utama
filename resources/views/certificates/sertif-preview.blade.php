@@ -7,27 +7,6 @@
     @php
     $isPdfView = isset($is_pdf) && $is_pdf;
 
-    function imgPath($path, $isPdfView)
-    {
-    if ($isPdfView) {
-    // --- LOGIKA BARU: CONVERT KE BASE64 ---
-    // Pastikan path menggunakan public_path yang benar
-    $realPath = public_path($path);
-
-    if (file_exists($realPath)) {
-    $type = pathinfo($realPath, PATHINFO_EXTENSION);
-    $data = file_get_contents($realPath);
-    $base64 = 'data:image/' . $type . ';base64,' . base64_encode($data);
-    return $base64;
-    } else {
-    // Jika file tidak ditemukan, return string kosong atau placeholder
-    // Ini mencegah munculnya kotak X besar error
-    return '';
-    }
-    }
-    // Jika tampilan web biasa, pakai URL asset()
-    return asset($path);
-    }
     @endphp
 
     <style type="text/css">
@@ -246,7 +225,7 @@
 
                 <td align="center" style="vertical-align:top; padding-top:10px;">
                     @if(!empty($esertif->qr_code_path))
-                    <img src="{{ imgPath('storage/' . $esertif->qr_code_path, $isPdfView) }}"
+                    <img src="{{ \App\Support\CertificateImage::path('storage/' . $esertif->qr_code_path, $isPdfView) }}"
                         style="width:90px; height:90px;">
                     @else
                     <div>DRAFT</div>
@@ -368,7 +347,7 @@
                         style="text-align: center; vertical-align: middle; width:28mm; height:38mm;  border:1px solid #000; font-size:11px; display: flex; align-items: center; justify-content: center; overflow: hidden;">
                         @if(!empty($esertif->peserta->foto) && file_exists(public_path('storage/' .
                         $esertif->peserta->foto)))
-                        <img src="{{ imgPath('storage/' . $esertif->peserta->foto, $isPdfView) }}"
+                        <img src="{{ \App\Support\CertificateImage::path('storage/' . $esertif->peserta->foto, $isPdfView) }}"
                             style="width: 100%; height: 100%; object-fit: cover;">
                         @else
                         Pas Foto<br>3x4
