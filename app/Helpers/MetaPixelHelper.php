@@ -163,6 +163,14 @@ class MetaPixelHelper
     }
 
     /**
+     * Pixel ID Meta selalu berupa 5-20 digit angka.
+     */
+    public static function isValidPixelId(mixed $id): bool
+    {
+        return (is_string($id) || is_int($id)) && preg_match('/^\d{5,20}$/', (string) $id) === 1;
+    }
+
+    /**
      * Get Pixel ID with priority: program-specific > global > none
      * 
      * @param \App\Models\Program|null $program
@@ -171,8 +179,9 @@ class MetaPixelHelper
     public static function getPixelIdForProgram($program = null)
     {
         // Priority 1: Program-specific pixel (if program has meta_pixel_id)
-        if ($program && !empty($program->meta_pixel_id)) {
-            return $program->meta_pixel_id;
+        // Nilai lama yang tidak valid (bukan 5-20 digit) diabaikan: pakai pixel global.
+        if ($program && self::isValidPixelId($program->meta_pixel_id)) {
+            return (string) $program->meta_pixel_id;
         }
         
         // Priority 2: Global pixel from config (if enabled)

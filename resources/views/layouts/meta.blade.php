@@ -25,12 +25,12 @@
             s.parentNode.insertBefore(t,s)}(window, document,'script','https://connect.facebook.net/en_US/fbevents.js');
 
             // Ganti dengan Pixel ID dinamis
-            fbq('init', '{{ $data->pixels }}');  // Menggunakan Pixel ID yang disimpan di database
+            fbq('init', @json((string) $data->pixels, JSON_HEX_TAG | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_HEX_APOS));  // Pixel ID dari database, dicetak sebagai string JSON
             fbq('track', 'PageView');
         </script>
         <noscript>
             <img height="1" width="1" style="display:none" alt=""
-            src="https://www.facebook.com/tr?id={{ $data->pixels }}&ev=PageView&noscript=1" />
+            src="https://www.facebook.com/tr?id={{ rawurlencode((string) $data->pixels) }}&ev=PageView&noscript=1" />
         </noscript>
 
           <!-- End Facebook Pixel Code -->
