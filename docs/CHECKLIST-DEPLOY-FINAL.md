@@ -11,14 +11,14 @@ Penanda: **[WAJIB]** tidak boleh dilewati · **[CEK]** verifikasi · **[KEPUTUSA
 
 ## 0. Syarat Go / No-Go
 
-Deploy **ditunda** bila salah satu baris bertanda ❌ belum beres.
+Deploy **ditunda** bila salah satu baris bertanda ❌ belum beres. Status per 4 Desember 2026: keputusan manajemen dan Midtrans sudah lengkap; tinggal pekerjaan developer (baris 5–6).
 
 | # | Syarat | Penanggung jawab | Status |
 |---|---|---|---|
 | 1 | Tarif QRIS sesuai kontrak (MDR 0,7% + PPN 11%, sudah dikonfirmasi manajemen) | Finance | ✅ |
-| 2 | **[KEPUTUSAN]** Jawaban tertulis Midtrans: apakah biaya MDR QRIS **boleh dibebankan ke pembeli**? Bila tidak boleh, isi `PAYMENT_QRIS_MDR=0` (biaya layanan QRIS jadi Rp0) dan naikkan harga program ±0,78%. | Finance → Midtrans | ❌ |
-| 3 | QRIS murni (`other_qris`) aktif di dashboard Midtrans **produksi** | Finance / Developer | ❌ |
-| 4 | **[KEPUTUSAN]** Daftar resmi program gratis (Rp0) disetujui | CEO / Marketing | ❌ |
+| 2 | Midtrans mengonfirmasi biaya MDR QRIS **boleh dibebankan ke pembeli** (biaya layanan QRIS tetap ditagih) | Finance | ✅ |
+| 3 | QRIS murni (`other_qris`) aktif di dashboard Midtrans **produksi** | Finance / Developer | ✅ |
+| 4 | Daftar resmi program gratis (Rp0) disetujui. **Serahkan daftarnya ke developer** untuk langkah 1a. | CEO / Marketing | ✅ |
 | 5 | Pemeriksaan data bagian 1 sudah bersih | Developer | ❌ |
 | 6 | Uji di staging (salinan database produksi, MySQL) sudah lolos bagian 3–6 | Developer | ❌ |
 
@@ -122,7 +122,6 @@ Wajib terisi:
 Baru di rilis ini:
 
 - [ ] `PAYMENT_QRIS_MDR`, `PAYMENT_VAT_RATE`: **tidak perlu diisi** bila tarif = default (0,007 dan 0,11). Bila diisi, tulis sebagai **pecahan** (`0.007`), bukan persen (`0.7`). Tarif efektif ≥ 10% sengaja membuat semua halaman daftar error 500.
-  - Bila Midtrans melarang MDR dibebankan ke pembeli (syarat 0.2): `PAYMENT_QRIS_MDR=0`.
 - [ ] `SEED_*_PASSWORD`: tidak perlu. **Jangan jalankan `--seed` di produksi.**
 
 ---
@@ -191,7 +190,7 @@ php artisan up
 
 ### Pembayaran & harga (prioritas tertinggi)
 
-- [ ] Buka satu halaman `/daftar/{link}` program berbayar: **tidak error 500**. Label QRIS menampilkan "+ 0,777% termasuk PPN", atau "+ 0,000%" bila `PAYMENT_QRIS_MDR=0`.
+- [ ] Buka satu halaman `/daftar/{link}` program berbayar: **tidak error 500**. Label QRIS menampilkan "+ 0,777% termasuk PPN".
 - [ ] Biaya layanan QRIS: program Rp1.000.000 → **Rp7.831**; Rp2.500.000 → **Rp19.578** (tarif default).
 - [ ] Bayar satu pesanan QRIS kecil sampai lunas. Popup Midtrans hanya menampilkan QRIS, total di popup = total di form, status otomatis lunas, dan `payment_type` terisi.
 - [ ] Bayar satu pesanan transfer bank: biaya Rp4.440, status otomatis lunas.
