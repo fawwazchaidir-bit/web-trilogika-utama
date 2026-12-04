@@ -56,6 +56,15 @@ class Program extends Model
     }
 
     /**
+     * Kategori program (kolom category_id). Category tidak memakai SoftDeletes;
+     * kategori yang terhapus membuat relasi bernilai null.
+     */
+    public function category()
+    {
+        return $this->belongsTo(Category::class);
+    }
+
+    /**
      * Relationship: Program has many Peserta
      */
     public function pesertas()
