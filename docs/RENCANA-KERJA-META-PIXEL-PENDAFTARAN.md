@@ -8,7 +8,31 @@ Penanda: **[kode]** sudah dibaca di repo; **[akun Meta]** dari pembacaan read-on
 
 ---
 
+## 0. Hasil Fase 0 (4 Des 2026) dan keputusan yang sudah diambil
+
+**Temuan server dan akun**
+
+- **Server produksi**: `/home/trij1168/public_html`, remote `git@github.com:susant096/trilogikaedutama.id.git` (repo mantan developer), branch `redesign`, commit `0259b6d`. Isi 11 file kunci **identik** dengan snapshot repo kita (md5 cocok), tetapi `main` (PR #3-#35) **belum di-deploy**. Dua file zip sisa (`app/Console.zip`, `resources/views/surat.zip`) masih di dalam folder web.
+- **`.env` produksi**: `META_PIXEL_ENABLED=true`, `META_PIXEL_ID=1234567890123456` (ID **contoh**, bukan pixel nyata), `QUEUE_CONNECTION=sync`. Database `trij1168_laravel2026`.
+- **Pixel per program**: hanya program 145 yang punya `meta_pixel_id` (758391903238163), dan semua program yang ada sudah lewat tanggalnya. **Landing `/meta/{link}` tidak dipakai** (3 baris `fb_ads`, tidak ada iklan aktif yang mengarah ke sana). Akibatnya PR-B (MP-1.7) turun prioritas dan **bukan syarat G2**.
+- **Iklan**: ada **tiga** ad set (bukan dua) dan semuanya sedang dijeda.
+- **Pengirim event server tidak diselidiki lebih lanjut** (keputusan di bawah). Yang sudah gugur: plugin WordPress (tidak ada WordPress di hosting), aplikasi TE One (dibuat pemilik, tidak mengirim event ke Meta). **Kandidat kuat: aplikasi pihak ketiga HALO AI** (disebut pemilik; belum terverifikasi; pola umum chatbot WhatsApp/Click-to-WhatsApp yang mengirim `Lead` lewat Conversions API untuk Business Messaging). Tidak ada kode CAPI di repo kita.
+
+**Keputusan**
+
+1. **Dataset lama ditinggalkan, tidak dipakai lagi** untuk sistem baru. Riwayat event dataset tidak bisa dihapus; penghapusan/pengarsipan dataset lama ditunda sampai sistem baru terbukti (G3) karena tidak bisa dibatalkan.
+2. **Dataset produksi baru: "Trilogika Web - Produksi", ID `1652718209966035`** (dibuat 4 Des 2026, bersih dari kiriman pihak lain). HALO AI **tidak** disambungkan ke dataset ini kecuali disengaja dan dicatat di D5.
+3. **Dataset staging tidak dibuat** (pembuatan ditolak Meta). Pengganti MP-0.5: staging dan lokal **mematikan seluruh pengiriman Meta** (`META_PIXEL_ENABLED=false`); logika diuji lewat test otomatis; verifikasi nyata dilakukan **sekali di produksi** dengan Test Events + Meta Pixel Helper sebelum iklan dinyalakan.
+4. **Domain `trilogikaedutama.id` terverifikasi** di Meta lewat DNS TXT (4 Des 2026). Aggregated Event Measurement baru bisa diatur setelah event masuk, jadi dijadwalkan setelah uji di produksi.
+5. **D1 dibuka kembali**: karena dataset baru bersih, nama event `Lead` boleh dipakai situs (lihat D1, D5 di bawah).
+
+**Risiko akses yang dicatat**: akses mantan developer (repo susant096, kunci/kredensial server) dan aplikasi pihak ketiga yang memegang token ke akun Meta (HALO AI) perlu diinventarisasi dan dicabut/dibatasi. Ini bagian langkah deploy.
+
+---
+
 ## 1. Kondisi sekarang
+
+*(Bagian 1 menggambarkan kode `main` dan akun Meta sebelum Fase 0; angka dataset di butir 5 dan 6 berasal dari dataset lama 758391903238163 yang kini ditinggalkan.)*
 
 ### 1.1 Event yang terkirim
 
@@ -58,7 +82,7 @@ Tidak ada `eventID`, tidak ada Conversions API (CAPI), tidak ada banner persetuj
 | D2 | `value` Purchase | `pesan_programs.harga` (setelah promo, tanpa biaya layanan Midtrans). DP = nominal DP yang diterima; pelunasan manual admin **tidak** memicu Purchase kedua. | Manajemen + keuangan |
 | D3 | Kebijakan pixel | Satu dataset utama untuk semua kampanye baru, tetapi **jangan** kosongkan `programs.meta_pixel_id` sebelum inventarisasi dataset (audiens, custom conversion, ad set yang terikat). `META_PIXEL_ENABLED=false` harus mematikan semuanya, termasuk `/meta`. | Manajemen + tim iklan |
 | D4 | Persetujuan dan data pribadi | Keputusan tertulis atas **tiga kategori**: (1) pengenal browser (cookie, event Pixel yang sudah jalan), (2) IP/user agent di server, (3) data ter-hash (email/telepon). Minimal: kebijakan privasi diperbarui, checkbox tidak pra-centang dan menyebut pelacakan iklan, keputusan banner (opt-in atau pemberitahuan), batas retensi. **Keputusan manajemen/hukum, bukan teknis.** | Manajemen + penasihat hukum |
-| D5 | Sumber event server yang sudah ada | Setelah MP-0.2: bila ada pengirim lain untuk Lead/ViewContent, **jangan** menambah pengirim sendiri untuk event yang sama; putuskan salah satu. | Tim iklan + CS/CRM |
+| D5 | Sumber event server yang sudah ada | **[DISEDERHANAKAN]** Dataset baru bersih; pihak ketiga (HALO AI) **tidak** disambungkan ke dataset ini. Bila kelak ingin menyambungkan (mis. `Lead` dari chat WhatsApp), putuskan lebih dulu nama event dan `eventID` agar tak bertabrakan dengan event situs, dan catat pemilik token. | Tim iklan + CS/CRM |
 | D6 | Cara kirim server-side | Tabel antrean sendiri (outbox) + command terjadwal tiap menit, bukan queue worker (hosting cPanel). | Developer |
 | D7 | Refund/batal setelah Purchase | Purchase tidak ditarik (Meta tak menyediakan penghapusan); dokumentasikan bahwa ROAS sedikit overstated; refund bisa dicatat sebagai custom event dan dikeluarkan dari audiens pembeli. | Manajemen + keuangan |
 
@@ -72,12 +96,12 @@ Estimasi dalam hari kerja developer (kasar); waktu menunggu keputusan, uji sandb
 
 | ID | Tugas | Selesai bila |
 |---|---|---|
-| MP-0.1 | **Verifikasi produksi**: (a) commit yang ter-deploy vs `origin/main`; (b) `.env` produksi (`META_PIXEL_ENABLED`, `META_PIXEL_ID`); (c) `SELECT id, title, meta_pixel_id FROM programs WHERE meta_pixel_id IS NOT NULL AND meta_pixel_id <> '';` dan `SELECT id, link, pixels FROM fb_ads;`; (d) buka `/daftar/{link}` produksi dengan Meta Pixel Helper: dataset mana yang ditembak, apakah Lead browser terkirim; (e) inventarisasi 13 dataset: audiens, custom conversion, ad set yang memakainya | Semua ID dan perilaku produksi tercatat; ID target dipastikan 758391903238163, bukan 1419055293683215 |
-| MP-0.2 | **Cari pengirim event server**: Events Manager > dataset > Overview > klik Lead > Event details (connection method/integration, `action_source`, `event_source_url`) dan Diagnostics; Business Settings > Integrations/Data sources/Partner integrations, Connected apps, System users; Activity history sekitar 21 Okt dan 7 Nov (dataset kedua menerima event server pada 21 Okt; Lead melonjak 7 Nov); cek CRM/WhatsApp/Click-to-WhatsApp, Zapier/Make/n8n, server-side tagging; cocokkan Lead harian dengan `fb_messages` dan `pesan_programs` per hari | Pengirim diketahui atau dinyatakan tidak ditemukan; D5 diputuskan (mencakup Lead **dan** ViewContent/PageView server) |
+| MP-0.1 | **[SELESAI 4 Des 2026, lihat bagian 0]** **Verifikasi produksi**: (a) commit yang ter-deploy vs `origin/main`; (b) `.env` produksi (`META_PIXEL_ENABLED`, `META_PIXEL_ID`); (c) `SELECT id, title, meta_pixel_id FROM programs WHERE meta_pixel_id IS NOT NULL AND meta_pixel_id <> '';` dan `SELECT id, link, pixels FROM fb_ads;`; (d) buka `/daftar/{link}` produksi dengan Meta Pixel Helper: dataset mana yang ditembak, apakah Lead browser terkirim; (e) inventarisasi 13 dataset: audiens, custom conversion, ad set yang memakainya | Semua ID dan perilaku produksi tercatat; ID target dipastikan 758391903238163, bukan 1419055293683215 |
+| MP-0.2 | **[DIBATALKAN: dataset lama ditinggalkan; kandidat pengirim = HALO AI, tak diverifikasi]** **Cari pengirim event server**: Events Manager > dataset > Overview > klik Lead > Event details (connection method/integration, `action_source`, `event_source_url`) dan Diagnostics; Business Settings > Integrations/Data sources/Partner integrations, Connected apps, System users; Activity history sekitar 21 Okt dan 7 Nov (dataset kedua menerima event server pada 21 Okt; Lead melonjak 7 Nov); cek CRM/WhatsApp/Click-to-WhatsApp, Zapier/Make/n8n, server-side tagging; cocokkan Lead harian dengan `fb_messages` dan `pesan_programs` per hari | Pengirim diketahui atau dinyatakan tidak ditemukan; D5 diputuskan (mencakup Lead **dan** ViewContent/PageView server) |
 | MP-0.3 | Putuskan D1-D7 | Tabel keputusan terisi |
 | MP-0.4 | Uji sandbox Midtrans: VA/QRIS memanggil `onSuccess` atau `onPending`; apakah `onSuccess` bisa terpanggil dua kali pada token yang sama | Hasil uji tertulis |
-| MP-0.5 | Pisahkan lingkungan: lokal kosongkan `META_PIXEL_ID`; staging memakai **dataset khusus uji** (bukan hanya `test_event_code`) | Tak ada lagi event `127.0.0.1` di dataset produksi |
-| MP-0.6 | Verifikasi domain `trilogikaedutama.id` dan periksa bagian Aggregated Event Measurement di Events Manager (aturan prioritas event berubah-ubah; cek langsung) | Status domain dan AEM tercatat |
+| MP-0.5 | **[DIUBAH]** Pisahkan lingkungan: dataset staging **tidak bisa dibuat**, jadi lokal dan staging **mematikan semua pengiriman Meta** (`META_PIXEL_ENABLED=false`, `META_CAPI_ENABLED=false`); verifikasi nyata sekali di produksi (Test Events + Pixel Helper) sebelum iklan menyala | Tak ada lagi event `127.0.0.1` di dataset produksi |
+| MP-0.6 | **[a SELESAI 4 Des 2026: domain terverifikasi via DNS TXT; b menunggu event masuk]** Verifikasi domain `trilogikaedutama.id`; atur Aggregated Event Measurement di Events Manager setelah event pertama masuk (aturan prioritas event berubah-ubah; cek langsung) | Status domain dan AEM tercatat |
 
 ### Fase 1: Fondasi sisi browser (5-6 hari kerja; bisa rilis tanpa CAPI)
 
@@ -176,9 +200,8 @@ Estimasi dalam hari kerja developer (kasar); waktu menunggu keputusan, uji sandb
 
 ## 8. Pertanyaan terbuka
 
-1. Nilai `META_PIXEL_ID` produksi, isi `programs.meta_pixel_id` dan `fb_ads.pixels`, dan commit yang ter-deploy?
-2. Siapa pengirim event server (Lead 157, ViewContent 57) dan kenapa tak ada Lead browser walau kode mengirimnya?
-3. Apakah iklan `/meta/{link}` masih dipakai? (CompleteRegistration dari sana tak muncul di akun.)
+Terjawab di Fase 0 (bagian 0): (1) pixel/commit produksi, (3) `/meta` tak dipakai. Pertanyaan 2 ditutup tanpa jawaban pasti (dataset lama ditinggalkan; kandidat HALO AI). Sisanya:
+
 4. Berapa persen transaksi VA vs QRIS, dan apa kata uji sandbox soal `onSuccess`/`onPending`?
 5. Apakah cron tiap menit tersedia di hosting dan `TRUSTED_PROXIES` sudah benar?
 6. Apa penyebab lonjakan Lead 7-16 Nov (118) lalu turun: kampanye nyata, uji internal, atau impor?
