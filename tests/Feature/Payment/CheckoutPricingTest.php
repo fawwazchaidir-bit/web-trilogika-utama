@@ -38,6 +38,7 @@ class CheckoutPricingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['tracking.meta_pixel.enabled' => false]); // kontrak: meta = null saat pixel mati, tak bergantung env shell
         config(['midtrans.server_key' => 'SB-Mid-server-TEST']);
         MidtransConfig::$serverKey = 'SB-Mid-server-TEST';
 
