@@ -46,6 +46,7 @@ Catatan:
 | `DB_*` | Ya | Aplikasi tidak bisa mengakses database |
 | `MIDTRANS_SERVER_KEY` | Ya | **Aplikasi menolak jalan di produksi** (pembayaran tidak boleh jalan setengah) |
 | `MIDTRANS_CLIENT_KEY`, `MIDTRANS_IS_PRODUCTION=true` | Ya | Popup pembayaran gagal / masih mode sandbox |
+| `PAYMENT_QRIS_MDR`, `PAYMENT_VAT_RATE` | Bila kontrak berbeda | Memakai default 0,7% dan PPN 11%; biaya layanan QRIS jadi salah bila kontrak Midtrans berbeda (rugi atau menagih berlebih). Jalankan `php artisan config:cache` setelah mengubah |
 | `SESSION_SECURE_COOKIE=true` | Ya | Cookie session bisa dikirim lewat HTTP biasa |
 | `PESERTA_API_KEY` | Ya | Endpoint `/api/peserta/*` dan `/api/lms/*` menjawab 401; website lain tetap jalan |
 | `LMS_WEBHOOK_SECRET` | Ya | Webhook LMS ditolak 401; sinkron kursus berhenti |
@@ -80,6 +81,13 @@ Setelah itu:
 - Smoke test: daftar program murah, bayar, status berubah lunas otomatis.
 
 Daftar lengkap langkah dan uji manual ada di [`docs/CHECKLIST-TIM.md`](docs/CHECKLIST-TIM.md).
+
+### Peringatan paket wilayah (`azishapidin/indoregion`)
+
+Berlaku setelah PR paket indoregion (#22) di-merge:
+
+- **Jangan menjalankan `php artisan indoregion:publish`.** Perintah itu menimpa model `Province`, `Regency`, `District`, dan `Village` milik proyek dan menambah migrasi ganda. Paket cukup dipasang lewat `composer install`.
+- Bila folder `vendor/` di-upload manual ke cPanel (tanpa `composer install` di server), sertakan juga `vendor/composer/autoload_files.php` dan `bootstrap/cache/packages.php` yang baru.
 
 ### Cron
 
