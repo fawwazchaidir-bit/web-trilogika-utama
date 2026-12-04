@@ -1,0 +1,269 @@
+# Checklist Deploy Produksi — Final
+
+**Kode yang di-deploy:** `main` commit `f36ee0c` atau lebih baru. Commit ini memuat PR #3–#35, kecuali #23 yang ditutup. CI hijau, 1.106 test lolos.
+**Menggantikan:** `docs/CHECKLIST-DEPLOY-PR-3-25.md` (di `main`) dan bagian *Checklist Deploy* di `docs/TUGAS-DEVELOPER-BACKLOG-PASCA-MERGE.md`. Dokumen ini satu-satunya pegangan saat deploy.
+
+Penanda: **[WAJIB]** tidak boleh dilewati · **[CEK]** verifikasi · **[KEPUTUSAN]** butuh keputusan manajemen.
+
+> Bila PR #1/#2 (audit keamanan) **belum pernah** di-deploy ke produksi, jalankan juga bagian B dan C di `docs/CHECKLIST-TIM.md` (migrasi sertifikat lama, sanitasi konten HTML, audit pesanan).
+
+---
+
+## 0. Syarat Go / No-Go
+
+Deploy **ditunda** bila salah satu baris bertanda ❌ belum beres.
+
+| # | Syarat | Penanggung jawab | Status |
+|---|---|---|---|
+| 1 | Tarif QRIS sesuai kontrak (MDR 0,7% + PPN 11%, sudah dikonfirmasi manajemen) | Finance | ✅ |
+| 2 | **[KEPUTUSAN]** Jawaban tertulis Midtrans: apakah biaya MDR QRIS **boleh dibebankan ke pembeli**? Bila tidak boleh, isi `PAYMENT_QRIS_MDR=0` (biaya layanan QRIS jadi Rp0) dan naikkan harga program ±0,78%. | Finance → Midtrans | ❌ |
+| 3 | QRIS murni (`other_qris`) aktif di dashboard Midtrans **produksi** | Finance / Developer | ❌ |
+| 4 | **[KEPUTUSAN]** Daftar resmi program gratis (Rp0) disetujui | CEO / Marketing | ❌ |
+| 5 | Pemeriksaan data bagian 1 sudah bersih | Developer | ❌ |
+| 6 | Uji di staging (salinan database produksi, MySQL) sudah lolos bagian 3–6 | Developer | ❌ |
+
+---
+
+## 1. H-1: Backup & Pemeriksaan Data (di database produksi, hanya baca)
+
+- [ ] **[WAJIB] Backup database penuh.** Minimal tabel: `programs`, `program_schedules`, `pesan_programs`, `pesertas`, `e_sertifs`, `sertifikat_kompetensis`, `schemas`, `users`, `fb_messages`. Simpan di luar server.
+
+### 1a. [WAJIB] Program Rp0: tinjau dan bereskan SEBELUM deploy
+
+Setelah deploy, program aktif berharga 0 = **pendaftar langsung lunas tanpa bayar**. Program lama yang Rp0 hanya karena harga LMS tidak terkirim tidak bisa dibedakan otomatis.
+
+```sql
+SELECT p.id, p.title, p.harga, p.harga_dp, p.status, p.lms_course_id,
+       p.created_at, p.updated_at,
+       COUNT(pp.id) AS jumlah_pesanan
+FROM programs p
+LEFT JOIN pesan_programs pp ON pp.id_program = p.id AND pp.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
+  AND (p.harga IS NULL OR p.harga <= 0)
+GROUP BY p.id, p.title, p.harga, p.harga_dp, p.status, p.lms_course_id, p.created_at, p.updated_at
+ORDER BY p.status, (p.lms_course_id IS NULL), p.updated_at DESC;
+```
+
+- [ ] Program **ada** di daftar resmi gratis (syarat 0.4): biarkan.
+- [ ] Program **tidak ada** di daftar: isi harga yang benar lewat admin, atau **nonaktifkan** sampai harganya jelas.
+- [ ] Program dari LMS (`lms_course_id` terisi): cocokkan harga dengan dashboard LMS.
+- Harga NULL dan negatif sudah otomatis ditolak saat pendaftaran, tidak perlu tindakan, tetapi sebaiknya tetap diisi.
+
+### 1b. [WAJIB] DP lebih mahal dari harga penuh
+
+Data lama bisa menyimpan `harga_dp` bawaan 500.000 pada program yang harganya lebih murah. Pendaftar yang memilih DP akan ditagih lebih mahal dari harga penuh.
+
+```sql
+SELECT id, title, harga, harga_dp FROM programs
+WHERE deleted_at IS NULL AND harga > 0 AND harga_dp > harga;
+```
+
+- [ ] Untuk setiap baris: turunkan `harga_dp` lewat admin (atau isi 0 bila program tidak menerima DP). Hasil query harus 0.
+
+### 1c. [CEK] Meta SEO terlalu panjang
+
+Form admin kini membatasi meta title 60 dan meta description 160 karakter. Program lama yang melebihi batas akan **gagal disimpan** saat diedit.
+
+```sql
+SELECT id, title, CHAR_LENGTH(meta_title) AS pjg_title, CHAR_LENGTH(meta_description) AS pjg_desc
+FROM programs
+WHERE deleted_at IS NULL
+  AND (CHAR_LENGTH(meta_title) > 60 OR CHAR_LENGTH(meta_description) > 160);
+```
+
+- [ ] Catat daftarnya. Pendekkan setelah deploy, saat program diedit.
+
+### 1d. [WAJIB] Sebelum migrasi foreign key sertifikat
+
+```sql
+-- Nama constraint harus persis:
+--   e_sertifs_program_id_foreign, e_sertifs_schema_id_foreign,
+--   sertifikat_kompetensis_program_id_foreign, sertifikat_kompetensis_schema_id_foreign
+SELECT TABLE_NAME, CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME
+FROM information_schema.KEY_COLUMN_USAGE
+WHERE TABLE_SCHEMA = DATABASE()
+  AND TABLE_NAME IN ('e_sertifs', 'sertifikat_kompetensis')
+  AND REFERENCED_TABLE_NAME IS NOT NULL;
+
+-- Data yatim: keempatnya harus 0
+SELECT COUNT(*) FROM e_sertifs e LEFT JOIN programs p ON p.id = e.program_id WHERE e.program_id IS NOT NULL AND p.id IS NULL;
+SELECT COUNT(*) FROM e_sertifs e LEFT JOIN schemas s ON s.id = e.schema_id WHERE e.schema_id IS NOT NULL AND s.id IS NULL;
+SELECT COUNT(*) FROM sertifikat_kompetensis k LEFT JOIN programs p ON p.id = k.program_id WHERE k.program_id IS NOT NULL AND p.id IS NULL;
+SELECT COUNT(*) FROM sertifikat_kompetensis k LEFT JOIN schemas s ON s.id = k.schema_id WHERE k.schema_id IS NOT NULL AND s.id IS NULL;
+```
+
+- [ ] Nama constraint cocok **dan** keempat hitungan 0. Bila tidak: **jangan deploy**, laporkan ke developer.
+
+### 1e. [CEK] Kurikulum ter-encode ganda (catat angkanya)
+
+```sql
+SELECT COUNT(*) FROM programs
+WHERE kurikulum IS NOT NULL
+  AND JSON_TYPE(kurikulum) = 'STRING'
+  AND CASE WHEN JSON_VALID(JSON_UNQUOTE(kurikulum))
+           THEN JSON_TYPE(JSON_UNQUOTE(kurikulum)) IN ('ARRAY', 'OBJECT')
+           ELSE 0 END;
+```
+
+- [ ] Angka sebelum migrasi: ______ (sesudah migrasi harus 0).
+
+---
+
+## 2. `.env` Produksi
+
+Wajib terisi:
+
+- [ ] `APP_ENV=production`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`
+- [ ] `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `MIDTRANS_IS_PRODUCTION=true` (kosong = aplikasi menolak jalan)
+- [ ] `PESERTA_API_KEY`, `LMS_WEBHOOK_SECRET` (kosong = endpoint terkait menjawab 401)
+- [ ] `CACHE_DRIVER` bukan `array`
+- [ ] `TRUSTED_PROXIES` kosong, kecuali situs berada di belakang Cloudflare/proxy
+
+Baru di rilis ini:
+
+- [ ] `PAYMENT_QRIS_MDR`, `PAYMENT_VAT_RATE`: **tidak perlu diisi** bila tarif = default (0,007 dan 0,11). Bila diisi, tulis sebagai **pecahan** (`0.007`), bukan persen (`0.7`). Tarif efektif ≥ 10% sengaja membuat semua halaman daftar error 500.
+  - Bila Midtrans melarang MDR dibebankan ke pembeli (syarat 0.2): `PAYMENT_QRIS_MDR=0`.
+- [ ] `SEED_*_PASSWORD`: tidak perlu. **Jangan jalankan `--seed` di produksi.**
+
+---
+
+## 3. Deploy Kode & Migrasi
+
+Jalankan di jam sepi.
+
+```bash
+php artisan down
+
+# Kode terbaru dari main (git pull origin main, atau unggah), lalu:
+composer install --no-dev --optimize-autoloader
+
+php artisan migrate:status
+php artisan migrate --pretend      # baca dulu, harus 4 migrasi di bawah
+php artisan migrate --force
+
+php artisan optimize:clear
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
+
+php artisan up
+```
+
+- [ ] **[WAJIB] `composer install` dijalankan di server.** Ada paket baru `azishapidin/indoregion`. Bila `vendor/` diunggah manual, sertakan juga `vendor/composer/autoload_files.php` dan `bootstrap/cache/packages.php`.
+- [ ] **[WAJIB] Jangan jalankan `php artisan indoregion:publish`.** Perintah itu menimpa model wilayah milik proyek.
+- [ ] `migrate --pretend` menampilkan **4** migrasi berikut:
+
+| # | Migrasi | Efek | Bisa dibalik? |
+|---|---|---|---|
+| 1 | `2026_12_03_110000_add_payment_type_to_pesan_programs_table` | Tambah kolom `payment_type` (jenis pembayaran aktual dari Midtrans) | Ya |
+| 2 | `2026_12_03_110000_normalisasi_kurikulum_program_ter_encode_ganda` | **Menulis ulang** `programs.kurikulum` yang ter-encode ganda | **Tidak**, rollback = restore backup |
+| 3 | `2026_12_03_110000_ubah_fk_sertifikat_ke_restrict` | 4 foreign key sertifikat menjadi `ON DELETE RESTRICT` (hapus program/skema tidak lagi ikut menghapus sertifikat). Mengunci tabel sertifikat sebentar. | Ya |
+| 4 | `2026_12_04_100000_ubah_instansi_fb_messages_nullable` | Kolom `fb_messages.instansi` boleh kosong | Ya |
+
+- [ ] Bila migrasi 3 gagal di tengah, tabel bisa tertinggal tanpa FK: jalankan lagi query 1d sebelum mengulang, dan **jangan `php artisan up`** sebelum beres.
+
+---
+
+## 4. Sekali Jalan Setelah Deploy
+
+- [ ] **[WAJIB] Amankan akun bawaan seeder lama.** Password lama pernah tertulis di repo, jadi harus dianggap bocor.
+  1. `php artisan users:audit-default-passwords --all`. Bisa memakan beberapa menit; bcrypt memang lambat, itu bukan error.
+  2. Bila ada temuan: `php artisan users:audit-default-passwords --all --rotate`. Password baru hanya dicetak **sekali**, jadi simpan langsung di password manager.
+  3. **Hapus sesi login lama**: kosongkan `storage/framework/sessions` (driver `file`) atau tabel `sessions` (driver `database`).
+  4. Ulangi langkah 1. Hasilnya harus bersih.
+- [ ] **[CEK] Cron aktif tiap menit:** `* * * * * cd <folder-aplikasi> && php artisan schedule:run >> /dev/null 2>&1`. Cron ini menjalankan `payments:sync-pending` tiap 10 menit sebagai jaring pengaman status pembayaran.
+- [ ] **[CEK] URL webhook tidak berubah** (jangan diubah di dashboard):
+  - Midtrans: `POST https://<domain>/api/payments/midtrans/notification`
+  - LMS: `POST https://<domain>/api/webhooks/lms/course-update`
+
+---
+
+## 5. Verifikasi Data
+
+- [ ] Query 1e sekarang menghasilkan **0**.
+- [ ] `SHOW CREATE TABLE e_sertifs;` dan `SHOW CREATE TABLE sertifikat_kompetensis;` menampilkan `ON DELETE RESTRICT` untuk `program_id` dan `schema_id`.
+- [ ] Query 1a dan 1b hasilnya sesuai yang sudah dibereskan (tidak ada program Rp0 di luar daftar resmi, tidak ada DP > harga).
+- [ ] `storage/logs/laravel.log` tidak memuat error baru. Warning *belum dikonfigurasi* berarti `PESERTA_API_KEY` atau `LMS_WEBHOOK_SECRET` masih kosong.
+
+---
+
+## 6. Smoke Test Manual
+
+### Pembayaran & harga (prioritas tertinggi)
+
+- [ ] Buka satu halaman `/daftar/{link}` program berbayar: **tidak error 500**. Label QRIS menampilkan "+ 0,777% termasuk PPN", atau "+ 0,000%" bila `PAYMENT_QRIS_MDR=0`.
+- [ ] Biaya layanan QRIS: program Rp1.000.000 → **Rp7.831**; Rp2.500.000 → **Rp19.578** (tarif default).
+- [ ] Bayar satu pesanan QRIS kecil sampai lunas. Popup Midtrans hanya menampilkan QRIS, total di popup = total di form, status otomatis lunas, dan `payment_type` terisi.
+- [ ] Bayar satu pesanan transfer bank: biaya Rp4.440, status otomatis lunas.
+- [ ] Daftar dengan kode promo + QRIS: biaya di form = di popup = di database.
+- [ ] Program gratis (Rp0): label "Gratis" di detail, katalog, dan form; opsi DP tidak muncul; pendaftar **langsung lunas tanpa popup Midtrans**, tanpa biaya layanan.
+- [ ] Promo 100% pada program berbayar: langsung lunas tanpa popup Midtrans.
+- [ ] Program tanpa harga: tampil "Belum ditetapkan", pendaftaran ditolak.
+- [ ] Form admin: harga negatif ditolak; DP lebih besar dari harga ditolak; simpan program harga 0 membuat DP otomatis 0.
+- [ ] Program nonaktif / jadwal sudah lewat: tidak bisa didaftar.
+
+### Admin & keamanan
+
+- [ ] Admin biasa: hapus peserta yang punya sertifikat terbit → ditolak. Super-admin → boleh.
+- [ ] Admin biasa: tombol Edit aktif untuk sertifikat **draft**, nonaktif untuk sertifikat **terbit**.
+- [ ] Super-admin: edit sertifikat dari LMS (predikat "LULUS") tanpa mengubah predikat → tersimpan, predikat tetap "LULUS".
+- [ ] Hapus program/skema yang punya sertifikat → ditolak (sertifikat tidak ikut terhapus).
+- [ ] Laporan referral & cashback: urutkan setiap kolom, tidak error.
+- [ ] Pesan error ke admin tidak memuat detail teknis (nama tabel, SQL).
+- [ ] `/sertif-dummy` → 404.
+
+### Fitur baru program (BL-3 s.d. BL-7)
+
+- [ ] Edit program: ganti cover → cover baru tampil, file lama terhapus.
+- [ ] Edit program: isi meta title & description → muncul di `<title>` dan `<meta name="description">` halaman detail program (cek lewat *View Page Source*).
+- [ ] Edit program: tambah bagian/materi kurikulum → tampil di halaman detail. Program dengan kurikulum lama tidak berubah bila builder tidak disentuh.
+- [ ] Meta Pixel ID program berisi selain angka → ditolak form.
+- [ ] (Bila ada akses LMS staging) Dua kursus LMS berjudul sama → dua program dengan link berbeda, tidak error.
+
+### Pelacakan iklan
+
+- [ ] Meta Pixel: `InitiateCheckout` tidak terkirim untuk pesanan Rp0, terkirim normal untuk pesanan berbayar (cek dengan Meta Pixel Helper).
+
+---
+
+## 7. Pemantauan 2 Minggu Pertama
+
+Jalankan **setiap pagi**. Setiap pendaftar gratis pada program di luar daftar resmi = data harga yang lolos; segera perbaiki harga programnya.
+
+```sql
+SELECT pp.created_at, p.id AS program_id, p.title, pp.nama, pp.email
+FROM pesan_programs pp
+JOIN programs p ON p.id = pp.id_program
+WHERE pp.status = 'paid_full'
+  AND COALESCE(pp.harga, 0) + COALESCE(pp.admin_fee, 0) = 0
+  AND pp.created_at >= CURDATE() - INTERVAL 1 DAY
+ORDER BY pp.created_at DESC;
+```
+
+Setelah 1–2 minggu, Finance mencocokkan export pesanan dengan laporan settlement Midtrans:
+- [ ] Selisih biaya layanan per transaksi QRIS ≤ Rp2.
+- [ ] Tidak ada transaksi `gopay` / `shopeepay` dari pilihan QRIS (kolom `payment_type`).
+
+---
+
+## 8. Rollback
+
+| Masalah | Tindakan |
+|---|---|
+| Kode bermasalah | Semua PR di-merge sebagai merge commit, jadi bisa di-revert per PR di `main`, lalu deploy ulang. Bila darurat: deploy ulang commit produksi sebelumnya. |
+| Migrasi 1, 3, atau 4 | `php artisan migrate:rollback --step=N` (urut terbalik). Untuk migrasi 3, cek `SHOW CREATE TABLE` dulu. |
+| Migrasi 2 (kurikulum) | Tidak bisa dibalik: restore tabel `programs` dari backup. |
+| Tarif QRIS salah | Perbaiki `.env`, lalu `php artisan config:cache`. Pesanan yang sudah dibuat tidak dihitung ulang. |
+| Program Rp0 ternyata berbayar | Nonaktifkan program, isi harga, tinjau pendaftar gratis dari query bagian 7. |
+
+---
+
+## 9. Setelah Deploy Stabil
+
+- [ ] Hapus branch PR yang sudah di-merge di GitHub. **Jangan** hapus `main` dan `claude/epic-volta-mwvc1q`.
+- [ ] Tindak lanjut kecil (PR baru, tidak menghambat deploy ini):
+  - `PricingService::quote`: DP hanya berlaku bila `harga_dp < harga`. Pengaman kode untuk data 1b.
+  - Validasi `harga` sebagai bilangan bulat rupiah (Midtrans hanya menerima rupiah bulat).
+  - BL-8 item 5: batas nominal QRIS, setelah Finance mendapat angka dari Midtrans.
+  - Kuota jadwal (`program_schedules.quota`) belum ditegakkan saat pendaftaran.
+- [ ] Aktifkan proteksi branch `main` (butuh GitHub Pro): wajib PR, wajib CI hijau, tanpa force-push.
