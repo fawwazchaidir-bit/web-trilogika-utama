@@ -1,6 +1,6 @@
 # Checklist Deploy Produksi — Gabungan PR #3–#25
 
-Dasar: `main` commit `6492d02` (semua PR #3–#25 ter-merge, kecuali #23 yang ditutup). Test di `main`: 973 lolos, 0 gagal.
+Dasar: `main` commit `6492d02` (semua PR #3–#25 ter-merge, kecuali #23 yang ditutup) **ditambah PR #26 (BL-1a)**. Test di `main` sebelum #26: 973 lolos; dengan #26: 996 lolos, 0 gagal.
 Dokumen ini hanya memuat **yang baru** dari batch ini. Langkah dasar deploy (Midtrans, cron, `.env` lengkap) ada di `README.md` bagian *Deploy ke cPanel* dan `docs/CHECKLIST-TIM.md`.
 
 > Bila PR #1/#2 belum pernah di-deploy ke produksi, jalankan juga bagian B dan C di `docs/CHECKLIST-TIM.md` (migrasi sertifikat lama, sanitasi konten HTML, audit pesanan).
@@ -13,7 +13,8 @@ Penanda: **[WAJIB]** tidak boleh dilewati · **[CEK]** verifikasi · **[KEPUTUSA
 
 - [ ] **[WAJIB] Backup database penuh.** Tiga migrasi di bawah mengubah struktur dan menulis ulang data. Minimal pastikan tabel `programs`, `e_sertifs`, `sertifikat_kompetensis`, `pesan_programs` ikut ter-backup.
 - [ ] **[WAJIB] Uji dulu di staging dengan MySQL** (salinan data produksi). Migrasi FK belum pernah dijalankan di MySQL, hanya diuji lewat SQL yang dihasilkan. Langkah: jalankan seluruh bagian 2 di staging, lalu bagian 5.
-- [ ] **[KEPUTUSAN] Tarif QRIS dari kontrak Midtrans.** Konfirmasi MDR QRIS dan PPN atas biaya MDR ke Finance/Midtrans. Default aplikasi: MDR 0,7%, PPN 11%. Bila kontrak berbeda, isi `PAYMENT_QRIS_MDR` dan `PAYMENT_VAT_RATE` di `.env`. Nilai salah = rugi per transaksi atau menagih berlebih.
+- [ ] **[WAJIB] Merge PR #26 (BL-1a) ke `main` dan pastikan CI hijau sebelum deploy.** Menutup celah uang: harga program negatif (salah ketik admin atau data lama) tidak lagi menjadi akses gratis, di pendaftaran maupun di form admin. Sisa BL-1 (label "Gratis", sembunyikan DP untuk program gratis) = BL-1b, boleh setelah deploy.
+- [x] **Tarif QRIS: sudah dikonfirmasi manajemen** (MDR 0,7%, PPN 11% atas biaya MDR, sama dengan default aplikasi). Rumus biaya layanan: `ceil(harga × r / (1 − r))`, r = MDR × (1 + PPN) = 0,00777, dihitung dari harga setelah diskon. Bila Finance menemukan kontrak berbeda, isi `PAYMENT_QRIS_MDR` dan `PAYMENT_VAT_RATE` di `.env` (nilai salah = rugi per transaksi atau menagih berlebih).
 - [ ] **[CEK] Terapkan `.env` produksi sebelum menjalankan artisan** (lihat bagian 1).
 - [ ] Beri pengumuman maintenance singkat bila perlu. Migrasi FK mengunci tabel sertifikat sebentar saat `ALTER TABLE`.
 
@@ -105,7 +106,7 @@ Bila migrasi 3 gagal di tengah, tabel bisa tertinggal tanpa FK. Jalankan `SHOW C
   3. `php artisan users:audit-default-passwords --rotate` (atau `--all --rotate`) — password baru dicetak **sekali**. Simpan di password manager.
   4. **Hapus sesi login lama**: kosongkan `storage/framework/sessions` (driver `file`) atau tabel `sessions` (driver `database`). `--rotate` tidak menghapusnya.
   5. Ulangi langkah 1, harus melaporkan tidak ada akun bermasalah.
-- [ ] **[KEPUTUSAN] Program LMS berharga Rp0.** Sesuai keputusan manajemen, harga 0 yang dikirim eksplisit = program gratis. Program LMS lama yang tersimpan Rp0 karena harga tidak terkirim tidak bisa dibedakan otomatis dari yang memang gratis, jadi tinjau manual:
+- [ ] **Program LMS berharga Rp0 (ditinjau manusia, tanpa tindakan kode).** Keputusan manajemen: harga 0 yang dikirim eksplisit = program gratis, dan program lama yang Rp0 diselesaikan secara manual. Program lama yang Rp0 karena harga tidak terkirim tidak bisa dibedakan otomatis dari yang memang gratis. Tinjau daftar ini oleh tim program/Finance:
   ```sql
   SELECT id, title, harga, status, created_at FROM programs
   WHERE harga = 0 AND status = 'active' AND deleted_at IS NULL;
@@ -137,6 +138,7 @@ Pembayaran dan harga (prioritas tinggi, menyangkut uang):
 - [ ] Pendaftaran program berbayar via transfer bank: status berubah lunas otomatis.
 - [ ] Pendaftaran program gratis (Rp0, termasuk dengan kode promo 100%): langsung lunas, tanpa popup Midtrans.
 - [ ] Program tanpa harga (NULL): form menampilkan "Belum ditetapkan" dan pendaftaran ditolak.
+- [ ] Program berharga negatif (uji di staging): pendaftaran ditolak dengan "Harga program ini belum ditetapkan", dan form admin menolak harga negatif.
 - [ ] Program nonaktif dan jadwal yang sudah lewat atau berstatus bukan `open`: tidak muncul di form, dan POST langsung ditolak (404).
 
 Admin dan keamanan:
@@ -166,5 +168,5 @@ Admin dan keamanan:
 ## 7. Setelah deploy stabil
 
 - [ ] Hapus 19 branch PR yang sudah ter-merge dari GitHub (daftar nama ada di percakapan sesi). Jangan hapus `main` dan `claude/epic-volta-mwvc1q`.
-- [ ] Backlog non-blokir B1–B7 / BL-1 sampai BL-8 ada di `docs/TUGAS-DEVELOPER-BACKLOG-PASCA-MERGE.md` (branch `claude/epic-volta-mwvc1q`). **BL-1 (validasi harga program, harga negatif dianggap gratis) berprioritas tinggi**, kerjakan segera.
+- [ ] Backlog non-blokir ada di `docs/TUGAS-DEVELOPER-BACKLOG-PASCA-MERGE.md` (branch `claude/epic-volta-mwvc1q`). BL-1a sudah di PR #26 (wajib sebelum deploy). Berikutnya **BL-1b** (label "Gratis", opsi DP disembunyikan untuk program gratis, `harga_dp` otomatis 0 saat harga 0) lalu BL-2 dst.
 - [ ] Temuan kecil yang belum dikerjakan: kuota jadwal (`program_schedules.quota`) belum ditegakkan, dan jadwal bawaan LMS ber-`end_time` +10 tahun.
