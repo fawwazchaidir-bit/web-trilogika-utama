@@ -41,9 +41,10 @@ class CreateRegistration
             abort(404);
         }
 
-        // Harga NULL (data lama/impor) bukan program gratis. Gratis harus eksplisit (harga 0);
-        // tanpa ini harga NULL dihitung Rp0 dan pendaftar langsung lunas tanpa membayar.
-        if ($program->harga === null) {
+        // Harga NULL (data lama/impor) atau NEGATIF (salah ketik admin) bukan program gratis.
+        // Gratis harus eksplisit (harga 0); tanpa ini harga <= 0 dihitung Rp0 dan pendaftar
+        // langsung lunas tanpa membayar.
+        if ($program->harga === null || $program->harga < 0) {
             throw ValidationException::withMessages([
                 'harga' => 'Harga program ini belum ditetapkan. Silakan hubungi admin.',
             ]);
