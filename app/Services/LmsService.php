@@ -59,17 +59,17 @@ class LmsService
                 ];
             }
 
-            Log::error('LMS Enrollment Failed: ' . $response->body());
+            Log::error('LMS Enrollment Failed', ['status' => $response->status(), 'body' => $response->body()]);
             return [
-                'success' => false, 
-                'message' => 'Failed to enroll to LMS: ' . $response->status() . ' - Detail: ' . $response->body()
+                'success' => false,
+                'message' => 'LMS menolak permintaan enroll. Silakan coba lagi atau hubungi developer.'
             ];
 
         } catch (\Exception $e) {
             Log::error('LMS Service Exception: ' . $e->getMessage());
             return [
                 'success' => false, 
-                'message' => 'Connection Error: ' . $e->getMessage()
+                'message' => 'Tidak dapat terhubung ke LMS. Silakan coba lagi nanti.'
             ];
         }
     }
@@ -100,17 +100,17 @@ class LmsService
                 ];
             }
 
-            Log::error('LMS Reset Password Failed: ' . $response->body());
+            Log::error('LMS Reset Password Failed', ['status' => $response->status(), 'body' => $response->body()]);
             return [
-                'success' => false, 
-                'message' => 'Failed to reset password: ' . $response->status() . ' - ' . $response->body()
+                'success' => false,
+                'message' => 'LMS menolak permintaan reset password. Silakan coba lagi atau hubungi developer.'
             ];
 
         } catch (\Exception $e) {
             Log::error('LMS Service Exception: ' . $e->getMessage());
             return [
                 'success' => false, 
-                'message' => 'Connection Error: ' . $e->getMessage()
+                'message' => 'Tidak dapat terhubung ke LMS. Silakan coba lagi nanti.'
             ];
         }
     }

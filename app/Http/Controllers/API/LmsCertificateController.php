@@ -120,7 +120,7 @@ class LmsCertificateController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to create certificate: ' . $e->getMessage(),
+                'message' => 'Gagal membuat sertifikat. Silakan coba lagi atau hubungi admin.',
             ], 500);
         }
     }

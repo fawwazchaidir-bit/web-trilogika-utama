@@ -1141,7 +1141,7 @@ class ProgramAdminTest extends TestCase
         $this->actingAs($this->admin)->from(route('admin.program.index'))
             ->delete(route('admin.program.destroy', $program->id))
             ->assertRedirect(route('admin.program.index'))
-            ->assertSessionHas('danger', 'Gagal menghapus program: simulasi gagal')
+            ->assertSessionHas('danger', 'Gagal menghapus program. Silakan coba lagi.')
             ->assertSessionMissing('success');
 
         $this->assertNotSoftDeleted('programs', ['id' => $program->id]);
