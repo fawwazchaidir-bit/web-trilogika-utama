@@ -32,8 +32,8 @@ class PesertaController extends Controller
                     $editBtn = '<a href="' . route('admin.peserta.edit', $row->id) . '" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>';
                     $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" onclick="deletePeserta(' . $row->id . ')"><i class="bi bi-trash"></i></button>';
                     $programId = $row->program_id ?? '';
-                    $sertifBtn = '<button type="button" class="btn btn-sm btn-info btn-submit-sertif" data-id="' . $row->id . '" data-nama="' . $row->nama . '" data-program-id="' . $programId . '" title="Pengajuan E-Sertifikat (Pelatihan)"><i class="bi bi-file-earmark-plus"></i></button>';
-                    $sertifKompetensiBtn = '<button type="button" class="btn btn-sm btn-primary btn-submit-sertif-kompetensi" data-id="' . $row->id . '" data-nama="' . $row->nama . '" data-program-id="' . $programId . '" title="Pengajuan Sertifikat Kompetensi"><i class="bi bi-patch-check"></i></button>';
+                    $sertifBtn = '<button type="button" class="btn btn-sm btn-info btn-submit-sertif" data-id="' . $row->id . '" data-nama="' . e($row->nama) . '" data-program-id="' . $programId . '" title="Pengajuan E-Sertifikat (Pelatihan)"><i class="bi bi-file-earmark-plus"></i></button>';
+                    $sertifKompetensiBtn = '<button type="button" class="btn btn-sm btn-primary btn-submit-sertif-kompetensi" data-id="' . $row->id . '" data-nama="' . e($row->nama) . '" data-program-id="' . $programId . '" title="Pengajuan Sertifikat Kompetensi"><i class="bi bi-patch-check"></i></button>';
 
                     return '<div class="btn-group">' . $editBtn . $deleteBtn . $sertifBtn . $sertifKompetensiBtn . '</div>';
                 })

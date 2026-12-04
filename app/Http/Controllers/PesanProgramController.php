@@ -2,21 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Alumni\PromoteToAlumni;
+use App\DataTables\PesanProgramDataTable;
 use App\Exports\PesanProgramExport;
 use App\Models\PesanProgram;
-use App\Models\Program;
-use App\Models\Tag;
 use App\Models\Peserta;
+use App\Models\Program;
 use App\Services\Payment\MidtransPaymentService;
-use App\Support\DataTableOrder;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\HtmlString;
 use Illuminate\Validation\Rule;
-use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
 use Midtrans\Transaction;
-use Midtrans\CoreApi as MidtransCoreApi;
 
 class PesanProgramController extends Controller
 {
@@ -24,7 +20,7 @@ class PesanProgramController extends Controller
      * Category ID for Webinar programs.
      * Used to filter PBK vs Webinar registrations.
      */
-    const WEBINAR_CATEGORY_ID = 13;
+    const WEBINAR_CATEGORY_ID = PesanProgramDataTable::WEBINAR_CATEGORY_ID;
 
     /**
      * Status pesanan yang boleh diset admin lewat form edit. Sama dengan status yang
@@ -49,7 +45,7 @@ class PesanProgramController extends Controller
     public function index()
     {
         if (request()->ajax()) {
-            return $this->buildDatatable(isWebinar: false);
+            return (new PesanProgramDataTable)->response(isWebinar: false);
         }
         return view('pesan_program.index');
     }
@@ -60,136 +56,10 @@ class PesanProgramController extends Controller
     public function webinarIndex()
     {
         if (request()->ajax()) {
-            return $this->buildDatatable(isWebinar: true);
+            return (new PesanProgramDataTable)->response(isWebinar: true);
         }
         return view('pesan_program.webinar_index');
     }
-
-    /**
-     * Build the DataTable response, scoped by webinar/PBK filter.
-     */
-    private function buildDatatable(bool $isWebinar)
-    {
-        $query = PesanProgram::with(['program.schedules', 'schedule'])->select('pesan_programs.*');
-
-        // Scope by Webinar or PBK category
-        $webinarCategoryId = self::WEBINAR_CATEGORY_ID;
-        if ($isWebinar) {
-            $query->whereHas('program', function ($q) use ($webinarCategoryId) {
-                $q->where('category_id', $webinarCategoryId);
-            });
-        } else {
-            // PBK = semua yang BUKAN webinar: program berkategori lain, tanpa kategori,
-            // atau programnya sudah tidak ada. (Setara dengan "tidak punya program
-            // berkategori webinar", tetapi hanya satu subquery sehingga ringan di tabel besar.)
-            $query->whereDoesntHave('program', function ($q) use ($webinarCategoryId) {
-                $q->where('category_id', $webinarCategoryId);
-            });
-        }
-
-        // Filter by LMS type
-        if (request()->filled('lms_type')) {
-            $lmsType = request()->input('lms_type');
-            if ($lmsType === 'lms') {
-                $query->whereHas('program', function ($q) {
-                    $q->whereNotNull('lms_course_id');
-                });
-            } elseif ($lmsType === 'non_lms') {
-                $query->whereHas('program', function ($q) {
-                    $q->whereNull('lms_course_id');
-                });
-            }
-        }
-
-        // Paging, pencarian, dan sorting dikerjakan di SQL (LIMIT/OFFSET), bukan di PHP.
-        return datatables()->eloquent($query)
-            ->addIndexColumn()
-            // No. bukan kolom tabel: jangan ikut dicari di SQL
-            ->blacklist(['DT_RowIndex'])
-            // Pencarian program.title lewat relasi (termasuk program yang sudah dihapus/soft delete)
-            ->filterColumn('program.title', function ($q, $keyword) {
-                $q->whereHas('program', function ($p) use ($keyword) {
-                    $p->where('title', 'like', '%' . $keyword . '%');
-                });
-            })
-            ->order(function ($q) {
-                DataTableOrder::apply($q, [
-                    'nama' => 'pesan_programs.nama $1',
-                    'created_at' => 'pesan_programs.created_at $1',
-                    'status' => 'pesan_programs.status $1',
-                    // Subquery (bukan join) agar program yang di-soft-delete tetap bisa diurutkan
-                    'program.title' => function ($q, $dir) {
-                        $q->orderBy(
-                            Program::withTrashed()->select('title')->whereColumn('programs.id', 'pesan_programs.id_program')->limit(1),
-                            $dir
-                        );
-                    },
-                ], 'pesan_programs.created_at desc, pesan_programs.id desc'); // terbaru di atas
-            })
-            ->editColumn('program.title', function ($data) {
-                return $data->program ? $data->program->title : '<span class="text-muted">(Program terhapus)</span>';
-            })
-            ->addColumn('jadwal', function ($data) {
-                if ($data->schedule) {
-                    $start = \Carbon\Carbon::parse($data->schedule->start_time)->translatedFormat('d M Y');
-                    $end = \Carbon\Carbon::parse($data->schedule->end_time)->translatedFormat('d M Y');
-                    return '<span class="badge bg-info text-dark">' . $start . ' - ' . $end . '</span>';
-                }
-                return '<span class="text-muted">-</span>';
-            })
-            ->addColumn('tipe_lms', function ($data) {
-                if ($data->program && $data->program->lms_course_id) {
-                    return '<span class="badge bg-primary">LMS</span>';
-                }
-                return '<span class="badge bg-secondary">Non-LMS</span>';
-            })
-            ->rawColumns(['created_at', 'status', 'program.title', 'jadwal', 'tipe_lms'])
-            ->editColumn('created_at', function ($data) {
-                return date('d-m-Y', strtotime($data->created_at));
-            })
-            ->editColumn('status', function ($data) {
-                $dataCreatedAt = $data->created_at;
-                if ($data->status == 'canceled') {
-                    return '<span class="badge bg-danger">canceled</span>';
-                } elseif (($dataCreatedAt->diffInDays(Carbon::now()) >= 1 && $data->status == 'process_dp') || ($dataCreatedAt->diffInDays(Carbon::now()) >= 1 && $data->status == 'process_full')) {
-                    return '<span class="badge text-bg-warning">need action</span>';
-                } elseif ($data->status == 'paid_dp' || $data->status == 'dp') {
-                    return '<span class="badge bg-primary">paid dp</span>';
-                } elseif ($data->status == 'paid_full' || $data->status == 'full') {
-                    return '<span class="badge bg-success">paid full</span>';
-                } else {
-                    return '<span class="badge text-bg-warning">pending</span>';
-                }
-            })
-            ->addColumn('action', function ($row) {
-                $button = '
-                <div class="btn-group" role="group" aria-label="Actions">
-                    <a href="' . route('admin.pesan-program.show', $row->id) . '" class="btn icon btn-primary"><i class="bi bi-eye"></i></a>
-                    <a href="' . route('admin.pesan-program.edit', $row->id) . '" class="btn icon btn-warning"><i class="bi bi-pencil"></i></a>';
-
-                // Tombol delete hanya untuk super-admin
-                if (auth()->user()->hasRole('super-admin')) {
-                    $button .= '<a href="#" class="btn icon btn-danger" onclick="deletePost(' . $row->id . ')"><i class="bi bi-trash"></i></a>';
-                }
-
-                $button .= '<a href="#" class="btn icon btn-info export-to-peserta" data-id="' . $row->id . '" title="Export to Peserta"><i class="bi bi-person-plus"></i></a>';
-
-                // Alumni promotion button
-                if ($row->is_alumni) {
-                    $button .= '<span class="btn icon btn-success" title="Sudah Alumni"><i class="bi bi-mortarboard-fill"></i></span>';
-                } else {
-                    // Only show for paid users
-                    if (in_array($row->status, ['paid_full', 'paid_dp'])) {
-                        $button .= '<a href="#" class="btn icon btn-outline-success promote-to-alumni" data-id="' . $row->id . '" title="Jadikan Alumni"><i class="bi bi-mortarboard"></i></a>';
-                    }
-                }
-
-                $button .= '</div>';
-                return new HtmlString($button);
-            })
-            ->make(true);
-    }
-
 
     /**
      * Show the form for creating a new resource.
@@ -377,39 +247,19 @@ class PesanProgramController extends Controller
     /**
      * Promote a PesanProgram participant to Alumni (create User account)
      */
-    public function promoteToAlumni(PesanProgram $pesanProgram)
+    public function promoteToAlumni(PesanProgram $pesanProgram, PromoteToAlumni $promoteToAlumni)
     {
         try {
             // Check if already promoted
             if ($pesanProgram->is_alumni && $pesanProgram->alumni_user_id) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Peserta ini sudah menjadi alumni.'
+                    'message' => 'Peserta ini sudah menjadi alumni.',
                 ], 409);
             }
 
-            // Check if User with this email already exists
-            $existingUser = \App\Models\User::where('email', $pesanProgram->email)->first();
-
-            $password = null;
-
-            if ($existingUser) {
-                // User exists, just assign alumni role
-                if (!$existingUser->hasRole('alumni')) {
-                    $existingUser->assignRole('alumni');
-                }
-                $user = $existingUser;
-            } else {
-                // Create new user
-                $password = \Illuminate\Support\Str::random(8);
-                $user = \App\Models\User::create([
-                    'name' => $pesanProgram->nama,
-                    'email' => $pesanProgram->email,
-                    'password' => \Illuminate\Support\Facades\Hash::make($password),
-                    'email_verified_at' => now(),
-                ]);
-                $user->assignRole('alumni');
-            }
+            // Akun dipakai ulang bila emailnya sudah terdaftar; password hanya ada untuk akun baru
+            [$user, $password] = $promoteToAlumni->forEmail($pesanProgram->nama, $pesanProgram->email);
 
             // Update PesanProgram
             $pesanProgram->forceFill([
@@ -420,8 +270,8 @@ class PesanProgramController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => $password
-                    ? "Alumni berhasil dibuat!"
-                    : "Berhasil ditandai sebagai alumni (user sudah ada).",
+                    ? 'Alumni berhasil dibuat!'
+                    : 'Berhasil ditandai sebagai alumni (user sudah ada).',
                 'email' => $pesanProgram->email,
                 'password' => $password,
                 'user_id' => $user->id,
@@ -429,9 +279,8 @@ class PesanProgramController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal: ' . $e->getMessage()
+                'message' => 'Gagal: '.$e->getMessage(),
             ], 500);
         }
     }
 }
-
