@@ -163,12 +163,15 @@ class ProgramGratisTest extends TestCase
 
     public function test_form_daftar_program_harga_negatif_dikunci_seperti_harga_null(): void
     {
+        // Pixel aktif supaya nilai event Lead ikut tercetak di halaman
+        config(['tracking.meta_pixel.enabled' => true, 'tracking.meta_pixel.pixel_id' => '1234567890']);
         [$negatif] = $this->program(['harga' => -100000, 'link' => 'negatif', 'slug' => 'negatif']);
 
         $this->get(route('mendaftar.program', $negatif->link))
             ->assertOk()
             ->assertSee('Belum ditetapkan')
             ->assertDontSee('Rp -100.000')
+            ->assertDontSee('-100000', false)
             ->assertSee('pointer-events: none', false);
     }
 

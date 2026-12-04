@@ -6,7 +6,7 @@
         'content_name' => 'Form Pendaftaran - ' . $program->title,
         'content_category' => 'registration',
         'content_ids' => [(string) $program->id],
-        'value' => $program->harga,
+        'value' => $program->harga_js,
         'currency' => 'IDR',
     ];
 
