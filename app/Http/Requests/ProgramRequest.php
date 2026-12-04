@@ -26,7 +26,8 @@ abstract class ProgramRequest extends FormRequest
     {
         return [
             'title' => 'required',
-            'harga' => 'required',
+            // min:0 dan max (muat decimal(14,2)): harga negatif dianggap gratis oleh pendaftaran, jadi ditolak.
+            'harga' => 'required|numeric|min:0|max:999999999999.99',
             'content' => 'required',
             'content_images' => 'nullable|array',
             'content_images.*' => 'nullable|string',
@@ -35,7 +36,7 @@ abstract class ProgramRequest extends FormRequest
             'link' => 'nullable|string|max:255',
             'status' => 'required',
             'tipe_pelaksanaan' => 'nullable|in:online,offline,hybrid',
-            'harga_dp' => 'required',
+            'harga_dp' => 'required|numeric|min:0|lte:harga',
             'category_id' => 'nullable|exists:categories,id',
             'schema_id' => 'nullable|exists:schemas,id',
             'curriculum' => 'nullable|json',
