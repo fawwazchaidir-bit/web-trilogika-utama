@@ -7,7 +7,6 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Carbon\Carbon;
 use Cviebrock\EloquentSluggable\Sluggable;
 
 
@@ -96,20 +95,54 @@ class Program extends Model
      */
     public function getNearestScheduleAttribute(): ?ProgramSchedule
     {
-        $now = Carbon::now();
-
         return $this->activeSchedules
-            ->filter(fn ($schedule) => $schedule->end_time && $now->lte($schedule->end_time))
+            ->filter(fn (ProgramSchedule $schedule) => $schedule->isOpenForRegistration())
             ->sortBy('start_time')
             ->first();
     }
 
     /**
-     * Apakah pendaftaran untuk jadwal ini masih dibuka (program aktif dan jadwal belum berakhir).
+     * Harga siap tampil. Harga NULL (belum ditetapkan, mis. kursus LMS tanpa harga) bukan gratis,
+     * jadi tidak boleh tampil "Rp 0"; hanya harga 0 eksplisit yang tampil "Rp 0".
+     */
+    public function getHargaLabelAttribute(): string
+    {
+        if ($this->harga === null) {
+            return 'Belum ditetapkan';
+        }
+
+        return 'Rp '.number_format((float) $this->harga, 0, ',', '.');
+    }
+
+    /** Harga untuk disisipkan ke JavaScript (selalu angka valid; NULL jadi 0 karena form pendaftaran ditutup). */
+    public function getHargaJsAttribute(): int|float|string
+    {
+        return $this->harga ?? 0;
+    }
+
+    /**
+     * Apakah pendaftaran untuk jadwal ini masih dibuka: program aktif DAN jadwal terbuka
+     * (ProgramSchedule::isOpenForRegistration: status open, end_time NULL atau belum lewat).
+     * Dipakai server (CreateRegistration) dan halaman publik agar aturannya satu.
      */
     public function isScheduleOpenForRegistration(ProgramSchedule $schedule): bool
     {
-        return $this->status === 'active' && $schedule->end_time && Carbon::now()->lte($schedule->end_time);
+        return $this->status === 'active' && $schedule->isOpenForRegistration();
+    }
+
+    /**
+     * Jadwal yang boleh ditawarkan pada form pendaftaran, urut start_time.
+     *
+     * @return \Illuminate\Support\Collection<int, ProgramSchedule>
+     */
+    public function registrationSchedules(): \Illuminate\Support\Collection
+    {
+        return $this->schedules()
+            ->where('status', 'open')
+            ->orderBy('start_time')
+            ->get()
+            ->filter(fn (ProgramSchedule $schedule) => $this->isScheduleOpenForRegistration($schedule))
+            ->values();
     }
 
     /**

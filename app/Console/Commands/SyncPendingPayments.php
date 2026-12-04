@@ -27,6 +27,8 @@ class SyncPendingPayments extends Command
         $orders = PesanProgram::query()
             ->whereIn('status', MidtransPaymentService::PENDING_STATUSES)
             ->whereNotNull('order_id')
+            // Pesanan gratis (Rp0) tidak punya transaksi di Midtrans
+            ->where(fn ($q) => $q->whereNull('payment_type')->orWhere('payment_type', '!=', MidtransPaymentService::PAYMENT_TYPE_FREE))
             ->where('created_at', '>=', now()->subHours($hours))
             // Yang paling lama belum dicek didahulukan
             ->orderByRaw('payment_synced_at IS NOT NULL, payment_synced_at ASC')

@@ -363,7 +363,7 @@
                                 <div class="d-flex justify-content-between mb-2">
                                     <span class="fs-4 fw-bold text-red">Harga</span>
                                     <span class="fs-4 fw-bold text-red">
-                                        Rp {{ number_format($program->harga, 0, ',', '.') }}
+                                        {{ $program->harga_label }}
                                     </span>
                                 </div>
 

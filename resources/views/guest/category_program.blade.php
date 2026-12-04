@@ -413,7 +413,7 @@
                                             </div>
                                             <div class="card-body">
                                                 <div class="price-tag">
-                                                    Rp {{ number_format($program->harga, 0, ',', '.') }}
+                                                    {{ $program->harga_label }}
                                                 </div>
                                                 <h6 class="fw-bold card-title mb-3">
                                                     {{ $program->title }}
@@ -440,7 +440,7 @@
 
                                                 <div class="card-body d-flex flex-column">
                                                     <div class="price-tag">
-                                                        Rp {{ number_format($program->harga, 0, ',', '.') }}
+                                                        {{ $program->harga_label }}
                                                     </div>
 
                                                     {{-- <h6 class="fw-bold card-title mb-3">

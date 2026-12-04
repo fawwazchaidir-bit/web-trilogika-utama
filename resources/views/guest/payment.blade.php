@@ -2,9 +2,14 @@
 @php
     use Carbon\Carbon;
 
-    // Meta Pixel: InitiateCheckout event - user masuk halaman pembayaran
-    $metaPixelEvent = 'InitiateCheckout';
-    $metaPixelData = [
+    // Pesanan Rp0 sudah lunas tanpa Midtrans: tidak ada tombol bayar, Snap, atau hitung mundur.
+    $isFree = $pesanProgram->payment_type === 'free';
+
+    // Meta Pixel: InitiateCheckout event - user masuk halaman pembayaran.
+    // Pesanan gratis tidak memulai pembayaran, jadi event bernilai Rp0 tidak dikirim
+    // (layout hanya mengirim PageView bila $metaPixelEvent kosong).
+    $metaPixelEvent = $isFree ? null : 'InitiateCheckout';
+    $metaPixelData = $isFree ? [] : [
         'content_name' => $program->title,
         'content_ids' => [(string) $program->id],
         'content_type' => 'product',
@@ -58,10 +63,12 @@
                                     <h6 class="text-light">Produk:</h6>
                                     <h6 class="text-light">{{ $program->title }}</h6>
                                 </div>
-                                <div class="d-flex justify-content-start gap-4">
-                                    <h6 class="text-light">Waktu:</h6>
-                                    <div id="countdown" class="text-center text-white"></div>
-                                </div>
+                                @unless ($isFree)
+                                    <div class="d-flex justify-content-start gap-4">
+                                        <h6 class="text-light">Waktu:</h6>
+                                        <div id="countdown" class="text-center text-white"></div>
+                                    </div>
+                                @endunless
                                 {{-- <div class="d-flex justify-content-start gap-4">
                                     <h6 class="text-light">Harga: &nbsp;</h6>
                                     <h6 class="text-light">Rp {{ number_format($pesanProgram->harga, 0, ',', '.') }}</h6>
@@ -94,6 +101,12 @@
                                     <h5 class="text-light fw-bold">Rp 1.000.000</h5>
                                 </div> --}}
 
+                                @if ($isFree)
+                                    <div class="mx-5 mt-3 text-center text-light">
+                                        <h5 class="fw-bold"><i class="bi bi-check-circle-fill me-2"></i>Pendaftaran berhasil</h5>
+                                        <p class="mb-0">Pendaftaran Anda gratis dan sudah lunas, tidak ada pembayaran yang perlu dilakukan. Silakan hubungi admin untuk informasi selanjutnya.</p>
+                                    </div>
+                                @else
                                 <div class="mx-5 mt-3">
                                     {{-- <a href="" class="btn btn-light w-100 text-red fw-bold">Bayar sekarang</a> --}}
 
@@ -104,6 +117,7 @@
                                             href="{{ route('payment.method') }}"
                                             class="text-light text-decoration-underline" target="_blank">disini</a></p>
                                 </div>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -113,6 +127,7 @@
         </section>
 
 
+        @unless ($isFree)
         <!-- Terms Modal -->
         <div class="modal fade" id="termsModal" tabindex="-1" aria-labelledby="termsModalLabel" aria-hidden="true"
             data-bs-backdrop="static" data-bs-keyboard="false">
@@ -227,9 +242,11 @@
                 </div>
             </div>
         </div>
+        @endunless
     </main>
 @endsection
 @section('script')
+    @unless ($isFree)
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="{{ config('midtrans.snap_url') }}" data-client-key="{{ config('midtrans.client_key') }}"></script>
 
@@ -375,4 +392,5 @@
             });
         };
     </script>
+    @endunless
 @endsection

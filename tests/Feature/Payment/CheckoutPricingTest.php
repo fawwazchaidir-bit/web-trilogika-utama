@@ -26,7 +26,7 @@ require_once __DIR__.'/../../Support/MT_Tests.php';
  *
  * Aturan yang dikunci:
  *  - FULL = harga program; DP = harga_dp bila > 100, selain itu jatuh ke harga penuh.
- *  - Biaya admin dihitung dari harga SEBELUM diskon: flat (bank_transfer) atau ceil(persen) (qris).
+ *  - Biaya admin dihitung dari harga SETELAH diskon: flat (bank_transfer) atau persen dari total bayar (qris).
  *  - Kode promo/referral hanya berlaku untuk FULL; di DP diabaikan.
  *  - Promo = diskon (harga turun); referral = cashback (harga tetap, cashback_amount terisi).
  *  - Total ke Midtrans = harga setelah diskon + biaya admin.
@@ -155,9 +155,9 @@ class CheckoutPricingTest extends TestCase
         [$program, $schedule] = $this->program();
         [$order, $snap] = $this->pesan($this->payload($program, $schedule, ['payment_method' => 'qris']));
 
-        // ceil(1.000.000 x 0,007) = 7.000
-        $this->assertTagihan($order, $snap, 1000000, 7000, 1007000, 'process_full');
-        $this->assertSame(['gopay', 'shopeepay'], $snap['enabled_payments']);
+        // r = 0,007 x 1,11 = 0,00777; ceil(1.000.000 x r / (1 - r)) = ceil(7.830,85) = 7.831
+        $this->assertTagihan($order, $snap, 1000000, 7831, 1007831, 'process_full');
+        $this->assertSame(['other_qris'], $snap['enabled_payments']);
     }
 
     public function test_biaya_admin_persen_pecahan_dibulatkan_ke_atas(): void
@@ -165,8 +165,8 @@ class CheckoutPricingTest extends TestCase
         [$program, $schedule] = $this->program(['harga' => 1000001]);
         [$order, $snap] = $this->pesan($this->payload($program, $schedule, ['payment_method' => 'qris']));
 
-        // ceil(1.000.001 x 0,007) = ceil(7000,007) = 7.001
-        $this->assertTagihan($order, $snap, 1000001, 7001, 1007002, 'process_full');
+        // ceil(1.000.001 x r / (1 - r)) = ceil(7.830,85) = 7.831
+        $this->assertTagihan($order, $snap, 1000001, 7831, 1007832, 'process_full');
     }
 
     public function test_dp_bank_transfer(): void
@@ -182,8 +182,8 @@ class CheckoutPricingTest extends TestCase
         [$program, $schedule] = $this->program();
         [$order, $snap] = $this->pesan($this->payload($program, $schedule, ['harga' => 'DP', 'payment_method' => 'qris']));
 
-        // ceil(300.000 x 0,007) = 2.100
-        $this->assertTagihan($order, $snap, 300000, 2100, 302100, 'process_dp');
+        // ceil(300.000 x r / (1 - r)) = ceil(2.349,26) = 2.350
+        $this->assertTagihan($order, $snap, 300000, 2350, 302350, 'process_dp');
     }
 
     public function test_dp_tidak_tersedia_bila_harga_dp_100_atau_kurang_maka_jadi_full(): void
@@ -234,14 +234,21 @@ class CheckoutPricingTest extends TestCase
     {
         [$program, $schedule] = $this->program();
         $promo = $this->promo(['value' => 2000000, 'is_percentage' => false]);
-        [$order, $snap] = $this->pesan($this->payload($program, $schedule, ['promo_code' => 'HEMAT10', 'promo_code_id' => $promo->id]));
 
-        // diskon dibatasi sebesar harga; biaya admin tetap ditagihkan
-        $this->assertTagihan($order, $snap, 0, 4440, 4440, 'process_full');
+        $this->postJson(route('pesan.program.store'), $this->payload($program, $schedule, ['promo_code' => 'HEMAT10', 'promo_code_id' => $promo->id]))
+            ->assertOk()->assertJson(['success' => true, 'free' => true]);
+
+        // diskon dibatasi sebesar harga; total Rp0 -> tanpa biaya admin, langsung lunas, tanpa Snap
+        // (alur lengkapnya dikunci di Checkout\FreeRegistrationTest)
+        $order = PesanProgram::firstOrFail();
+        $this->assertEquals(0, $order->harga);
+        $this->assertEquals(0, $order->admin_fee);
+        $this->assertSame('paid_full', $order->status);
         $this->assertEquals(1000000, $order->discount_amount);
+        $this->assertNull(MT_Tests::$lastHttpRequest);
     }
 
-    public function test_biaya_admin_qris_dihitung_dari_harga_sebelum_diskon(): void
+    public function test_biaya_admin_qris_dihitung_dari_harga_setelah_diskon(): void
     {
         [$program, $schedule] = $this->program();
         $promo = $this->promo();
@@ -249,8 +256,9 @@ class CheckoutPricingTest extends TestCase
             'payment_method' => 'qris', 'promo_code' => 'HEMAT10', 'promo_code_id' => $promo->id,
         ]));
 
-        // admin = ceil(1.000.000 x 0,007) = 7.000 (bukan dari 900.000); total = 900.000 + 7.000
-        $this->assertTagihan($order, $snap, 900000, 7000, 907000, 'process_full');
+        // admin dihitung dari 900.000 (setelah diskon): ceil(7.047,76) = 7.048, sama dengan form;
+        // total = 900.000 + 7.048 = gross_amount Snap
+        $this->assertTagihan($order, $snap, 900000, 7048, 907048, 'process_full');
     }
 
     public function test_diskon_persen_pecahan_dibulatkan_ke_atas(): void

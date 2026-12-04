@@ -20,10 +20,11 @@ class CheckoutController extends Controller
             abort(404);
         }
 
-        // Check if program is inactive
-        $programClosed = $program->status !== 'active';
+        // Hanya jadwal yang masih terbuka (status open, end_time belum lewat) yang ditawarkan.
+        $schedules = $program->registrationSchedules();
 
-        $schedules = $program->schedules()->where('status', 'open')->orderBy('start_time')->get();
+        // Tutup bila program nonaktif atau tidak ada jadwal tersisa (aturan sama dengan server).
+        $programClosed = $program->status !== 'active' || $schedules->isEmpty();
 
         return view('guest.form_daftar_program', compact('program', 'schedules', 'programClosed'));
     }
@@ -33,6 +34,21 @@ class CheckoutController extends Controller
     {
         $registration = $register->handle($request->validated(), $request->codeSelection());
         $order = $registration->order;
+
+        // Total Rp0: sudah lunas di CreateRegistration, tidak ada pembayaran Midtrans.
+        if ($registration->isFree()) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'free' => true,
+                    'redirect_url' => route('pay.program', $order->uuid),
+                ]);
+            }
+
+            return redirect()->route('pay.program', $order->uuid)->with([
+                'status' => 'success',
+            ]);
+        }
 
         if ($snap->handle($registration, $request->validated()) === null) {
             $message = 'Pembayaran belum bisa diproses saat ini. Silakan coba lagi beberapa saat lagi.';

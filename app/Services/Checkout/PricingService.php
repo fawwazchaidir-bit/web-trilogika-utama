@@ -5,6 +5,7 @@ namespace App\Services\Checkout;
 use App\Models\Program;
 use App\Models\PromoCode;
 use App\Models\ReferralCode;
+use App\Services\Payment\AdminFeeCalculator;
 use App\Services\Payment\MidtransPaymentService;
 
 /**
@@ -13,12 +14,16 @@ use App\Services\Payment\MidtransPaymentService;
  *
  * Urutan yang berlaku (jangan diubah tanpa keputusan bisnis):
  *  1. Harga dasar: FULL = harga program; DP = harga_dp bila > 100, selain itu harga penuh.
- *  2. Biaya admin dihitung dari harga dasar SEBELUM diskon.
- *  3. Promo mengurangi harga; referral hanya mencatat cashback untuk pemilik kode.
- *  4. Total = harga setelah diskon + biaya admin.
+ *  2. Promo mengurangi harga; referral hanya mencatat cashback untuk pemilik kode.
+ *  3. Biaya admin dihitung dari harga SETELAH diskon (AdminFeeCalculator), sama dengan
+ *     yang ditampilkan form dan yang dipotong Midtrans dari total bayar.
+ *  4. Total = harga setelah diskon + biaya admin. Harga Rp0 tidak dikenai biaya admin, dan
+ *     total Rp0 berarti pesanan langsung lunas tanpa Midtrans (PriceQuote::isFree).
  */
 class PricingService
 {
+    public function __construct(private AdminFeeCalculator $fees = new AdminFeeCalculator) {}
+
     /** harga_dp sama dengan atau di bawah nilai ini dianggap tidak diisi. */
     public const MIN_DP = 100;
 
@@ -38,21 +43,19 @@ class PricingService
             $status = MidtransPaymentService::STATUS_PROCESS_FULL;
         }
 
-        return new PriceQuote($harga, $this->adminFee($harga, $paymentMethod), $status);
+        return new PriceQuote($harga, $this->adminFee($harga, $paymentMethod), $status, paymentMethod: $paymentMethod);
     }
 
-    /**
-     * Biaya admin: nominal tetap (flat) atau persentase dari harga, dibulatkan ke atas.
-     */
-    public function adminFee(mixed $harga, string $paymentMethod): mixed
+    /** Biaya admin untuk harga (setelah diskon) dan metode bayar; lihat AdminFeeCalculator. */
+    public function adminFee(mixed $harga, string $paymentMethod): int
     {
-        $channel = config("payment.channels.{$paymentMethod}");
-
-        if ($channel['type'] === 'percent') {
-            return ceil($harga * $channel['fee']);
+        // Harga Rp0 (promo 100%, program gratis) tidak ditagih sama sekali: tanpa ini
+        // biaya flat transfer bank membuat total tidak pernah Rp0. Form JS mengikuti aturan ini.
+        if ((int) $harga <= 0) {
+            return 0;
         }
 
-        return $channel['fee'];
+        return $this->fees->calculate((int) $harga, $paymentMethod);
     }
 
     /** Terapkan kode promo: harga turun, diskon tercatat. */
@@ -60,7 +63,12 @@ class PricingService
     {
         $discount = ceil($promo->calculateDiscount($quote->harga));
 
-        return $quote->withDiscount($discount, ceil(max(0, $quote->harga - $discount)));
+        $harga = ceil(max(0, $quote->harga - $discount));
+
+        // Biaya layanan mengikuti harga setelah diskon
+        $fee = $quote->paymentMethod !== null ? $this->adminFee($harga, $quote->paymentMethod) : null;
+
+        return $quote->withDiscount($discount, $harga, $fee);
     }
 
     /** Terapkan kode referral: harga tetap, cashback untuk pemilik kode tercatat. */

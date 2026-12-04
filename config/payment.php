@@ -7,7 +7,12 @@ return [
     |--------------------------------------------------------------------------
     |
     | Konfigurasi metode pembayaran dan biaya admin masing-masing.
-    | type: 'flat' = nominal tetap, 'percent' = persentase dari harga
+    | type:
+    |  - 'flat'          = nominal tetap (fee).
+    |  - 'percent_gross' = persen dari TOTAL bayar (harga + biaya layanan), karena
+    |                      Midtrans memotong MDR dari total. MDR dan PPN-nya diisi dari
+    |                      env sesuai kontrak; perhitungan ada di
+    |                      App\Services\Payment\AdminFeeCalculator.
     |
     */
 
@@ -21,10 +26,11 @@ return [
         ],
         'qris' => [
             'label' => 'QRIS',
-            'fee' => 0.007, // 0.7%
-            'type' => 'percent',
-            'enabled_payments' => ['gopay', 'shopeepay'],
-            // 'enabled_payments' => ['qris'],
+            'type' => 'percent_gross',
+            'mdr' => (float) env('PAYMENT_QRIS_MDR', 0.007), // tarif Midtrans sesuai kontrak
+            'vat' => (float) env('PAYMENT_VAT_RATE', 0.11), // PPN atas MDR; 0 bila tidak dikenai
+            // QRIS murni: satu tarif untuk semua aplikasi (bukan GoPay/ShopeePay yang tarifnya beda)
+            'enabled_payments' => ['other_qris'],
         ],
     ],
 
