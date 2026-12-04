@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Program;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -55,7 +56,7 @@ class ProgramImageStorage
     {
         foreach (['image', 'rundown'] as $kolom) {
             if (($before[$kolom] ?? null) !== ($after[$kolom] ?? null)) {
-                $this->deleteFile($before[$kolom] ?? null);
+                $this->deleteQuietly($before[$kolom] ?? null);
             }
         }
     }
@@ -71,7 +72,7 @@ class ProgramImageStorage
     {
         foreach (['image', 'rundown'] as $kolom) {
             if (($after[$kolom] ?? null) !== ($before[$kolom] ?? null)) {
-                $this->deleteFile($after[$kolom] ?? null);
+                $this->deleteQuietly($after[$kolom] ?? null);
             }
         }
     }
@@ -103,6 +104,20 @@ class ProgramImageStorage
         $upload->move(public_path(self::DIRECTORY), $name);
 
         return $name;
+    }
+
+    /**
+     * Pembersihan setelah database sudah menentukan hasilnya (deleteReplaced) atau di dalam penanganan
+     * kegagalan (discardNew): berkas yang gagal dihapus hanya dicatat, tidak boleh mengubah hasil request
+     * atau menimpa pengecualian asli. Berkas sisa bisa dibersihkan manual.
+     */
+    private function deleteQuietly(?string $name): void
+    {
+        try {
+            $this->deleteFile($name);
+        } catch (\Throwable $e) {
+            Log::warning('Gagal menghapus berkas gambar program', ['berkas' => $name, 'error' => $e->getMessage()]);
+        }
     }
 
     private function deleteFile(?string $name): void

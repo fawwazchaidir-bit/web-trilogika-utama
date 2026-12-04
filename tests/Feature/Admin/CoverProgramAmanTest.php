@@ -159,4 +159,35 @@ class CoverProgramAmanTest extends TestCase
 
         $this->assertEqualsCanonicalizing(['lama.jpg', 'lama_rd.jpg'], $this->semuaBerkas());
     }
+
+    public function test_gagal_menghapus_berkas_lama_tidak_membatalkan_update_yang_sudah_tersimpan(): void
+    {
+        // "Berkas lama" berupa direktori: file_exists true tetapi unlink gagal.
+        File::makeDirectory($this->berkas('lama.jpg'));
+        $program = Program::create([
+            'title' => 'Program Uji', 'harga' => 1000000, 'harga_dp' => 250000,
+            'content' => '<p>x</p>', 'status' => 'active', 'image' => 'lama.jpg',
+        ]);
+
+        $this->actingAs($this->admin)->put(route('admin.program.update', $program->id), $this->dataUbah([
+            'image' => UploadedFile::fake()->image('baru.png'),
+        ]))->assertRedirect(route('admin.program.index'))->assertSessionHasNoErrors();
+
+        $program->refresh();
+        $this->assertNotSame('lama.jpg', $program->image);
+        $this->assertFileExists($this->berkas($program->image));
+    }
+
+    public function test_discard_new_tetap_membuang_berkas_lain_walau_satu_berkas_gagal_dihapus(): void
+    {
+        File::makeDirectory($this->berkas('baru-rusak.jpg'));
+        File::put($this->berkas('baru-rd.jpg'), 'x');
+
+        app(ProgramImageStorage::class)->discardNew(
+            ['image' => null, 'rundown' => null],
+            ['image' => 'baru-rusak.jpg', 'rundown' => 'baru-rd.jpg'],
+        );
+
+        $this->assertFileDoesNotExist($this->berkas('baru-rd.jpg'));
+    }
 }
