@@ -68,16 +68,6 @@
                 <a href="/articles">Artikel</a>
             </li>
             <li class="{{ request()->segment(1) ? '' : '' }}"><a href="{{ route('page.contact') }}">Kontak</a></li>
-            {{-- <li class="has-sub">
-                <a href="javascript:void(0)">Privacy Policy</a>
-                <ul class="sub-menu" style="list-style: none; width:300px;">
-
-                    <li class="{{request()->segment(1) ? '': ''}}"><a href="{{ route("page.privacy_policy") }}">Privacy Policy</a></li>
-                    <li class="{{request()->segment(1) ? '': ''}}"><a href="{{ route("page.delivery_policy") }}">Delivery Policy</a></li>
-                    <li class="{{request()->segment(1) ? '': ''}}"><a href="{{ route("page.refund_policy")}}">Refund Policy</a></li>
-
-                </ul>
-            </li> --}}
         </ul>
         <a class="menu-trigger">
             <span>Menu</span>
