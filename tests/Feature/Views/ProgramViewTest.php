@@ -209,8 +209,9 @@ test('halaman detail tidak memicu lazy loading', function () {
 });
 
 test('preventLazyLoading dari test sebelumnya tidak bocor ke test berikutnya', function () {
-    // Test sebelumnya mengaktifkan preventLazyLoading(true); aplikasi sendiri tidak mengaktifkannya.
-    expect(Model::preventsLazyLoading())->toBeFalse();
+    // preventLazyLoading kini aktif dari AppServiceProvider di luar produksi; test ini memastikan
+    // nilai yang diubah test sebelumnya dikembalikan ke nilai bawaan aplikasi.
+    expect(Model::preventsLazyLoading())->toBe(! app()->isProduction());
 });
 
 test('jumlah query halaman detail tidak bertambah seiring jumlah jadwal', function () {

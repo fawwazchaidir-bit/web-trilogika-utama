@@ -149,14 +149,31 @@ class Program extends Model
         return is_array($value) ? $value : [];
     }
 
-    // Fallback attributes to keep legacy views working after schedule fields moved
+    // Fallback attributes to keep legacy views working after schedule fields moved.
+    //
+    // Accessor ini TIDAK memicu query sendiri (dulu `$this->schedules->first()` memuat
+    // semua jadwal tiap diakses = N+1 di halaman daftar). Pemanggil wajib
+    // eager load `schedules` (mis. `->with('schedules')`); tanpa itu dan tanpa kolom
+    // start_date/end_date, hasilnya null.
+    //
+    // Fallback memakai jadwal PALING AWAL (urut start_time), dan end_date diambil dari
+    // jadwal yang sama dengan start_date, bukan max(end_time).
     public function getStartDateAttribute($value)
     {
-        return $value ?? optional($this->schedules->first())->start_time;
+        return $value ?? $this->earliestLoadedSchedule()?->start_time;
     }
 
     public function getEndDateAttribute($value)
     {
-        return $value ?? optional($this->schedules->first())->end_time;
+        return $value ?? $this->earliestLoadedSchedule()?->end_time;
+    }
+
+    private function earliestLoadedSchedule(): ?ProgramSchedule
+    {
+        if (! $this->relationLoaded('schedules')) {
+            return null;
+        }
+
+        return $this->schedules->sortBy('start_time')->first();
     }
 }
