@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers\API;
 
+use App\Actions\Program\CreateDefaultSchedule;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Program;
-use App\Models\ProgramSchedule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -245,6 +245,9 @@ class LmsWebhookController extends Controller
         // sehingga retry LMS membuat ulang keduanya (bukan jatuh ke updateProgram
         // tanpa jadwal).
         $program = DB::transaction(function () use ($course, $categoryId) {
+            // Slug dan link dipakai di URL pendaftaran: harus unik walau dua kursus LMS berjudul sama.
+            $slug = $this->uniqueSlug($course['title']);
+
             $program = Program::create([
                 'title' => $course['title'],
                 'content' => $course['description'] ?? 'Kursus online dari LMS',
@@ -256,13 +259,13 @@ class LmsWebhookController extends Controller
                 'status' => $course['status'] === 'published' ? 'active' : 'inactive',
                 'tipe_pelaksanaan' => 'online',
                 'lms_course_id' => $course['id'],
-                'slug' => Str::slug($course['title']),
+                'slug' => $slug,
                 'category_id' => $categoryId,
-                'link' => Str::slug($course['title']), // Required for registration URL
+                'link' => $slug, // Required for registration URL
             ]);
 
-            // Create default "Self-Paced" schedule for online courses
-            $this->createDefaultSchedule($program);
+            // Jadwal "Self-Paced" bawaan untuk kursus online
+            app(CreateDefaultSchedule::class)->handle($program);
 
             return $program;
         });
@@ -319,23 +322,25 @@ class LmsWebhookController extends Controller
     }
 
     /**
-     * Create a default "Self-Paced" schedule for LMS online courses
+     * Slug/link unik dari judul: bila sudah dipakai (termasuk program yang di-soft-delete,
+     * dan program buatan admin yang memakai nilai itu sebagai link), tambahkan akhiran -2, -3, dst.
+     * Hanya dipakai saat program dibuat; update dari LMS tidak pernah mengubah slug/link.
      */
-    protected function createDefaultSchedule(Program $program)
+    protected function uniqueSlug(string $title): string
     {
-        // Check if schedule already exists
-        if ($program->schedules()->exists()) {
-            return;
+        $base = Str::slug($title);
+        if ($base === '') {
+            $base = 'kursus-lms';
         }
 
-        ProgramSchedule::create([
-            'program_id' => $program->id,
-            'start_time' => now(),
-            'end_time' => now()->addYears(10), // 10 years validity
-            'quota' => 99999,
-            'status' => 'open',
-            'notes' => 'Online Self-Paced Learning - Belajar Mandiri',
-        ]);
+        $candidate = $base;
+        $suffix = 2;
+
+        while (Program::withTrashed()->where(fn ($q) => $q->where('slug', $candidate)->orWhere('link', $candidate))->exists()) {
+            $candidate = $base.'-'.$suffix++;
+        }
+
+        return $candidate;
     }
 
     /**
