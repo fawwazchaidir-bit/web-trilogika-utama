@@ -99,7 +99,15 @@
                                 <select name="predikat" id="predikat"
                                         class="form-select @error('predikat') is-invalid @enderror" required>
                                     <option value="">-- Pilih Predikat --</option>
-                                    @foreach ([['KOMPETEN', 'COMPETENT'], ['SANGAT BAIK', 'EXCELLENT'], ['BAIK', 'GOOD'], ['CUKUP', 'SUFFICIENT']] as [$id, $en])
+                                    @php
+                                        $pilihanPredikat = [['KOMPETEN', 'COMPETENT'], ['SANGAT BAIK', 'EXCELLENT'], ['BAIK', 'GOOD'], ['CUKUP', 'SUFFICIENT']];
+                                        // Predikat tersimpan yang tidak ada di daftar (mis. "LULUS / PASSED" dari LMS)
+                                        // tetap ditampilkan sebagai pilihan agar edit biasa tidak memaksa menggantinya.
+                                        if (filled($esertif->predikat) && ! in_array($esertif->predikat, array_column($pilihanPredikat, 0), true)) {
+                                            $pilihanPredikat[] = [$esertif->predikat, (string) $esertif->predikat_en];
+                                        }
+                                    @endphp
+                                    @foreach ($pilihanPredikat as [$id, $en])
                                         <option value="{{ $id }}" data-en="{{ $en }}"
                                                 {{ old('predikat', $esertif->predikat) == $id ? 'selected' : '' }}>{{ $id }}</option>
                                     @endforeach

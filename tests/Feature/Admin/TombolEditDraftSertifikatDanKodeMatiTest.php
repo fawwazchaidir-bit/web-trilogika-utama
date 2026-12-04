@@ -145,3 +145,44 @@ it('admin menyimpan edit draft dengan field persis seperti form', function (stri
 
     expect($draft->fresh()->predikat)->toBe('KOMPETEN');
 })->with('jenis sertifikat');
+
+// ---- predikat di luar daftar pilihan (mis. "LULUS / PASSED" dari LMS) -------------------------------------
+
+it('menampilkan predikat sertifikat LMS di luar daftar sebagai pilihan yang sudah terpilih', function (string $kelas) {
+    $terbit = bl7Sertifikat($kelas, 'published');
+    $terbit->forceFill(['predikat' => 'LULUS', 'predikat_en' => 'PASSED'])->save();
+    $super = User::factory()->create();
+    $super->assignRole('super-admin');
+
+    $html = $this->actingAs($super)->get(bl7UrlEdit($kelas, $terbit->id))->assertOk()->getContent();
+
+    expect($html)->toMatch('/<option value="LULUS"[^>]*data-en="PASSED"[^>]*selected[^>]*>\s*LULUS\s*<\/option>/')
+        ->and(substr_count($html, 'value="LULUS"'))->toBe(1)
+        ->and($html)->toContain('value="PASSED"');
+})->with('jenis sertifikat');
+
+it('super-admin menyimpan edit ejaan sertifikat LMS tanpa mengganti predikat', function (string $kelas) {
+    $terbit = bl7Sertifikat($kelas, 'published');
+    $terbit->forceFill(['predikat' => 'LULUS', 'predikat_en' => 'PASSED'])->save();
+    $super = User::factory()->create();
+    $super->assignRole('super-admin');
+    $rute = $kelas === ESertif::class ? 'admin.esertif.update' : 'admin.sertifikat-kompetensi.update';
+
+    $this->actingAs($super)->put(route($rute, $terbit->id), [
+        'peserta_id' => $terbit->peserta_id, 'program_id' => $terbit->program_id, 'schema_id' => $terbit->schema_id,
+        'predikat' => 'LULUS', 'predikat_en' => 'PASSED',
+    ])->assertSessionHasNoErrors();
+
+    expect($terbit->fresh()->predikat)->toBe('LULUS');
+})->with('jenis sertifikat');
+
+it('tidak menambah pilihan ganda bila predikat sudah ada di daftar', function (string $kelas) {
+    $draft = bl7Sertifikat($kelas, 'draft');
+    $draft->forceFill(['predikat' => 'KOMPETEN', 'predikat_en' => 'COMPETENT'])->save();
+    $admin = User::factory()->create();
+    $admin->assignRole('admin');
+
+    $html = $this->actingAs($admin)->get(bl7UrlEdit($kelas, $draft->id))->assertOk()->getContent();
+
+    expect(substr_count($html, '<option value="KOMPETEN"'))->toBe(1);
+})->with('jenis sertifikat');
