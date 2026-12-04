@@ -62,14 +62,72 @@ abstract class ProgramRequest extends FormRequest
             'harga_dp' => 'required|numeric|min:0|lte:harga',
             'category_id' => 'nullable|exists:categories,id',
             'schema_id' => 'nullable|exists:schemas,id',
-            'curriculum' => 'nullable|json',
+            // Kurikulum: JSON daftar bagian [{title, materi: [{name, jp}]}] dari builder di form admin.
+            'curriculum' => ['nullable', 'json', $this->kurikulumStruktur(...)],
             'start_date' => 'nullable|date',
             'end_date' => 'nullable|date|after_or_equal:start_date',
-            'meta_title' => 'nullable|string|max:255',
-            'meta_description' => 'nullable|string',
-            'meta_keywords' => 'nullable|string',
+            // Batas tampilan hasil pencarian Google: judul 60, deskripsi 160 karakter.
+            'meta_title' => 'nullable|string|max:60',
+            'meta_description' => 'nullable|string|max:160',
+            'meta_keywords' => 'nullable|string|max:255',
             'meta_pixel_id' => 'bail|nullable|string|digits_between:5,20',
         ];
+    }
+
+    private const KURIKULUM_MAKS_BAGIAN = 50;
+
+    private const KURIKULUM_MAKS_MATERI = 100;
+
+    /**
+     * Struktur kurikulum: daftar bagian, tiap bagian punya "title" (teks <= 255, boleh kosong: halaman publik memakai "Section N") dan "materi"
+     * (daftar [{name <= 255, jp angka <= 10 karakter}]). Batas jumlah mencegah payload raksasa.
+     */
+    private function kurikulumStruktur(string $attribute, mixed $value, \Closure $fail): void
+    {
+        if (! is_string($value) || $value === '') {
+            return;
+        }
+
+        $data = json_decode($value, true);
+        $pesan = 'Format kurikulum tidak valid.';
+
+        if (! is_array($data) || ! array_is_list($data) || count($data) > self::KURIKULUM_MAKS_BAGIAN) {
+            $fail($pesan);
+
+            return;
+        }
+
+        foreach ($data as $bagian) {
+            if (! is_array($bagian) || ! is_string($bagian['title'] ?? '') || mb_strlen($bagian['title'] ?? '') > 255) {
+                $fail($pesan);
+
+                return;
+            }
+
+            $materi = $bagian['materi'] ?? [];
+            if (! is_array($materi) || ! array_is_list($materi) || count($materi) > self::KURIKULUM_MAKS_MATERI) {
+                $fail($pesan);
+
+                return;
+            }
+
+            foreach ($materi as $item) {
+                $jp = $item['jp'] ?? '';
+                if (! is_array($item)
+                    || ! $this->teksValid($item['name'] ?? null, 255)
+                    || ! (is_int($jp) || is_string($jp))
+                    || ! preg_match('/^\d{0,10}$/', (string) $jp)) {
+                    $fail($pesan);
+
+                    return;
+                }
+            }
+        }
+    }
+
+    private function teksValid(mixed $nilai, int $maks): bool
+    {
+        return is_string($nilai) && trim($nilai) !== '' && mb_strlen($nilai) <= $maks;
     }
 
     /**
