@@ -70,7 +70,7 @@ abstract class ProgramRequest extends FormRequest
             'meta_title' => 'nullable|string|max:60',
             'meta_description' => 'nullable|string|max:160',
             'meta_keywords' => 'nullable|string|max:255',
-            'meta_pixel_id' => 'nullable|digits_between:5,20',
+            'meta_pixel_id' => 'bail|nullable|string|digits_between:5,20',
         ];
     }
 
