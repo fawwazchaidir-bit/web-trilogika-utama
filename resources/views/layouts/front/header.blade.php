@@ -53,13 +53,13 @@
         function gtag(){dataLayer.push(arguments);}
         gtag('js', new Date());
 
-        gtag('config', '{{ config('services.google.ads_id') }}');
+        gtag('config', @json(config('services.google.ads_id')));
         </script>
     @endif
 
     <!-- Meta Pixel Tracking -->
     @include('components.tracking.meta-pixel', [
-        'program' => $program ?? null,
+        'program' => $seoProgram,
         'metaPixelEvent' => $metaPixelEvent ?? null,
         'metaPixelData' => $metaPixelData ?? [],
     ])

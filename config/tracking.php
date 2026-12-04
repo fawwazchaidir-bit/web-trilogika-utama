@@ -11,8 +11,12 @@ return [
     |
     */
     'meta_pixel' => [
-        'enabled' => env('META_PIXEL_ENABLED', false),
+        // Saklar utama: mematikan SEMUA pixel (global, per program, per iklan), termasuk <noscript>.
+        'enabled' => filter_var(env('META_PIXEL_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
         'pixel_id' => env('META_PIXEL_ID'),
+        // Pixel hanya menyala bila APP_ENV=production, supaya lokal/staging tidak mencemari dataset produksi.
+        // Isi true hanya untuk menguji dengan dataset uji khusus.
+        'allow_non_production' => filter_var(env('META_PIXEL_ALLOW_NON_PRODUCTION', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
     /*

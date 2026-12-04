@@ -456,6 +456,7 @@ class CheckoutPricingTest extends TestCase
             'snap_token' => 'snap-token-uji',
             'redirect_url' => route('pay.program', $order->uuid),
             'order_id' => $order->uuid,
+            'meta' => null, // pixel Meta mati di test (META_PIXEL_ENABLED=false)
         ]);
     }
 

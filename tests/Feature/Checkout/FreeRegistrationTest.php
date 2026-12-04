@@ -126,6 +126,7 @@ class FreeRegistrationTest extends TestCase
             'success' => true,
             'free' => true,
             'redirect_url' => route('pay.program', $order->uuid),
+            'meta' => null, // pixel Meta mati di test (META_PIXEL_ENABLED=false)
         ]);
         $this->assertLunasGratis($order);
         $this->assertEquals(1000000, $order->discount_amount);

@@ -42,6 +42,9 @@ class FreeOrderPaymentPageTest extends TestCase
         MT_Tests::$stubHttp = true;
         MT_Tests::$stubHttpStatus = 201;
         MT_Tests::$stubHttpResponse = json_encode(['token' => 'snap-token-uji', 'redirect_url' => 'https://example.test/pay']);
+
+        // Saklar utama Meta Pixel menyala (pixel program ikut tunduk padanya sejak MP-1.6).
+        config(['tracking.meta_pixel.enabled' => true]);
     }
 
     protected function tearDown(): void
@@ -101,8 +104,15 @@ class FreeOrderPaymentPageTest extends TestCase
 
         $res = $this->get(route('pay.program', $order->uuid))->assertOk();
 
-        $res->assertSee("fbq('track', 'InitiateCheckout'", false)
+        // InitiateCheckout dikirim dari JS lewat metaTrack dengan payload rakitan server (eventID memakai ID numerik, bukan uuid).
+        $res->assertSee('"eventName":"InitiateCheckout"', false)
+            ->assertSee('"eventID":"InitiateCheckout:'.$order->id.'"', false)
             ->assertSee('"value":1000000,', false)
             ->assertSee('"content_ids":["'.$order->id_program.'"]', false);
+
+        // uuid (kunci akses halaman bayar) tidak boleh ikut ke payload yang dikirim ke Meta.
+        $this->assertSame(1, preg_match('/window\.metaTrack\(\{[^\n]*\}\)/', $res->getContent(), $payload));
+        $this->assertStringNotContainsString($order->uuid, $payload[0]);
+        $this->assertStringNotContainsString('"value":"1000000', $res->getContent());
     }
 }
