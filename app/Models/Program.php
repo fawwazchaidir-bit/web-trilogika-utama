@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\KurikulumJson;
 use App\Support\HtmlSanitizer;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -42,7 +43,7 @@ class Program extends Model
 
     protected $casts = [
         'content_images' => 'array',
-        'kurikulum' => 'array',
+        'kurikulum' => KurikulumJson::class,
     ];
 
     public function schedules()
@@ -173,10 +174,9 @@ class Program extends Model
     /**
      * Kurikulum sebagai array section, apa pun format simpannya.
      *
-     * Kolom di-cast 'array', tetapi form admin mengirim string JSON sehingga
-     * data baru tersimpan ter-encode dua kali (cast mengembalikan string),
-     * sedangkan data lama bisa berupa JSON biasa (cast mengembalikan array).
-     * Keduanya, juga null/rusak, dinormalkan di sini.
+     * Cast KurikulumJson sudah menangani data ter-encode ganda (data produksi
+     * lama) maupun data baru; accessor ini tinggal menormalkan hasilnya
+     * (null, teks, atau skalar menjadi array kosong).
      *
      * @return array<int, mixed>
      */
