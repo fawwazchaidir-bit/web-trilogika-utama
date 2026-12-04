@@ -31,6 +31,9 @@ class ESertifController extends Controller
             $data = ESertif::with(['peserta', 'program', 'schema'])->select('e_sertifs.*');
 
             return DataTables::of($data)
+                // Whitelist: hanya kolom yang tampil di tabel yang boleh dicari/diurutkan, supaya
+                // relasi atau kolom baru kelak tidak otomatis bisa dijadikan oracle pencarian.
+                ->whitelist(['no_sertifikat', 'peserta.nama', 'schema.judul', 'status'])
                 ->addIndexColumn()
                 ->addColumn('peserta_nama', function ($row) {
                     return $row->peserta->nama ?? '-';

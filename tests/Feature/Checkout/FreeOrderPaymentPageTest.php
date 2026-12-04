@@ -88,7 +88,7 @@ class FreeOrderPaymentPageTest extends TestCase
 
         $res = $this->get(route('pay.program', $order->uuid))->assertOk();
 
-        $res->assertSee("fbq('init', '123456789012345')", false)
+        $res->assertSee('fbq(\'init\', "123456789012345");', false)
             ->assertDontSee('InitiateCheckout')
             ->assertSee("fbq('track', 'PageView')", false);
         $this->assertStringNotContainsString("'value':0", str_replace(' ', '', $res->getContent()));
