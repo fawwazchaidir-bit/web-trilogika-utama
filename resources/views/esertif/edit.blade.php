@@ -95,16 +95,40 @@
 
                         <div class="col-md-6">
                             <div class="form-group">
-                                <label for="tanggal_terbit">Tanggal Terbit <span class="text-danger">*</span></label>
-                                <input type="date"
-                                       name="tanggal_terbit"
-                                       id="tanggal_terbit"
-                                       class="form-control @error('tanggal_terbit') is-invalid @enderror"
-                                       value="{{ old('tanggal_terbit', $esertif->tanggal_terbit?->format('Y-m-d')) }}"
-                                       required>
-                                @error('tanggal_terbit')
+                                <label for="predikat">Predikat <span class="text-danger">*</span></label>
+                                <select name="predikat" id="predikat"
+                                        class="form-select @error('predikat') is-invalid @enderror" required>
+                                    <option value="">-- Pilih Predikat --</option>
+                                    @foreach ([['KOMPETEN', 'COMPETENT'], ['SANGAT BAIK', 'EXCELLENT'], ['BAIK', 'GOOD'], ['CUKUP', 'SUFFICIENT']] as [$id, $en])
+                                        <option value="{{ $id }}" data-en="{{ $en }}"
+                                                {{ old('predikat', $esertif->predikat) == $id ? 'selected' : '' }}>{{ $id }}</option>
+                                    @endforeach
+                                </select>
+                                @error('predikat')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="predikat_en">Predikat (English) <span class="text-danger">*</span></label>
+                                <input type="text" name="predikat_en" id="predikat_en"
+                                       class="form-control @error('predikat_en') is-invalid @enderror"
+                                       value="{{ old('predikat_en', $esertif->predikat_en) }}" readonly required>
+                                @error('predikat_en')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label>Tanggal Terbit</label>
+                                <input type="text" class="form-control" readonly
+                                       value="{{ $esertif->tanggal_terbit?->format('d/m/Y') ?? 'Diisi otomatis saat sertifikat di-ACC (publish)' }}">
                             </div>
                         </div>
                     </div>

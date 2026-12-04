@@ -116,3 +116,32 @@ it('tidak lagi menyimpan kode mati sertifikat dan peserta', function () {
         ->and(file_exists(resource_path('views/peserta/_action.blade.php')))->toBeFalse()
         ->and(file_exists(resource_path('views/certificates/sertif-dummy.blade.php')))->toBeFalse();
 });
+
+// ---- form edit draft harus bisa disimpan (temuan review BL-7) -----------------------------------------
+
+it('form edit draft memuat semua field yang diwajibkan server dan tidak memaksa tanggal terbit', function (string $kelas) {
+    $draft = bl7Sertifikat($kelas, 'draft');
+    $admin = User::factory()->create();
+    $admin->assignRole('admin');
+
+    $html = $this->actingAs($admin)->get(bl7UrlEdit($kelas, $draft->id))->assertOk()->getContent();
+
+    foreach (['peserta_id', 'program_id', 'schema_id', 'predikat', 'predikat_en'] as $field) {
+        expect($html)->toContain('name="'.$field.'"');
+    }
+    expect($html)->not->toContain('name="tanggal_terbit"');
+})->with('jenis sertifikat');
+
+it('admin menyimpan edit draft dengan field persis seperti form', function (string $kelas) {
+    $draft = bl7Sertifikat($kelas, 'draft');
+    $admin = User::factory()->create();
+    $admin->assignRole('admin');
+    $rute = $kelas === ESertif::class ? 'admin.esertif.update' : 'admin.sertifikat-kompetensi.update';
+
+    $this->actingAs($admin)->put(route($rute, $draft->id), [
+        'peserta_id' => $draft->peserta_id, 'program_id' => $draft->program_id, 'schema_id' => $draft->schema_id,
+        'predikat' => 'KOMPETEN', 'predikat_en' => 'COMPETENT',
+    ])->assertSessionHasNoErrors();
+
+    expect($draft->fresh()->predikat)->toBe('KOMPETEN');
+})->with('jenis sertifikat');
