@@ -30,10 +30,40 @@ php artisan test
 
 Catatan:
 
-- Seeder membuat beberapa akun contoh (super-admin, admin, guest); kredensialnya ada di `database/seeders/UserSeeder.php`. **Seeder hanya untuk lokal. Jangan jalankan `--seed` di produksi.**
+- Seeder membuat akun bawaan (super-admin, admin, guest); password-nya dari `SEED_*_PASSWORD` di `.env` (lihat bagian *Seeding akun bawaan* di bawah). **Jangan jalankan `--seed` di produksi.**
 - Sebagian seeder membaca berkas backup di `database/seeders/backup/` (tidak ikut Git). Bila berkasnya tidak ada, langkah itu dilewati.
 - Di lokal tanpa HTTPS, jika login tidak bertahan, set `SESSION_SECURE_COOKIE=false` di `.env`.
 - Aset front-end sudah ikut repo (`public/mazer`), tidak perlu `npm install` untuk menjalankan situs.
+
+### Seeding akun bawaan (`UserSeeder`)
+
+`UserSeeder` membuat tiga akun bawaan (super-admin `superadmin@trilogika.id`, admin `trilogikaedutamayk@gmail.com`, dan guest `test@gmail.com`). **Tidak ada password di dalam kode.** Isi lewat `.env` (lihat `.env.example`):
+
+```
+SEED_SUPERADMIN_PASSWORD=
+SEED_ADMIN_PASSWORD=
+SEED_GUEST_PASSWORD=
+```
+
+- **Production:** jika ada akun bawaan yang belum ada dan variabel-nya kosong, seeding **berhenti** dengan pesan jelas dan tidak membuat akun apa pun. Jalankan `php artisan config:clear` setelah mengubah `.env` bila config di-cache.
+- **Non-production:** variabel kosong -> dibuat password acak 20 karakter yang dicetak **sekali** ke konsol seeder (tidak ke log). Simpan saat itu juga.
+- Seeder idempoten dan **tidak pernah menimpa password** akun yang sudah ada, meskipun variabel diisi/berubah. Untuk mengganti password akun lama, pakai *Lupa Password* atau `php artisan tinker`.
+- **Data backup** (`database/seeders/backup/trilogika_laravel.json`, tidak ada di repo): password/`remember_token` dari backup hanya dipakai saat akun **dibuat**; akun yang sudah ada tidak ditimpa. Bila backup memuat hash yang cocok dengan password bawaan lama (bocor): akun bawaan memakai password dari `SEED_*_PASSWORD`; akun lain di production membuat seeding **berhenti** (ganti/hapus hash itu di backup), di non-production diganti password acak yang dicetak sekali.
+
+#### PERINGATAN untuk produksi
+
+Versi lama seeder memakai password literal yang tertulis di repo. Password itu **harus dianggap sudah bocor**. Di server produksi, jalankan sekali:
+
+```
+php artisan users:audit-default-passwords            # laporan akun yang masih memakai password default lama
+php artisan users:audit-default-passwords --rotate   # ganti dengan password acak (dicetak sekali)
+php artisan users:audit-default-passwords --all      # periksa SELURUH user (per chunk, termasuk semua admin & super-admin)
+php artisan users:audit-default-passwords --all --rotate
+```
+
+Tanpa `--all`, hanya 3 akun bawaan seeder yang diperiksa. Perintah ini tidak pernah mencetak hash maupun password lama; password baru hasil `--rotate` dicetak sekali saja.
+
+**Setelah `--rotate`, sesi login lama harus dihapus** (rotasi tidak menghapusnya): kosongkan isi `storage/framework/sessions` (`SESSION_DRIVER=file`) atau tabel `sessions` (`SESSION_DRIVER=database`), supaya pemakai akun yang password lamanya bocor otomatis keluar.
 
 ## Konfigurasi (`.env`)
 
