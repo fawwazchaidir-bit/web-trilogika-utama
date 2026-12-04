@@ -13,7 +13,9 @@ use App\Services\Payment\MidtransPaymentService;
  * biaya admin per metode bayar, diskon promo, dan cashback referral.
  *
  * Urutan yang berlaku (jangan diubah tanpa keputusan bisnis):
- *  1. Harga dasar: FULL = harga program; DP = harga_dp bila > 100, selain itu harga penuh.
+ *  1. Harga dasar: FULL = harga program; DP = harga_dp bila > 100 DAN program berbayar (harga > 0),
+ *     selain itu harga penuh. Program gratis tidak pernah menagih DP walau harga_dp masih berisi
+ *     nilai bawaan (500000).
  *  2. Promo mengurangi harga; referral hanya mencatat cashback untuk pemilik kode.
  *  3. Biaya admin dihitung dari harga SETELAH diskon (AdminFeeCalculator), sama dengan
  *     yang ditampilkan form dan yang dipotong Midtrans dari total bayar.
@@ -35,7 +37,7 @@ class PricingService
      */
     public function quote(Program $program, string $paymentType, string $paymentMethod): PriceQuote
     {
-        if ($paymentType === 'DP' && $program->harga_dp > self::MIN_DP) {
+        if ($paymentType === 'DP' && $program->harga > 0 && $program->harga_dp > self::MIN_DP) {
             $harga = $program->harga_dp;
             $status = MidtransPaymentService::STATUS_PROCESS_DP;
         } else {

@@ -126,6 +126,7 @@
                                     <label for="harga">Harga</label>
                                     <input type="text" name="harga" id="harga" class="form-control"
                                         value="{{ old('harga', $program->harga) }}">
+                                    <small class="text-muted d-block mt-1">Isi 0 untuk program gratis: pendaftar langsung terdaftar tanpa pembayaran.</small>
                                 </div>
                             </div>
 
