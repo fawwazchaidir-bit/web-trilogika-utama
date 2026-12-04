@@ -235,6 +235,8 @@ class Program extends Model
             return null;
         }
 
-        return $this->schedules->sortBy('start_time')->first();
+        // Jadwal tanpa start_time diabaikan: sortBy menaruh null paling awal, sehingga tanggal mulai
+        // dan selesai program ikut kosong walau ada jadwal yang valid.
+        return $this->schedules->whereNotNull('start_time')->sortBy('start_time')->first();
     }
 }

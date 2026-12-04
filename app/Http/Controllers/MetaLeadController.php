@@ -37,7 +37,7 @@ class MetaLeadController extends Controller
             'fbads_id' => $request->input('fbads_id'),
             'name' => $request->input('name'),
             'no_tlp' => $phone, // Menyimpan nomor telepon lengkap dengan kode negara
-            // Kolom instansi NOT NULL; ConvertEmptyStringsToNull mengubah '' jadi null.
+            // Instansi opsional (kolom nullable sejak BL-8); '' tetap disimpan sebagai string kosong.
             'instansi' => (string) $request->input('institution', ''),
         ]);
 

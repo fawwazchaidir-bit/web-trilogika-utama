@@ -61,7 +61,7 @@ php artisan users:audit-default-passwords --all      # periksa SELURUH user (per
 php artisan users:audit-default-passwords --all --rotate
 ```
 
-Tanpa `--all`, hanya 3 akun bawaan seeder yang diperiksa. Perintah ini tidak pernah mencetak hash maupun password lama; password baru hasil `--rotate` dicetak sekali saja.
+Tanpa `--all`, hanya 3 akun bawaan seeder yang diperiksa. Dengan `--all`, setiap user diperiksa terhadap hingga 3 hash password bawaan (bcrypt), sehingga **di tabel user yang besar bisa memakan beberapa menit**: jalankan di luar jam sibuk (bcrypt sengaja lambat, ini bukan error). Perintah ini tidak pernah mencetak hash maupun password lama; password baru hasil `--rotate` dicetak sekali saja.
 
 **Setelah `--rotate`, sesi login lama harus dihapus** (rotasi tidak menghapusnya): kosongkan isi `storage/framework/sessions` (`SESSION_DRIVER=file`) atau tabel `sessions` (`SESSION_DRIVER=database`), supaya pemakai akun yang password lamanya bocor otomatis keluar.
 
@@ -109,6 +109,18 @@ Setelah itu:
 
 - Pastikan gambar di `/storage/...` dan `/image/...` tetap tampil, dan file uji `.php` di folder itu menjawab 403.
 - Smoke test: daftar program murah, bayar, status berubah lunas otomatis.
+- **Smoke test tarif QRIS (wajib setelah `config:cache`):** buka satu halaman `/daftar/{link}` program berbayar. Tarif ditulis sebagai **pecahan** (`0.007` untuk 0,7%). Nilai yang tidak masuk akal (mis. `PAYMENT_QRIS_MDR=0.7` yang berarti 70%) sengaja membuat **semua** halaman daftar program error 500 (`AdminFeeCalculator` menolaknya, supaya peserta tidak ditagih biaya layanan puluhan persen); bila terjadi, perbaiki `.env` lalu `php artisan config:cache` ulang. Cek juga total di form sama dengan total di popup Midtrans saat memilih QRIS.
+
+### Checklist rilis
+
+Berlaku untuk setiap rilis ke produksi:
+
+1. **Backup database** sebelum apa pun (minimal tabel `programs`, `pesan_programs`, `pesertas`, `e_sertifs`, `sertifikat_kompetensis`, `users`).
+2. Baca migrasi baru di rilis ini; migrasi yang mengubah foreign key atau menormalkan data sebaiknya dicoba dulu di salinan database (staging), dan jangan menjalankan `migrate` bila ada pemeriksaan data (mis. data yatim) yang belum bersih.
+3. `php artisan migrate --force` **sebelum** kode baru aktif, lalu unggah kode dan `composer install --no-dev --optimize-autoloader`.
+4. Cocokkan `.env` dengan `.env.example` (key baru), lalu `config:cache`, `route:cache`, `view:cache`.
+5. Jalankan smoke test di atas (halaman daftar program tidak 500, pembayaran, program gratis langsung lunas) dan pastikan `APP_DEBUG=false`.
+6. Bila rilis menyentuh akun/password: jalankan `users:audit-default-passwords` (lihat bagian PERINGATAN di atas).
 
 Daftar lengkap langkah dan uji manual ada di [`docs/CHECKLIST-TIM.md`](docs/CHECKLIST-TIM.md).
 
