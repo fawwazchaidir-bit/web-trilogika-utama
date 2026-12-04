@@ -164,6 +164,26 @@ class MetaPixelDanWhitelistSertifikatTest extends TestCase
             ->assertDontSee("fbq('init'", false);
     }
 
+    public function test_meta_pixel_id_berupa_array_ditolak_422_bukan_500(): void
+    {
+        $this->actingAs($this->admin)->post(route('admin.program.store'), $this->dataProgram(['meta_pixel_id' => ['x']]))
+            ->assertSessionHasErrors('meta_pixel_id');
+    }
+
+    public function test_halaman_meta_ads_mencetak_pixel_sebagai_json_dan_url_ter_encode(): void
+    {
+        \App\Models\FbAds::create([
+            'title' => 'Iklan', 'price' => 100, 'image' => 'i.jpg', 'link' => 'promo-ads',
+            'pixels' => "12\\3'x&ev=Z",
+        ]);
+
+        $this->withoutVite();
+        $html = $this->get('/meta/promo-ads')->assertOk()->getContent();
+
+        $this->assertStringContainsString("fbq('init', \"12\\\\3\\u0027x\\u0026ev=Z\");", $html);
+        $this->assertStringContainsString('tr?id=12%5C3%27x%26ev%3DZ&ev=PageView', $html);
+    }
+
     // ---- whitelist DataTables sertifikat ---------------------------------------------------------------
 
     private function peserta(): Peserta
