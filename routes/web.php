@@ -3,6 +3,7 @@
 use App\Http\Controllers\ArticleController;
 use App\Http\Controllers\Auth\SocialiteController;
 use App\Http\Controllers\CardController;
+use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DataSertifikasiController;
 use App\Http\Controllers\FbMessageController;
@@ -80,12 +81,12 @@ Route::get('/metamassage', function () {
 })->name('metamassage');
 // end
 
-Route::get('/daftar/{link}', [PageController::class, 'mendaftarProgram'])->name('mendaftar.program');
-Route::post('/pesan-program/store', [PageController::class, 'pesanProgramStore'])->middleware('throttle:public-form')->name('pesan.program.store');
-Route::get('/pay-program/{uuid}', [PageController::class, 'payProgram'])->name('pay.program');
+Route::get('/daftar/{link}', [CheckoutController::class, 'form'])->name('mendaftar.program');
+Route::post('/pesan-program/store', [CheckoutController::class, 'store'])->middleware('throttle:public-form')->name('pesan.program.store');
+Route::get('/pay-program/{uuid}', [CheckoutController::class, 'pay'])->name('pay.program');
 // Dipanggil browser setelah popup Midtrans selesai. Endpoint ini TIDAK lagi
 // mempercayai browser: server mengecek status langsung ke API Midtrans.
-Route::post('/pay-success/{pesanProgram:uuid}', [PageController::class, 'paySuccess'])
+Route::post('/pay-success/{pesanProgram:uuid}', [CheckoutController::class, 'success'])
     ->middleware('throttle:20,1')
     ->name('pay.success');
 Route::get('/payment-method', [PageController::class, 'paymentMethod'])->name('payment.method');
