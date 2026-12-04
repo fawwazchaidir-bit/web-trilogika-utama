@@ -109,7 +109,7 @@ Setelah itu:
 
 - Pastikan gambar di `/storage/...` dan `/image/...` tetap tampil, dan file uji `.php` di folder itu menjawab 403.
 - Smoke test: daftar program murah, bayar, status berubah lunas otomatis.
-- **Smoke test tarif QRIS (wajib setelah `config:cache`):** buka satu halaman `/daftar/{link}` program berbayar. Tarif ditulis sebagai **pecahan** (`0.007` untuk 0,7%). Nilai yang tidak masuk akal (mis. `PAYMENT_QRIS_MDR=0.7` yang berarti 70%) sengaja membuat **semua** halaman daftar program error 500 (`AdminFeeCalculator` menolaknya, supaya peserta tidak ditagih biaya layanan puluhan persen); bila terjadi, perbaiki `.env` lalu `php artisan config:cache` ulang. Cek juga total di form sama dengan total di popup Midtrans saat memilih QRIS.
+- **Smoke test tarif QRIS (wajib setelah `config:cache`):** buka satu halaman `/daftar/{link}` program berbayar. Tarif `PAYMENT_QRIS_MDR` **dan** `PAYMENT_VAT_RATE` ditulis sebagai **pecahan** (`0.007` untuk 0,7%, `0.11` untuk 11%). Tarif efektif di atas 10% (mis. `PAYMENT_QRIS_MDR=0.7`) sengaja membuat **semua** halaman daftar program error 500 (`AdminFeeCalculator` menolaknya); bila terjadi, perbaiki `.env` lalu `php artisan config:cache` ulang. Tarif salah yang masih di bawah 10% (mis. `0.07`, atau PPN `11` yang tertukar jadi persen) **tidak** error: karena itu cocokkan juga label persentase di pilihan QRIS pada form (mis. "+ 0,777% termasuk PPN") dengan kontrak Midtrans, dan cek total di form sama dengan total di popup Midtrans.
 
 ### Checklist rilis
 
@@ -117,10 +117,11 @@ Berlaku untuk setiap rilis ke produksi:
 
 1. **Backup database** sebelum apa pun (minimal tabel `programs`, `pesan_programs`, `pesertas`, `e_sertifs`, `sertifikat_kompetensis`, `users`).
 2. Baca migrasi baru di rilis ini; migrasi yang mengubah foreign key atau menormalkan data sebaiknya dicoba dulu di salinan database (staging), dan jangan menjalankan `migrate` bila ada pemeriksaan data (mis. data yatim) yang belum bersih.
-3. `php artisan migrate --force` **sebelum** kode baru aktif, lalu unggah kode dan `composer install --no-dev --optimize-autoloader`.
-4. Cocokkan `.env` dengan `.env.example` (key baru), lalu `config:cache`, `route:cache`, `view:cache`.
-5. Jalankan smoke test di atas (halaman daftar program tidak 500, pembayaran, program gratis langsung lunas) dan pastikan `APP_DEBUG=false`.
-6. Bila rilis menyentuh akun/password: jalankan `users:audit-default-passwords` (lihat bagian PERINGATAN di atas).
+3. Unggah kode / `git pull`, lalu `composer install --no-dev --optimize-autoloader`.
+4. Cocokkan `.env` dengan `.env.example` (key baru), lalu `php artisan migrate --force`. Bila catatan rilis menyebut migrasi yang harus jalan **sebelum** kode baru aktif, ikuti urutan di catatan itu.
+5. `php artisan config:cache`, `route:cache`, `view:cache`.
+6. Jalankan smoke test di atas (halaman daftar program tidak 500, pembayaran, program gratis langsung lunas) dan pastikan `APP_DEBUG=false`.
+7. Bila rilis menyentuh akun/password: jalankan `users:audit-default-passwords` (lihat bagian PERINGATAN di atas).
 
 Daftar lengkap langkah dan uji manual ada di [`docs/CHECKLIST-TIM.md`](docs/CHECKLIST-TIM.md).
 
