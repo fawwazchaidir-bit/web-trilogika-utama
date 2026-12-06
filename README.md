@@ -118,7 +118,7 @@ Berlaku untuk setiap rilis ke produksi:
 1. **Backup database** sebelum apa pun (minimal tabel `programs`, `pesan_programs`, `pesertas`, `e_sertifs`, `sertifikat_kompetensis`, `users`).
 2. Baca migrasi baru di rilis ini; migrasi yang mengubah foreign key atau menormalkan data sebaiknya dicoba dulu di salinan database (staging), dan jangan menjalankan `migrate` bila ada pemeriksaan data (mis. data yatim) yang belum bersih.
 3. Unggah kode / `git pull`, lalu `composer install --no-dev --optimize-autoloader`.
-4. Cocokkan `.env` dengan `.env.example` (key baru), lalu `php artisan migrate --force`. Bila catatan rilis menyebut migrasi yang harus jalan **sebelum** kode baru aktif, ikuti urutan di catatan itu.
+4. Cocokkan `.env` dengan `.env.example` (key baru), lalu `php artisan migrate --force`. Bila catatan rilis menyebut migrasi yang harus jalan **sebelum** kode baru aktif, ikuti urutan di catatan itu (rilis SEO: migrasi **dulu**, lihat [`docs/CHECKLIST-DEPLOY-SEO.md`](docs/CHECKLIST-DEPLOY-SEO.md) bagian 0).
 5. `php artisan config:cache`, `route:cache`, `view:cache`.
 6. Jalankan smoke test di atas (halaman daftar program tidak 500, pembayaran, program gratis langsung lunas) dan pastikan `APP_DEBUG=false`.
 7. Bila rilis menyentuh akun/password: jalankan `users:audit-default-passwords` (lihat bagian PERINGATAN di atas).

@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Portofolio;
 use App\Models\Program;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 
 /**
@@ -125,9 +126,21 @@ class SeoManager
         return $this;
     }
 
-    /** Halaman ke-N dari daftar: judul diberi "Halaman N" dan kanonik membawa ?page=N. */
-    public function paginate(int $page): static
+    /**
+     * Halaman ke-N dari daftar: judul diberi "Halaman N" dan kanonik membawa ?page=N.
+     *
+     * Bila diberi paginator, nomor halaman di luar jangkauan (?page=999 padahal hanya 2 halaman)
+     * dijawab 404: tanpa ini halaman kosong itu 200 + index (soft-404) dan paginator terus menautkan
+     * ke halaman sebelumnya, sehingga crawler punya ruang URL tak terbatas. Total 0 dengan page=1
+     * tetap 200 (lastPage() minimal 1); ?page=abc/0/-1 sudah dipetakan Laravel ke halaman 1.
+     */
+    public function paginate(LengthAwarePaginator|int $page): static
     {
+        if ($page instanceof LengthAwarePaginator) {
+            abort_if($page->currentPage() > $page->lastPage(), 404);
+            $page = $page->currentPage();
+        }
+
         $this->page = max(1, $page);
 
         return $this;

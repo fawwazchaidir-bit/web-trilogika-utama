@@ -19,7 +19,11 @@ class SitemapController extends Controller
     /** Cache singkat: konten baru muncul di sitemap paling lambat sekian detik. */
     public const CACHE_SECONDS = 600;
 
-    /** Halaman statis yang tampil di navigasi/footer dan boleh diindeks (nama route). */
+    /**
+     * Halaman statis publik yang boleh diindeks (nama route). Setiap rute GET publik tanpa parameter
+     * dan tanpa middleware noindex/auth wajib ada di sini; dijaga tests/Feature/Seo/SitemapCoverageTest.
+     * Halaman yang belum ditautkan dari menu (mis. /visi-misi) tetap perlu masuk agar crawler menemukannya.
+     */
     private const STATIC_ROUTES = [
         'page.home',
         'page.programs',
@@ -31,6 +35,7 @@ class SitemapController extends Controller
         'page.profil-lembaga',
         'page.history',
         'page.profil-pimpinan',
+        'page.visi-misi',
         'page.contact',
         'page.how.to.register',
         'page.how.to.pay',

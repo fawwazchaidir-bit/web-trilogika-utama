@@ -40,7 +40,7 @@ class ArticlePageController extends Controller
 
         $articles = $query->paginate(9)->appends($request->query());
 
-        seo()->paginate($articles->currentPage());
+        seo()->paginate($articles);
 
         $tags = Tag::has('articles')->orderBy('name')->get();
 
@@ -86,7 +86,7 @@ class ArticlePageController extends Controller
     {
         $portofolios = Portofolio::orderBy('created_at', 'desc')->paginate(12);
 
-        seo()->paginate($portofolios->currentPage());
+        seo()->paginate($portofolios);
 
         return view('list_portofolio', compact('portofolios'));
     }
@@ -113,7 +113,7 @@ class ArticlePageController extends Controller
     {
         $gallery = Portofolio::orderBy('created_at', 'desc')->paginate(12);
 
-        seo()->paginate($gallery->currentPage());
+        seo()->paginate($gallery);
 
         return view('guest.gallery', compact('gallery'));
     }

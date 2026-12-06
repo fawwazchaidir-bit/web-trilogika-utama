@@ -22,7 +22,7 @@ class CatalogController extends Controller
 
         $programs = $query->paginate(9)->appends($request->query());
 
-        seo()->paginate($programs->currentPage());
+        seo()->paginate($programs);
 
         return view('guest.category_program', array_merge($this->viewData($request, $sort), [
             'programs' => $programs,
@@ -63,7 +63,7 @@ class CatalogController extends Controller
             $programs = (clone $query)->whereIn('category_id', $childIds)->paginate(9)->appends($request->query());
             $subcategories = $category->children()->orderBy('name')->get();
 
-            seo()->forCategory($category)->paginate($programs->currentPage());
+            seo()->forCategory($category)->paginate($programs);
 
             return view('guest.category_program', array_merge($viewData, [
                 'programs' => $programs,
@@ -76,7 +76,7 @@ class CatalogController extends Controller
         $parent = $category->parent;
         $subcategories = $parent ? $parent->children()->orderBy('name')->get() : collect();
 
-        seo()->forCategory($category, $parent)->paginate($programs->currentPage());
+        seo()->forCategory($category, $parent)->paginate($programs);
 
         return view('guest.category_program', array_merge($viewData, [
             'programs' => $programs,
