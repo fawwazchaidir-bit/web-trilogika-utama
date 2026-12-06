@@ -242,17 +242,19 @@ class FormProgramSeoKurikulumTest extends TestCase
         $res = $this->get(route('program.slug', $program->slug))->assertOk();
 
         $res->assertSee('<title>Pelatihan K3 Umum | Trilogika</title>', false)
-            ->assertSee('<meta name="description" content="Deskripsi &quot;SEO&quot; &lt;b&gt;program&lt;/b&gt; K3">', false)
+            // Tag HTML dibuang dari deskripsi (meta description bukan HTML), tanda kutip tetap di-escape.
+            ->assertSee('<meta name="description" content="Deskripsi &quot;SEO&quot; program K3">', false)
             ->assertSee('<meta name="keywords" content="k3, bnsp">', false);
     }
 
-    public function test_halaman_detail_tanpa_meta_seo_tetap_memakai_judul_bawaan(): void
+    public function test_halaman_detail_tanpa_meta_seo_membuat_judul_dan_deskripsi_otomatis(): void
     {
-        $program = $this->program();
+        // BL-9: meta kosong -> judul program + akhiran situs, deskripsi dari ringkasan isi program.
+        $program = $this->program(['content' => '<p>Belajar K3 dasar untuk pekerja konstruksi.</p>']);
 
         $this->get(route('program.slug', $program->slug))->assertOk()
-            ->assertSee('<title>'.e(config('app.name')).'</title>', false)
-            ->assertSee('<meta name="description" content="">', false);
+            ->assertSee('<title>Program Uji | Trilogika Edutama</title>', false)
+            ->assertSee('<meta name="description" content="Belajar K3 dasar untuk pekerja konstruksi.">', false);
     }
 
     public function test_halaman_detail_menampilkan_kurikulum_yang_diisi_admin(): void
@@ -276,7 +278,7 @@ class FormProgramSeoKurikulumTest extends TestCase
             $this->get($url)->assertOk()
                 ->assertDontSee('META A')->assertDontSee('META B')
                 ->assertDontSee('DESC A', false)->assertDontSee('DESC B', false)
-                ->assertSee('<title>'.e(config('app.name')).'</title>', false);
+                ->assertSee('<title>Katalog Program Pelatihan dan Sertifikasi | Trilogika Edutama</title>', false);
         }
     }
 

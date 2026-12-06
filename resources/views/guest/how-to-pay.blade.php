@@ -26,7 +26,7 @@
     <!-- Metode Pembayaran -->
     <div class="mb-4" data-aos="fade-up">
         <div class="container section-title" data-aos="fade-up">
-                    <h2 class="fw-bold">Metode Pembayaran</h2>
+                    <h1 class="fw-bold">Metode Pembayaran</h1>
                     <h5>Pilih metode pembayaran yang tersedia sesuai kenyamanan Anda.</h5>
         </div>
 
@@ -42,27 +42,27 @@
                     <div class="row row-cols-2 row-cols-md-4 g-3">
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/logo-mandiri.png') }}" class="img-fluid" alt="Mandiri" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/logo-mandiri.png') }}" class="img-fluid" alt="Mandiri" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/logo-bni.png') }}" class="img-fluid" alt="BNI" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/logo-bni.png') }}" class="img-fluid" alt="BNI" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/logo-bca.webp') }}" class="img-fluid" alt="BCA" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/logo-bca.webp') }}" class="img-fluid" alt="BCA" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/logo-atmbersama.webp') }}" class="img-fluid" alt="ATM Bersama" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/logo-atmbersama.webp') }}" class="img-fluid" alt="ATM Bersama" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/bpd-diy.png') }}" class="img-fluid" alt="BPD DIY" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/bpd-diy.webp') }}" class="img-fluid" alt="BPD DIY" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                     </div>
@@ -82,32 +82,32 @@
                     <div class="row row-cols-2 row-cols-md-3 g-3">
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/logo-qris.png') }}" class="img-fluid" alt="QRIS" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/logo-qris.png') }}" class="img-fluid" alt="QRIS" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/logo-gopay.webp') }}" class="img-fluid" alt="GoPay" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/logo-gopay.webp') }}" class="img-fluid" alt="GoPay" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/logo-shopeepay.webp') }}" class="img-fluid" alt="ShopeePay" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/logo-shopeepay.webp') }}" class="img-fluid" alt="ShopeePay" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/logo-dana.webp') }}" class="img-fluid" alt="DANA" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/logo-dana.webp') }}" class="img-fluid" alt="DANA" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/logo-jenius.webp') }}" class="img-fluid" alt="Jenius" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/logo-jenius.webp') }}" class="img-fluid" alt="Jenius" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                         <div class="col text-center">
                             <div class="border rounded p-2">
-                                <img src="{{ asset('newfront/assets/img/bank/logo-ovo.webp') }}" class="img-fluid" alt="OVO" style="max-height:40px;">
+                                <img src="{{ asset('newfront/assets/img/bank/logo-ovo.webp') }}" class="img-fluid" alt="OVO" style="max-height:40px;" loading="lazy" decoding="async">
                             </div>
                         </div>
                     </div>
@@ -210,7 +210,7 @@
                 </h2>
                 <div id="faq3Collapse" class="accordion-collapse collapse" aria-labelledby="faq3" data-bs-parent="#paymentFAQ">
                     <div class="accordion-body text-muted">
-                        Jika pembayaran gagal, Anda dapat menghubungi customer service kami di <a href="https://wa.me/628123456789">+62 812-3456-789</a> untuk bantuan.
+                        Jika pembayaran gagal, Anda dapat menghubungi customer service kami di <a href="{{ wa_url() }}">{{ phone_display(wa_number()) }}</a> untuk bantuan.
                     </div>
                 </div>
             </div>
@@ -234,8 +234,8 @@
             <div class="fw-semibold mb-2">Butuh Bantuan dengan Pembayaran?</div>
             <div class="text-muted mb-3">Tim customer service kami siap membantu Anda 24/7</div>
             <div class="d-flex flex-column flex-md-row justify-content-center gap-2">
-                <a class="btn btn-primary" href="https://wa.me/6285701246319" target="_blank">
-                    <i class="bi bi-whatsapp me-1"></i> WhatsApp: +62 857-0124-6319
+                <a class="btn btn-primary" href="{{ wa_url() }}" target="_blank" rel="noopener">
+                    <i class="bi bi-whatsapp me-1"></i> WhatsApp: {{ phone_display(wa_number()) }}
                 </a>
                 <a class="btn btn-outline-primary" href="mailto:info@trilogikaedutama.id">
                     <i class="bi bi-envelope me-1"></i> Email: info@trilogikaedutama.id

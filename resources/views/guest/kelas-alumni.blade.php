@@ -274,7 +274,7 @@ if (! function_exists('youtubeId')) {
 
             {{-- ===== KONTEN ATAS (HIGHLIGHT TESTIMONIAL) ===== --}}
             <div class="section-title text-center mb-5" data-aos="fade-up">
-                <h2 class="fw-bold">Apa Kata Mereka Tentang Trilogika Edutama?</h2>
+                <h1 class="fw-bold">Apa Kata Mereka Tentang Trilogika Edutama?</h1>
                 <p class="text-muted">
                     Berikut adalah beberapa testimoni dari alumni kami yang telah mengikuti pelatihan
                     dan mendapatkan manfaat besar dari pengalaman belajar bersama Trilogika Edutama.
@@ -290,8 +290,8 @@ if (! function_exists('youtubeId')) {
                         <div class="highlight-card {{ $index % 2 == 1 ? 'reverse' : '' }}">
 
                             <div class="highlight-photo">
-                                <img src="{{ asset('storage/' . $item->photo) }}"
-                                    onerror="this.src='{{ asset('newfront/assets/img/default-user.jpg') }}'">
+                                <img src="{{ asset('storage/' . $item->photo) }}" alt="{{ $item->name }}" loading="lazy" decoding="async"
+                                    onerror="this.onerror=null;this.src='{{ asset('newfront/assets/img/default-user.webp') }}'">
                             </div>
 
                             <div class="highlight-content">
@@ -340,7 +340,7 @@ if (! function_exists('youtubeId')) {
                                     @if ($ytId)
                                         <img
                                             src="https://img.youtube.com/vi/{{ $ytId }}/hqdefault.jpg"
-                                            alt="Video Testimoni">
+                                            alt="Video Testimoni" loading="lazy" decoding="async">
                                         <div class="play-button">▶</div>
                                     @else
                                         <div class="d-flex align-items-center justify-content-center h-100 text-white">
@@ -354,8 +354,8 @@ if (! function_exists('youtubeId')) {
                             <div class="testimonial-body">
 
                                 <div class="testimonial-profile">
-                                    <img src="{{ asset('storage/' . $item->photo) }}" loading="lazy"
-                                        onerror="this.src='{{ asset('newfront/assets/img/default-user.jpg') }}'">
+                                    <img src="{{ asset('storage/' . $item->photo) }}" alt="{{ $item->name }}" loading="lazy" decoding="async"
+                                        onerror="this.onerror=null;this.src='{{ asset('newfront/assets/img/default-user.webp') }}'">
 
                                     <div class="testimonial-profile-text">
                                         <div class="testimonial-name">{{ $item->name }}</div>

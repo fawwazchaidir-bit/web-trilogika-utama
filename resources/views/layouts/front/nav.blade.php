@@ -2,8 +2,9 @@
     <div class="container-fluid container-xl position-relative d-flex align-items-center">
 
         <a href="{{ route('page.home') }}" class="logo d-flex align-items-center me-auto">
-            <img src="{{ asset('newfront') }}/assets/img/logo.png" alt="">
-            <h1 class="sitename">Trilogika Edutama</h1>
+            <img src="{{ asset('newfront') }}/assets/img/logo.webp" alt="Logo Trilogika Edutama" width="50" height="50" decoding="async">
+            {{-- Bukan <h1>: judul utama (h1) milik isi halaman, satu per halaman --}}
+            <span class="sitename">Trilogika Edutama</span>
         </a>
 
         <nav id="navmenu" class="navmenu">
@@ -22,7 +23,7 @@
                 <li class="dropdown"><a href="#features"><span>Program</span>
                         <i class="bi bi-chevron-down toggle-dropdown"> </i></a>
                     <ul>
-                        <li><a href="{{ route('page.category.program', 'pelatihan_berbasis_kompetensi') }}">Pelatihan
+                        <li><a href="{{ route('page.category.program', 'pelatihan-berbasis-kompetensi') }}">Pelatihan
                                 Berbasis Kompetensi</a></li>
                         <li><a href="{{ route('page.category.program', 'seminar') }}">Seminar</a></li>
                         <li><a href="{{ route('page.kelas-alumni') }}">Alumni</a>

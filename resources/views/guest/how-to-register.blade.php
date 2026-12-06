@@ -28,7 +28,7 @@
         <!-- Registration Steps Section -->
         <section class="section">
             <div class="container section-title" data-aos="fade-up">
-                    <h2 class="fw-bold">Bergabung dengan Trilogika Edutama sangat mudah!</h2>
+                    <h1 class="fw-bold">Bergabung dengan Trilogika Edutama sangat mudah!</h1>
                     <h5>Ikuti langkah-langkah sederhana berikut untuk memulai perjalanan pembelajaran Anda bersama kami.</h5>
             </div>
 
@@ -266,7 +266,7 @@
                                 </h2>
                                 <div id="faq5" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
                                     <div class="accordion-body">
-                                        Bisa, silahkan hubungi Trilogika Edutama di nomor berikut: <a href="https://wa.me/6285701246319">+62 857 0124 6319</a>.
+                                        Bisa, silahkan hubungi Trilogika Edutama di nomor berikut: <a href="{{ wa_url() }}">{{ phone_display(wa_number()) }}</a>.
                                     </div>
                                 </div>
                             </div>
@@ -281,9 +281,9 @@
                             <i class="bi bi-info-circle-fill me-3 fs-4"></i>
                             <div>
                                 Masih ada pertanyaan? Hubungi tim support kami di
-                                <a href="mailto:info@trilogikaedutama.id" class="alert-link">superadmin@trilogikaedutama.id</a>
+                                <a href="mailto:{{ config('contact.email') }}" class="alert-link">{{ config('contact.email') }}</a>
                                 atau melalui WhatsApp di
-                                <a href="https://wa.me/6285701246319" class="alert-link">+62 857 0124 6319</a>
+                                <a href="{{ wa_url() }}" class="alert-link">{{ phone_display(wa_number()) }}</a>
                             </div>
                         </div>
                     </div>

@@ -38,11 +38,12 @@
 
                 <div class="row gy-5">
                     <div class="col-lg-10 mx-auto" data-aos="fade-up" data-aos-delay="200">
-                        <img src="{{ asset('image/article/' . $article->image) }}" alt=""
-                            class="img-fluid services-img">
-                        <h3 class="mb-4">{{ $article->title }}
-                        </h3>
-                        {!! $article->content !!}
+                        <img src="{{ img_url('image/article/' . $article->image) }}"
+                            alt="{{ filled($article->image_alt) ? $article->image_alt : $article->title }}"
+                            class="img-fluid services-img" fetchpriority="high" decoding="async">
+                        <h1 class="h3 mb-4">{{ $article->title }}
+                        </h1>
+                        {!! demote_h1($article->content) !!}
                     </div>
 
                 </div>

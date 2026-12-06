@@ -173,20 +173,24 @@ test('subkategori menampilkan programnya dan saudara-saudaranya', function () {
         ->and($res->viewData('subcategories')->pluck('name')->all())->toBe(['Audit', 'Pajak']);
 });
 
-test('slug kategori menerima garis bawah dan huruf besar', function () {
+test('slug kategori dengan garis bawah dan huruf besar dialihkan 301 ke slug kanonik', function () {
     siapkanKategori();
 
-    expect(judulDi($this->get('/category-program/Bidang_Keuangan')->viewData('programs')))->toBe(['Kelas Audit', 'Kelas Pajak']);
+    // Varian lama yang masih ditautkan dari menu/Google tidak boleh menjadi halaman kembar:
+    // satu URL kanonik, sisanya 301 (query ikut dibawa).
+    $this->get('/category-program/Bidang_Keuangan')->assertStatus(301)->assertRedirect('/category-program/bidang-keuangan');
+    $this->get('/category-program/Bidang_Keuangan?sort=price_low')->assertStatus(301)
+        ->assertRedirect('/category-program/bidang-keuangan?sort=price_low');
+
+    expect(judulDi($this->followingRedirects()->get('/category-program/Bidang_Keuangan')->viewData('programs')))
+        ->toBe(['Kelas Audit', 'Kelas Pajak']);
 });
 
-test('kategori tidak dikenal menampilkan semua program aktif tanpa data kategori', function () {
+test('kategori tidak dikenal 404, bukan halaman katalog kembar', function () {
     siapkanKategori();
 
-    $res = $this->get('/category-program/tidak-ada')->assertOk();
-
-    expect($res->viewData('programs')->total())->toBe(4)
-        ->and(array_key_exists('parent', $res->original->getData()))->toBeFalse()
-        ->and(array_key_exists('child', $res->original->getData()))->toBeFalse();
+    $this->get('/category-program/tidak-ada')->assertNotFound();
+    $this->get('/category-program/tidak-ada?sort=price_low')->assertNotFound();
 });
 
 test('filter dan urutan juga berlaku di halaman kategori', function () {

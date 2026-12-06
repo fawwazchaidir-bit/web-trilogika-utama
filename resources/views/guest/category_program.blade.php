@@ -303,6 +303,17 @@
                 <!-- Main Content -->
                 <div class="col-lg-9 ps-lg-3" data-aos="fade-up" data-aos-delay="200">
                     
+                    {{-- Judul utama halaman (satu-satunya h1) --}}
+                    <h1 class="h3 fw-bold mb-3">
+                        @if (isset($child))
+                            Program {{ $child->name }}
+                        @elseif (isset($parent))
+                            Program {{ $parent->name }}
+                        @else
+                            Katalog Program Pelatihan dan Sertifikasi
+                        @endif
+                    </h1>
+
                     <!-- Search & Filter Bar - Compact Inline -->
                     <div class="search-filter-bar">
                         <form id="filterForm" method="GET" action="{{ request()->url() }}">
@@ -385,8 +396,9 @@
                                             <div class="card shadow-sm h-100">
                                                 <img src="{{ $sub->image_url }}" 
                                                      alt="{{ $sub->name }}" 
+                                                     loading="lazy" decoding="async"
                                                      class="img-fluid rounded-top"
-                                                     onerror="this.src='{{ asset('image/templageimgcategory.jpg') }}'">
+                                                     onerror="this.onerror=null;this.src='{{ asset('image/templageimgcategory.webp') }}'">
                                                 <div class="card-body py-2">
                                                     <h6 class="fw-bold mb-0 small">{{ $sub->name }}</h6>
                                                 </div>
@@ -409,7 +421,7 @@
                                                 <img src="{{ asset('image/program/' . $program->image) }}"
                                                     alt="{{ $program->title }}"
                                                     class="card-img-top"
-                                                    onerror="this.src='{{ asset('image/templageimgcategory.jpg') }}'">
+                                                    onerror="this.onerror=null;this.src='{{ asset('image/templageimgcategory.webp') }}'">
                                             </div>
                                             <div class="card-body">
                                                 <div class="price-tag">
@@ -432,10 +444,11 @@
                                             <div class="card program-card h-100 d-flex flex-column">
 
                                                 <div class="card-img-wrapper">
-                                                    <img src="{{ asset('image/program/' . $program->image) }}"
-                                                        alt="{{ $program->title }}"
+                                                    <img src="{{ img_url('image/program/' . $program->image) }}"
+                                                        alt="{{ filled($program->image_alt) ? $program->image_alt : $program->title }}"
+                                                        loading="lazy" decoding="async"
                                                         class="card-img-top"
-                                                        onerror="this.src='{{ asset('image/templageimgcategory.jpg') }}'">
+                                                        onerror="this.onerror=null;this.src='{{ asset('image/templageimgcategory.webp') }}'">
                                                 </div>
 
                                                 <div class="card-body d-flex flex-column">

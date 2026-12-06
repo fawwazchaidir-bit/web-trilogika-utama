@@ -12,6 +12,7 @@
             margin-bottom: 48px;
         }
 
+        .vm-title h1,
         .vm-title h2 {
             font-weight: 700;
         }
@@ -24,6 +25,7 @@
             border-radius: 2px;
         }
 
+        .section-title h1,
         .section-title h2 {
             text-align: center;
             font-weight: 800;
@@ -32,6 +34,7 @@
             padding-bottom: 12px;
         }
 
+        .section-title h1::after,
         .section-title h2::after {
             content: '';
             width: 48px;
@@ -196,7 +199,7 @@
 
             <!-- Section Title -->
             <div class="vm-title" data-aos="fade-up">
-                <h2>Sejarah Perusahaan</h2>
+                <h1>Sejarah Perusahaan</h1>
                 <div class="vm-divider"></div>
             </div>
 
@@ -214,7 +217,7 @@
                     </blockquote>
 
                     <div class="quote-author">
-                        <img src="{{ asset('newfront') }}/assets/img/Hazwan.png" alt="Founder">
+                        <img src="{{ asset('newfront') }}/assets/img/Hazwan.webp" alt="Hazwan Iskandar Jaya, Founder Trilogika Edutama" width="60" height="60" loading="lazy" decoding="async">
                         <div>
                             <strong>Hazwan Iskandar Jaya, S.P., M.M., CMT-ASEAN</strong><br>
                             <small>Founder of Trilogika Edutama</small>
@@ -246,7 +249,7 @@
                             </p>
 
                             <div class="history-image">
-                                <img src="{{ asset('image/history/yayasanbhakti.jpg') }}">
+                                <img src="{{ asset('image/history/yayasanbhakti.webp') }}" alt="Yayasan Bhakti Bangsa, berdiri 2001" width="960" height="641" loading="lazy" decoding="async">
                             </div>
 
                         </div>
@@ -271,7 +274,7 @@
                             </p>
 
                             <div class="history-image">
-                                <img src="{{ asset('image/history/trilogika.JPG') }}">
+                                <img src="{{ asset('image/history/trilogika.webp') }}" alt="Trilogika Edutama, berdiri 2019" width="960" height="640" loading="lazy" decoding="async">
                             </div>
 
                         </div>
@@ -298,7 +301,7 @@
                             </p>
 
                             <div class="history-image">
-                                <img src="{{ asset('image/history/lsppin.JPG') }}">
+                                <img src="{{ asset('image/history/lsppin.webp') }}" alt="LSP Pariwisata Indo Nusa, berdiri 2022" width="960" height="640" loading="lazy" decoding="async">
                             </div>
 
                         </div>
@@ -323,7 +326,7 @@
                             </p>
 
                             <div class="history-image">
-                                <img src="{{ asset('image/history/trilogika.JPG') }}">
+                                <img src="{{ asset('image/history/trilogika.webp') }}" alt="Trilogika Academy, berdiri 2024" width="960" height="640" loading="lazy" decoding="async">
                             </div>
 
                         </div>

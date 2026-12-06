@@ -39,6 +39,9 @@
             <img src="" alt="Preview" class="img-thumbnail" style="max-height: 150px;">
           </div>
         </div>
+        <div class="row mb-3">
+          @include('partials.seo-fields', ['model' => null, 'altField' => false, 'seoPrefix' => 'category'])
+        </div>
         <button type="submit" class="btn btn-primary">Simpan</button>
       </form>
     </div>

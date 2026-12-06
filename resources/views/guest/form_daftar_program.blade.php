@@ -132,7 +132,7 @@
                         <div class="card shadow">
                             <!-- <img src="https://dummyimage.com/800x200" alt="" class="img-fluid rounded-top"> -->
                             <div class="card-header text-bg-primary-2 p-4">
-                                <h3 class="card-title">Formulir Pendaftaran</h3>
+                                <h1 class="h3 card-title">Formulir Pendaftaran</h1>
                                 <p class="card-text mb-3">Silahkan isi formulir berikut ini untuk mendaftar di program
                                     ( {{ $program->title }} )</p>
                             </div>
@@ -726,7 +726,7 @@
                             const userName = document.querySelector('input[name="nama"]')?.value || 'Peserta';
                             const programTitle = '{{ $program->title }}';
                             const waMessage = `Hi, saya ${userName} sudah mendaftar program ${programTitle}`;
-                            const waUrl = `https://wa.me/6285701246319?text=${encodeURIComponent(waMessage)}`;
+                            const waUrl = `https://wa.me/{{ wa_number() }}?text=${encodeURIComponent(waMessage)}`;
 
                             Swal.fire({
                                 title: 'Pembayaran Berhasil!',

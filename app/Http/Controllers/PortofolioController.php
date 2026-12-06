@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Portofolio;
+use App\Support\ImageOptimizer;
 use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
@@ -63,6 +64,9 @@ class PortofolioController extends Controller
             'title' => 'required',
             'content' => 'required',
             'image' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048',
+            'meta_title' => 'nullable|string|max:60',
+            'meta_description' => 'nullable|string|max:160',
+            'image_alt' => 'nullable|string|max:255',
         ]);
 
         if ($request->hasFile('image')) {
@@ -70,12 +74,16 @@ class PortofolioController extends Controller
             $fileName = $date . '_' . $file->hashName();
             $filePath = public_path() . '/image/portofolio/';
             $file->move($filePath, $fileName);
+            ImageOptimizer::optimize($filePath . $fileName);
         }
 
         Portofolio::create([
             'title' => $validatedData['title'],
             'content' => $validatedData['content'],
             'image' => $fileName,
+            'meta_title' => $validatedData['meta_title'] ?? null,
+            'meta_description' => $validatedData['meta_description'] ?? null,
+            'image_alt' => $validatedData['image_alt'] ?? null,
             'created_at'=> $request['created_at'],
         ]);
 
@@ -110,6 +118,9 @@ class PortofolioController extends Controller
             'title' => 'required',
             'content' => 'required',
             'image' => 'image|mimes:jpeg,png,jpg,gif|max:2048',
+            'meta_title' => 'nullable|string|max:60',
+            'meta_description' => 'nullable|string|max:160',
+            'image_alt' => 'nullable|string|max:255',
         ]);
 
         if ($request->hasFile('image')) {
@@ -117,10 +128,12 @@ class PortofolioController extends Controller
             // Cek & hapus di folder yang SAMA (sebelumnya cek di image/program,
             // hapus di image/portofolio, sehingga gambar lama tidak pernah terhapus).
             if ($portofolio->image && is_file(public_path('image/portofolio/' . $portofolio->image))) {
+                ImageOptimizer::forget(public_path('image/portofolio/' . $portofolio->image));
                 unlink(public_path('image/portofolio/' . $portofolio->image));
             }
             $newImage = $date . '_' . $image->hashName();
             $image->move(public_path('image/portofolio'), $newImage);
+            ImageOptimizer::optimize(public_path('image/portofolio/' . $newImage));
             $validatedData['image'] = $newImage;
         } else {
             $validatedData['image'] = $portofolio->image;
@@ -138,6 +151,7 @@ class PortofolioController extends Controller
     public function destroy(Portofolio $portofolio)
     {
         if ($portofolio->image && is_file(public_path('image/portofolio/' . $portofolio->image))) {
+            ImageOptimizer::forget(public_path('image/portofolio/' . $portofolio->image));
             unlink(public_path('image/portofolio/' . $portofolio->image));
         }
         $portofolio->delete();

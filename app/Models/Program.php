@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Casts\KurikulumJson;
+use App\Models\Concerns\TracksSlugHistory;
 use App\Support\HtmlSanitizer;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -13,13 +14,14 @@ use Cviebrock\EloquentSluggable\Sluggable;
 
 class Program extends Model
 {
-    use HasFactory, Sluggable, SoftDeletes;
+    use HasFactory, Sluggable, SoftDeletes, TracksSlugHistory;
 
     protected $fillable = [
         'title',
         'content',
         'content_images',
         'image',
+        'image_alt',
         'slug',
         'status',
         'tipe_pelaksanaan',

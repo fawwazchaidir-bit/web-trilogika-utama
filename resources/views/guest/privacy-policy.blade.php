@@ -8,7 +8,7 @@
                 {{-- <h1 class="mb-2 mb-lg-0">Starter Page</h1> --}}
                 <nav class="breadcrumbs">
                     <ol>
-                        <li><a href="index.html">Home</a></li>
+                        <li><a href="{{ route('page.home') }}">Home</a></li>
                         <li class="current">Kebijakan Privasi</li>
                     </ol>
                 </nav>
@@ -20,7 +20,7 @@
 
             <!-- Section Title -->
             <div class="container section-title" data-aos="fade-up">
-                <h2>Kebijakan Privasi</h2>
+                <h1>Kebijakan Privasi</h1>
                 <!-- <p>Necessitatibus eius consequatur ex aliquid fuga eum quidem sint consectetur velit</p> -->
             </div><!-- End Section Title -->
 
@@ -111,7 +111,7 @@
                         </ul>
                         <h5 class="fw-bold">8. Cara Meminta Akses atau Penghapusan Data</h5>
                         <ul>
-                        <li>Kirim permintaan ke info@trilogikaedutama.id dengan subjek &quot;Permintaan Data Pribadi&quot;, atau melalui WhatsApp resmi kami di +62 857-0124-6319 (HOTLINE).</li>
+                        <li>Kirim permintaan ke info@trilogikaedutama.id dengan subjek &quot;Permintaan Data Pribadi&quot;, atau melalui WhatsApp resmi kami di {{ phone_display() }} (HOTLINE).</li>
                         <li>Sebutkan: nama, nomor WhatsApp/telepon yang digunakan, dan jenis permintaan (akses, koreksi, atau penghapusan).</li>
                         <li>Kami dapat meminta verifikasi identitas untuk memastikan permintaan berasal dari pemilik data.</li>
                         <li>Kami akan menanggapi paling lambat 14 (empat belas) hari kerja sejak permintaan terverifikasi, dan memberi tahu Anda bila ada data yang wajib kami simpan karena ketentuan hukum.</li>
@@ -122,7 +122,7 @@
                         <h5 class="fw-bold">10. Persetujuan Anda</h5>
                         <p>Dengan mendaftar program pelatihan atau sertifikasi, atau dengan menghubungi kami melalui WhatsApp, Anda menyatakan telah membaca dan memahami Kebijakan Privasi ini. Untuk pemrosesan yang memerlukan persetujuan, kami akan meminta persetujuan Anda secara jelas, dan Anda dapat menariknya kembali kapan saja melalui kontak pada bagian 11.</p>
                         <h5 class="fw-bold">11. Informasi Kontak</h5>
-                        <p>Jika Anda memiliki pertanyaan, permintaan, atau pengaduan terkait Data Pribadi Anda, silakan menghubungi kami melalui: Trilogika Edutama Training Institute Alamat: Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291 Email: info@trilogikaedutama.id Telepon/WhatsApp: +62857-0124-6319 Website: https://trilogikaedutama.id</p>
+                        <p>Jika Anda memiliki pertanyaan, permintaan, atau pengaduan terkait Data Pribadi Anda, silakan menghubungi kami melalui: Trilogika Edutama Training Institute Alamat: Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291 Email: info@trilogikaedutama.id Telepon/WhatsApp: {{ phone_display() }} Website: https://trilogikaedutama.id</p>
                         <h5 class="fw-bold">Disclaimer</h5>
                         <p>Kebijakan Privasi ini disusun untuk memberikan informasi yang jelas dan mudah dipahami oleh pengguna layanan kami. Jika terdapat perbedaan tafsir atau pertanyaan, Anda dapat menghubungi kontak resmi kami untuk mendapatkan penjelasan lebih lanjut.</p>
                     </div>

@@ -16,6 +16,7 @@
     margin-bottom: 48px;
 }
 
+.vm-title h1,
 .vm-title h2 {
     font-weight: 700;
 }
@@ -112,7 +113,7 @@
 
         <!-- TITLE -->
         <div class="vm-title" data-aos="fade-up">
-            <h2>Visi & Misi</h2>
+            <h1>Visi & Misi</h1>
             <div class="vm-divider"></div>
         </div>
 

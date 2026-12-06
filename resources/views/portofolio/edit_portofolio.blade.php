@@ -48,6 +48,7 @@
                             </div>
                         </div>
                     </div>
+                    @include('partials.seo-fields', ['model' => $portofolio, 'altField' => true, 'seoPrefix' => 'portofolio'])
                 </div>
                 <div class="row">
                     <div class="d-flex justify-content-end">

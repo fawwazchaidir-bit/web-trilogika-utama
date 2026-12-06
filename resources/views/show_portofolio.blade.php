@@ -75,8 +75,8 @@ App::setLocale('id');
     <div class="container">
         <div class="row">
             <div class="col-lg-12">
-                <h6 class="pt-5"></h6>
-                <h2 class="pt-5"></h2>
+                <div class="pt-5"></div>
+                <div class="pt-5"></div>
             </div>
         </div>
     </div>
@@ -91,16 +91,16 @@ App::setLocale('id');
                             @if (!$portofolio->image)
                             <img src="{{asset('image/img_default.jpg')}}" class="img-fluid" alt="">
                             @else
-                            <img class="" src="{{asset('image/portofolio/'.$portofolio->image)}}" style="height: 400px; object-fit: contain;" alt="">
+                            <img class="" src="{{ img_url('image/portofolio/'.$portofolio->image) }}" fetchpriority="high" decoding="async" style="height: 400px; object-fit: contain;" alt="{{ filled($portofolio->image_alt) ? $portofolio->image_alt : $portofolio->title }}">
                             @endif
                         </div>
                         <div class="col-md-5 position-relative">
                             <div class="position-absolute top-50 start-0 translate-middle-y d-none d-md-block">
-                                <h4 class="fs-2">{{$portofolio->title}}</h4>
+                                <h1 class="h4 fs-2">{{$portofolio->title}}</h1>
                                 <p class="text-secondary ms-2 my-3">By: Admin | {{Carbon\Carbon::parse($portofolio->created_at)->locale('id')->isoFormat('DD MMMM YYYY')}}</p>
                             </div>
                             <div class="d-block d-md-none">
-                                <h4 class="fs-2">{{$portofolio->title}}</h4>
+                                <div class="h4 fs-2">{{$portofolio->title}}</div>
                                 <p class="text-secondary ms-2 my-3">By: Admin | {{Carbon\Carbon::parse($portofolio->created_at)->locale('id')->isoFormat('DD MMMM YYYY')}}</p>
                             </div>
                         </div>
@@ -126,7 +126,7 @@ App::setLocale('id');
                         <div class="card mt-2" style="border: none;">
                             <div class="row g-0">
                                 <div class="col-md-4">
-                                    <img src="{{asset('image/portofolio/'.$relate->image)}}" class="img-fluid " alt="...">
+                                    <img src="{{ img_url('image/portofolio/'.$relate->image) }}" class="img-fluid " alt="{{ $relate->title }}" loading="lazy" decoding="async">
                     </div>
                     <div class="col-md-8">
                         <div class="card-body">
@@ -145,7 +145,7 @@ App::setLocale('id');
             --}}
         </div>
         <p class="description mb-5">
-            {!!$portofolio->content!!}
+            {!! demote_h1($portofolio->content) !!}
         </p>
         <h5 class="my-3">Tags:</h5>
         <p>

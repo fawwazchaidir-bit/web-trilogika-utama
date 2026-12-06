@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Program;
+use App\Support\ImageOptimizer;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -102,6 +103,7 @@ class ProgramImageStorage
 
         $name = $prefix.$upload->hashName();
         $upload->move(public_path(self::DIRECTORY), $name);
+        ImageOptimizer::optimize(public_path(self::DIRECTORY.'/'.$name));
 
         return $name;
     }
@@ -123,6 +125,7 @@ class ProgramImageStorage
     private function deleteFile(?string $name): void
     {
         if ($name && file_exists(public_path(self::DIRECTORY.'/'.$name))) {
+            ImageOptimizer::forget(public_path(self::DIRECTORY.'/'.$name));
             unlink(public_path(self::DIRECTORY.'/'.$name));
         }
     }

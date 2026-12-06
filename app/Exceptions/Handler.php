@@ -2,7 +2,10 @@
 
 namespace App\Exceptions;
 
+use App\Support\Seo\LegacyRedirects;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -25,6 +28,11 @@ class Handler extends ExceptionHandler
     {
         $this->reportable(function (Throwable $e) {
             //
+        });
+
+        // URL lama yang sudah dihapus: 301 ke tujuan barunya bila terdaftar di config/seo.php 'redirects'.
+        $this->renderable(function (NotFoundHttpException $e, Request $request) {
+            return LegacyRedirects::for($request);
         });
     }
 }

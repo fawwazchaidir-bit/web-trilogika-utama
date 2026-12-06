@@ -8,7 +8,7 @@
 
                 <nav class="breadcrumbs">
                     <ol>
-                        <li><a href="index.html">Home</a></li>
+                        <li><a href="{{ route('page.home') }}">Home</a></li>
                         <li class="current">Starter Page</li>
                     </ol>
                 </nav>

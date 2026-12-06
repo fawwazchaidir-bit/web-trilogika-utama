@@ -1,38 +1,28 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 
 <head>
     <meta charset="utf-8">
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
-    {{-- Meta SEO per program, hanya bila $program memang sebuah Program (bukan variabel loop yang bocor); tanpa isian memakai nilai bawaan situs --}}
-    @php($seoProgram = ($program ?? null) instanceof \App\Models\Program ? $program : null)
-    <title>{{ !empty($seoProgram?->meta_title) ? $seoProgram->meta_title : config('app.name') }}</title>
-    <meta name="description" content="{{ $seoProgram?->meta_description ?? '' }}">
-    <meta name="keywords" content="{{ $seoProgram?->meta_keywords ?? '' }}">
+    {{-- Title, description, canonical, robots, Open Graph, Twitter Card, JSON-LD: lihat layouts/front/seo.blade.php --}}
+    @include('layouts.front.seo')
     @yield('meta')
 
-    <!-- Favicons -->
-    <link href="{{ asset('') }}image/favicon.png" rel="icon">
-    <link href="{{ asset('') }}image/favicon.png" rel="apple-touch-icon">
+    <!-- Favicons: /favicon.ico (16/32/48) untuk browser & crawler, PNG 48px untuk Google, apple-touch-icon untuk iOS -->
+    <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="any">
+    <link rel="icon" type="image/png" sizes="48x48" href="{{ asset('image/favicon-48x48.png') }}">
+    <link rel="icon" type="image/png" sizes="192x192" href="{{ asset('image/favicon-192x192.png') }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('image/apple-touch-icon.png') }}">
 
     <!-- Fonts -->
     {{-- <link href="https://fonts.googleapis.com" rel="preconnect">
     <link href="https://fonts.gstatic.com" rel="preconnect" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100;0,300;0,400;0,500;0,700;0,900;1,100;1,300;1,400;1,500;1,700;1,900&family=Inter:wght@100;200;300;400;500;600;700;800;900&family=Nunito:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
-        rel="stylesheet"> --}}
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100;0,300;0,400;0,500;0,700;0,900;1,100;1,300;1,400;1,500;1,700;1,900&family=Inter:wght@100;200;300;400;500;600;700;800;900&family=Nunito:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap" rel="stylesheet"> --}}
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-    <link
-        href="https://fonts.googleapis.com/css2?
-        family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;
-        1,300;1,400;1,500;1,600;1,700;1,800;1,900
-        &family=Inter:wght@100;200;300;400;500;600;700;800;900
-        &family=Roboto:ital,wght@0,300;0,400;0,500;0,700;0,900;1,300;1,400;1,500;1,700;1,900
-        &display=swap"
-        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,300;1,400;1,500;1,600;1,700;1,800;1,900&family=Inter:wght@100;200;300;400;500;600;700;800;900&family=Roboto:ital,wght@0,300;0,400;0,500;0,700;0,900;1,300;1,400;1,500;1,700;1,900&display=swap" rel="stylesheet">
 
     <!-- Vendor CSS Files -->
     <link href="{{ asset('newfront') }}/assets/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">

@@ -6,6 +6,28 @@
         'page_type' => 'home',
         'page_title' => 'Trilogika Edutama - Beranda',
     ];
+
+    // FAQ: satu sumber untuk tampilan dan data terstruktur (FAQPage); isi JSON-LD harus sama dengan yang terlihat.
+    $faqs = [
+        [
+            'q' => 'Bagaimana cara mendaftar program Training of Trainer di Trilogika Edutama?',
+            'a' => 'TOT atau Training of Trainer adalah suatu program pelatihan untuk menjadi pelatih atau trainer. '
+                .'Cara daftarnya yaitu dengan melakukan pendaftaran online melalui '
+                .'<a href="'.e(route('page.category.program', 'pelatihan-berbasis-kompetensi')).'"><u>link ini</u></a>. '
+                .'Setelah itu isi formulir dengan lengkap sesuai data peserta, lalu lanjutkan dengan pembayaran langsung '
+                .'melalui sistem kami. Setelah selesai membayar, admin Trilogika akan menghubungi peserta melalui pesan WhatsApp.',
+        ],
+        [
+            'q' => 'Lokasi saya jauh dari tempat pelatihan Trilogika Edutama?',
+            'a' => 'Kami menyediakan pelatihan jarak jauh / daring / online, sehingga peserta tetap dapat mengikuti pelatihan dari kami.',
+        ],
+        [
+            'q' => 'Apakah saya bisa mengikuti pelatihan sambil bekerja?',
+            'a' => 'Kami menyediakan pelatihan secara online yang direkam menjadi video, yang nantinya dapat dilihat lagi '
+                .'oleh peserta yang berhalangan hadir dalam mengikuti pelatihan.',
+        ],
+    ];
+    seo()->faq($faqs);
 @endphp
 @section('content')
 <style>
@@ -190,6 +212,7 @@
 .feature-img {
     /* width: 220px; */
     width: 420px;
+    height: auto;
     max-width: none;
 }
 
@@ -230,6 +253,7 @@
 
     .feature-img {
         width: 320px;
+        height: auto;
        
     }
 
@@ -273,7 +297,8 @@
         <!-- Hero Section -->
         <section id="hero" class="hero section">
             <div class="hero-bg">
-                <img src="{{ asset('newfront') }}/assets/img/hero-home-bg-img.png" alt="">
+                <img src="{{ asset('newfront') }}/assets/img/hero-home-bg-img.webp" alt="" width="1218" height="543"
+                    decoding="async">
             </div>
 
             <div class="container">
@@ -286,6 +311,7 @@
 
                         <h1 data-aos="fade-up">
                             Trilogika <span>Edutama</span>
+                            <span class="visually-hidden">: Pelatihan dan Sertifikasi Kompetensi BNSP di Yogyakarta</span>
                         </h1>
 
                         <p data-aos="fade-up" data-aos-delay="100">
@@ -301,9 +327,10 @@
 
                     <!-- IMAGE -->
                     <div class="col-12 col-lg-6 text-center order-2 order-lg-2">
-                        <img src="{{ asset('newfront') }}/assets/img/hero-home-img.png"
+                        <img src="{{ asset('newfront') }}/assets/img/hero-home-img.webp"
                             class="img-fluid hero-img"
-                            alt=""
+                            alt="Tenaga profesional bersertifikat kompetensi BNSP dari Trilogika Edutama"
+                            width="1000" height="1000" fetchpriority="high" decoding="async"
                             data-aos="zoom-out"
                             data-aos-delay="300">
                     </div>
@@ -322,7 +349,7 @@
                             <div class="icon flex-shrink-0"><i class="bi bi-award"></i></div>
                             <div>
                                 <h4 class="title"><a
-                                        href="{{ route('page.category.program', 'pelatihan_berbasis_kompetensi') }}"
+                                        href="{{ route('page.category.program', 'pelatihan-berbasis-kompetensi') }}"
                                         class="stretched-link">Pelatihan Berbasis
                                         Kompetensi</a></h4>
                                 <p class="description">Pelatihan Berbasis Kompetensi adalah Pelatihan yang berfokus pada pemecahan masalah Sumber Daya Manusia sesuai Standar Industri
@@ -388,8 +415,9 @@
                             <div class="row align-items-center gy-4 mt-0">
                     
                                 <div class="col-md-auto order-2 order-lg-1">
-                                    <img class="img-fluid" src="{{ asset('newfront') }}/assets/img/fix-1.png"
-                                        alt="">
+                                    <img class="img-fluid" src="{{ asset('newfront') }}/assets/img/fix-1.webp"
+                                        alt="Profesional Trilogika Edutama" width="381" height="321"
+                                        loading="lazy" decoding="async">
                                 </div>
                             
                                 <div class="col order-1 order-lg-2">
@@ -438,8 +466,9 @@
 
                     <!-- IMAGE (KIRI) -->
                     <div class="feature-image-wrap feature-image-left">
-                        <img src="{{ asset('newfront') }}/assets/img/fix-1.png"
+                        <img src="{{ asset('newfront') }}/assets/img/fix-1.webp"
                             alt="Pelatihan Profesional"
+                            width="381" height="321" loading="lazy" decoding="async"
                             class="feature-img">
                     </div>
 
@@ -472,11 +501,11 @@
                     <div class="col-lg-6 about-images" data-aos="fade-up" data-aos-delay="200">
                         <div class="about-grid">
                             <div class="grid-big">
-                                <img src="{{ asset('newfront') }}/assets/img/about-company-11.png" alt="">
+                                <img src="{{ asset('newfront') }}/assets/img/about-company-11.webp" alt="Penyerahan kenang-kenangan kerja sama Trilogika Edutama" width="714" height="1083" loading="lazy" decoding="async">
                             </div>
                             <div class="grid-small">
-                                <img src="{{ asset('newfront') }}/assets/img/about-company-22.png" alt="">
-                                <img src="{{ asset('newfront') }}/assets/img/about-company-33.png" alt="">
+                                <img src="{{ asset('newfront') }}/assets/img/about-company-22.webp" alt="Workshop pelatihan bersama peserta Trilogika Edutama" width="663" height="537" loading="lazy" decoding="async">
+                                <img src="{{ asset('newfront') }}/assets/img/about-company-33.webp" alt="Foto bersama peserta kegiatan Trilogika Edutama" width="663" height="534" loading="lazy" decoding="async">
                             </div>
                         </div>
                     </div>
@@ -545,9 +574,10 @@
 
                     <!-- KANAN: IMAGE -->
                     <div class="col-lg-6 text-center" data-aos="fade-up" data-aos-delay="200">
-                        <img src="{{ asset('newfront') }}/assets/img/features-33.png"
+                        <img src="{{ asset('newfront') }}/assets/img/features-33.webp"
                             class="img-fluid rounded"
-                            alt="">
+                            alt="Foto bersama peserta bimbingan teknis Trilogika Edutama"
+                            width="932" height="796" loading="lazy" decoding="async">
                     </div>
 
                 </div>
@@ -571,16 +601,16 @@
                     <div class="marquee-track">
                         @foreach($partners as $partner)
                             <div class="client-logo">
-                                <img src="{{ asset('image/partner/'.$partner->image) }}"
-                                    alt="{{ $partner->title }}">
+                                <img src="{{ img_url('image/partner/'.$partner->image) }}"
+                                    alt="{{ $partner->title }}" loading="lazy" decoding="async">
                             </div>
                         @endforeach
 
                         {{-- duplicate untuk infinite --}}
                         @foreach($partners as $partner)
                             <div class="client-logo">
-                                <img src="{{ asset('image/partner/'.$partner->image) }}"
-                                    alt="{{ $partner->title }}">
+                                <img src="{{ img_url('image/partner/'.$partner->image) }}"
+                                    alt="{{ $partner->title }}" loading="lazy" decoding="async">
                             </div>
                         @endforeach
                     </div>
@@ -591,16 +621,16 @@
                     <div class="marquee-track">
                         @foreach($partners as $partner)
                             <div class="client-logo">
-                                <img src="{{ asset('image/partner/'.$partner->image) }}"
-                                    alt="{{ $partner->title }}">
+                                <img src="{{ img_url('image/partner/'.$partner->image) }}"
+                                    alt="{{ $partner->title }}" loading="lazy" decoding="async">
                             </div>
                         @endforeach
 
                         {{-- duplicate --}}
                         @foreach($partners as $partner)
                             <div class="client-logo">
-                                <img src="{{ asset('image/partner/'.$partner->image) }}"
-                                    alt="{{ $partner->title }}">
+                                <img src="{{ img_url('image/partner/'.$partner->image) }}"
+                                    alt="{{ $partner->title }}" loading="lazy" decoding="async">
                             </div>
                         @endforeach
                     </div>
@@ -628,42 +658,15 @@
 
                         <div class="faq-container">
 
-                            <div class="faq-item">
-                                <h3>Bagaimana cara mendaftar program Training Of Trianer di Trilogika Edutama ?</h3>
-                                <div class="faq-content">
-                                    <p>TOT atau Training of Trainer adalah suatu program pelatihan untuk menjadi
-                                        pelatih atau trainer. Cara daftarnya yaitu dengan melakukan pendaftaran online
-                                        melalui
-                                        <a href="{{ route('page.category.program', 'pelatihan_berbasis_kompetensi') }}"><u>link
-                                                ini</u></a>. Setelah itu isi formulir dengan lengkap
-                                        sesuai data
-                                        peserta. selanjutnya
-                                        dilanjutkan dengan step pembayaran langsung melalui sistem kami. Setelah selesai
-                                        membayar maka admin dari Trilogika Akan menghubungi peserta melalui pesan WhatsApp
-                                    </p>
-                                </div>
-                                <i class="faq-toggle bi bi-chevron-right"></i>
-                            </div><!-- End Faq item-->
-
-                            <div class="faq-item">
-                                <h3>Lokasi saya jauh dari tempat pelatihan Trilogika Edutama ?</h3>
-                                <div class="faq-content">
-                                    <p>Kami menyediakan pelatihan jarak kauh / daring / online, sehingga peserta tetap dapat
-                                        mengikuti pelatihan dari kami </p>
-                                </div>
-                                <i class="faq-toggle bi bi-chevron-right"></i>
-                            </div>
-                            <div class="faq-item">
-                                <h3>Apakah saya bisa mengikuti pelatihan sambil bekerja ?</h3>
-                                <div class="faq-content">
-                                    <p>Kami menyediakan pelatihan secara online yang di rekam menjadi video yang nantinya
-                                        dapat di lihat lagi oleh para peserta yang berhalangan hadir dalam mengikuti
-                                        pelatihan </p>
-                                </div>
-                                <i class="faq-toggle bi bi-chevron-right"></i>
-                            </div>
-                            <!-- End Faq item-->
-                            <!-- End Faq item-->
+                            @foreach ($faqs as $faq)
+                                <div class="faq-item">
+                                    <h3>{{ $faq['q'] }}</h3>
+                                    <div class="faq-content">
+                                        <p>{!! $faq['a'] !!}</p>
+                                    </div>
+                                    <i class="faq-toggle bi bi-chevron-right"></i>
+                                </div><!-- End Faq item-->
+                            @endforeach
 
                         </div>
 

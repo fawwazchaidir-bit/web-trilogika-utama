@@ -310,14 +310,15 @@
 
                     <!-- IMAGE -->
                     <div class="col-12 col-lg-3 mb-3 mb-lg-0">
-                        <img src="{{ asset('image/program/' . $program->image) }}" class="img-fluid rounded w-100"
-                            alt="{{ $program->title }}">
+                        <img src="{{ img_url('image/program/' . $program->image) }}" class="img-fluid rounded w-100"
+                            alt="{{ filled($program->image_alt) ? $program->image_alt : $program->title }}"
+                            fetchpriority="high" decoding="async">
                     </div>
 
                     <!-- INFO -->
                     <div class="col-12 col-lg-6 d-flex flex-column justify-content-between">
                         <div>
-                            <h3>{{ $program->title }}</h3>
+                            <h1 class="h3">{{ $program->title }}</h1>
 
                             <div class="d-flex gap-1 flex-column py-2">
                                 <div>
@@ -397,7 +398,7 @@
                         <div class="col-12 col-lg-10 mx-auto">
                             <h2>Informasi</h2>
                             <div class="program-content">
-                                {!! $program->content !!}
+                                {!! demote_h1($program->content) !!}
                             </div>
                             
                             {{-- Content Images - Blogspot Style (Vertical) --}}
@@ -407,6 +408,7 @@
                                         <div class="mb-4 text-center">
                                             <img src="{{ asset('storage/' . $imagePath) }}" 
                                                  alt="Gambar Program {{ $index + 1 }}" 
+                                                 loading="lazy" decoding="async"
                                                  class="img-fluid rounded shadow-sm"
                                                  style="max-width: 100%; height: auto;">
                                         </div>

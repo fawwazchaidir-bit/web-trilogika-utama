@@ -18,6 +18,7 @@ class UpdateProgramRequest extends ProgramRequest
         'meta_title' => 'meta_title',
         'meta_description' => 'meta_description',
         'meta_keywords' => 'meta_keywords',
+        'image_alt' => 'image_alt',
     ];
 
     /**
