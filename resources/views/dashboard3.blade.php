@@ -1,5 +1,9 @@
 @extends('layouts.admin.main')
 @section('content')
+    {{-- Nominal rupiah tidak boleh pecah di tengah angka pada layar HP (col-6 hanya ~96px) --}}
+    <style>
+        .kartu-nominal { white-space: nowrap; font-size: clamp(.8rem, 4vw, 1.5rem); }
+    </style>
     <div class="page-content">
 
         <div class="page-heading">
@@ -159,7 +163,7 @@
                                 <div class="card h-100">
                                     <div class="card-body px-4 py-4-5">
                                         <h6 class="text-muted font-semibold">Omzet {{ Str::lower($rentang['label']) }}</h6>
-                                        <h4 class="font-extrabold mb-1">Rp {{ number_format($metrik['omzet']['total'], 0, ',', '.') }}</h4>
+                                        <h4 class="font-extrabold mb-1 kartu-nominal">Rp {{ number_format($metrik['omzet']['total'], 0, ',', '.') }}</h4>
                                         @if ($metrik['omzet']['persen'] === null)
                                             <small class="text-muted">Belum ada pembanding</small>
                                         @else
@@ -220,7 +224,7 @@
                                 <div class="card h-100">
                                     <div class="card-body px-4 py-4-5">
                                         <h6 class="text-muted font-semibold">Rata-rata nilai transaksi</h6>
-                                        <h4 class="font-extrabold mb-1">Rp {{ number_format($metrik['omzet']['rata_rata'], 0, ',', '.') }}</h4>
+                                        <h4 class="font-extrabold mb-1 kartu-nominal">Rp {{ number_format($metrik['omzet']['rata_rata'], 0, ',', '.') }}</h4>
                                         <small class="text-muted">{{ $rentang['label'] }}</small>
                                     </div>
                                 </div>
@@ -232,7 +236,7 @@
                                 <div class="card-body px-4 py-4-5">
                                     <h6 class="text-muted font-semibold">Sisa pelunasan DP
                                         <span class="badge bg-light-warning text-warning">Estimasi</span></h6>
-                                    <h4 class="font-extrabold mb-1">Rp {{ number_format($metrik['sisa_dp']['nominal'], 0, ',', '.') }}</h4>
+                                    <h4 class="font-extrabold mb-1 kartu-nominal">Rp {{ number_format($metrik['sisa_dp']['nominal'], 0, ',', '.') }}</h4>
                                     <small class="text-muted">dari {{ $metrik['sisa_dp']['jumlah'] }} pesanan DP lunas, posisi hari ini</small>
                                 </div>
                             </div>

@@ -555,7 +555,11 @@ test('D5: judul program berisi HTML dibersihkan dari label grafik program favori
         ->getContent();
 
     // Tooltip ApexCharts memakai innerHTML, jadi judulnya wajib di-escape di sisi klien juga.
-    expect($html)->toContain('tooltip: {')->toContain('el.textContent = programLabels[opts.dataPointIndex]');
+    // Urutan wajib: judul diisi lewat textContent (otomatis escape) baru dibaca kembali lewat innerHTML.
+    // Mengembalikan label mentah dari formatter membuka stored XSS lagi di tooltip.
+    expect($html)->toContain('tooltip: {')
+        ->toContain("el.textContent = programLabels[opts.dataPointIndex] || '';\n                                return el.innerHTML;")
+        ->not->toMatch('/return\s+programLabels\[/');
 });
 
 test('D5: semua data dinamis dashboard di-escape sesuai konteksnya (HTML, JSON skrip, pesan flash)', function () {
@@ -875,4 +879,14 @@ test('dashboard tetap tampil untuk data kosong', function () {
         ->and($response->viewData('metrik')['omzet']['persen'])->toBeNull();
     $response->assertSee('Belum ada pembanding', false)
         ->assertSee('Belum ada lead FB Ads dalam 30 hari terakhir', false);
+});
+
+test('D7: nominal rupiah di kartu ringkasan tidak boleh pecah baris di layar HP', function () {
+    dbmPesanan(['harga' => 8900000]);
+
+    $html = dbmDashboard($this->superAdmin)->assertOk()->getContent();
+
+    // Tiga kartu nominal (omzet, rata-rata, sisa DP) memakai kelas yang tidak membungkus angka dan mengecil di HP.
+    expect(substr_count($html, 'font-extrabold mb-1 kartu-nominal'))->toBe(3)
+        ->and($html)->toMatch('/\.kartu-nominal\s*\{[^}]*white-space:\s*nowrap[^}]*font-size:\s*clamp\(/');
 });
