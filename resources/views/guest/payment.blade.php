@@ -271,7 +271,8 @@
         var sudahBayar = false;
         function bukaKembaliTombolKonfirmasi() {
             var tombol = document.getElementById('confirm-pay-button');
-            if (tombol && !sudahBayar) {
+            // Jangan buka lagi bila pembayaran sudah selesai atau hitung mundur sudah habis (data-waktu-habis diset skrip hitung mundur).
+            if (tombol && !sudahBayar && tombol.dataset.waktuHabis !== '1') {
                 tombol.disabled = false;
             }
         }

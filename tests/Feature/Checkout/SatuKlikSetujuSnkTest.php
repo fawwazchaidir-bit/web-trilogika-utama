@@ -232,7 +232,7 @@ test('U1: halaman bayar membuka lagi tombol saat popup ditutup, pending, atau er
 
     // Fungsi pembuka tidak boleh mengaktifkan tombol bila pembayaran sudah selesai.
     $fungsi = u1Potong($skrip, 'function bukaKembaliTombolKonfirmasi() {', "document.getElementById('confirm-pay-button').onclick");
-    expect($fungsi)->toContain('!sudahBayar')->toContain('.disabled = false');
+    expect($fungsi)->toContain('!sudahBayar')->toContain("dataset.waktuHabis !== '1'")->toContain('.disabled = false');
 });
 
 test('U1: halaman bayar tidak membiarkan tombol terkunci bila skrip Snap gagal dimuat', function () {
