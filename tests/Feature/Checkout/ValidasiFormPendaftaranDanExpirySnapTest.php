@@ -254,6 +254,61 @@ test('S8: JavaScript formulir menampilkan pesan error dari server (data.errors) 
         ->and($html)->toContain("title: 'Gagal'");
 });
 
+test('S8: alamat KTP lebih dari 200 karakter dikirim ke Midtrans dipotong 200 karakter, alamat di database tetap utuh', function () {
+    [$program, $schedule] = pr5ProgramDaftar();
+    $alamat = substr(str_repeat('Jl. Kenanga Indah No. 7 RT 02 RW 05 Kel. Sukamaju Kec. Cilodong, ', 5), 0, 255);
+    expect(strlen($alamat))->toBe(255);
+
+    $this->postJson(route('pesan.program.store'), pr5PayloadDaftar($program, $schedule, ['alamat_ktp' => $alamat, 'alamat_domisili' => $alamat]))->assertOk();
+
+    $terkirim = MT_Tests::$lastHttpRequest['data_hash']['customer_details']['billing_address']['address'];
+    expect(strlen($terkirim))->toBeLessThanOrEqual(200)
+        ->and($terkirim)->toBe(rtrim(substr($alamat, 0, 200)))
+        ->and($terkirim)->not->toEndWith('...');
+
+    $order = PesanProgram::firstOrFail();
+    expect($order->alamat_ktp)->toBe($alamat)
+        ->and($order->alamat_domisili)->toBe($alamat);
+});
+
+test('S8: alamat 255 karakter tanpa spasi dipotong tepat 200 karakter untuk Midtrans', function () {
+    [$program, $schedule] = pr5ProgramDaftar();
+
+    $this->postJson(route('pesan.program.store'), pr5PayloadDaftar($program, $schedule, ['alamat_ktp' => str_repeat('k', 255)]))->assertOk();
+
+    expect(MT_Tests::$lastHttpRequest['data_hash']['customer_details']['billing_address']['address'])->toBe(str_repeat('k', 200))
+        ->and(PesanProgram::firstOrFail()->alamat_ktp)->toBe(str_repeat('k', 255));
+});
+
+test('S8: alamat sampai 200 karakter dikirim ke Midtrans apa adanya', function (int $panjang) {
+    [$program, $schedule] = pr5ProgramDaftar();
+    $alamat = str_repeat('a', $panjang);
+
+    $this->postJson(route('pesan.program.store'), pr5PayloadDaftar($program, $schedule, ['alamat_ktp' => $alamat]))->assertOk();
+
+    expect(MT_Tests::$lastHttpRequest['data_hash']['customer_details']['billing_address']['address'])->toBe($alamat);
+})->with([10, 199, 200]);
+
+test('S8: tidak ada alamat di parameter Snap yang melebihi 200 karakter (billing maupun shipping)', function () {
+    [$program, $schedule] = pr5ProgramDaftar();
+
+    $this->postJson(route('pesan.program.store'), pr5PayloadDaftar($program, $schedule, [
+        'alamat_ktp' => str_repeat('k', 255), 'alamat_domisili' => str_repeat('d', 255),
+    ]))->assertOk();
+
+    $semuaAlamat = [];
+    array_walk_recursive(MT_Tests::$lastHttpRequest['data_hash']['customer_details'], function ($nilai, $kunci) use (&$semuaAlamat) {
+        if ($kunci === 'address') {
+            $semuaAlamat[] = $nilai;
+        }
+    });
+
+    expect($semuaAlamat)->not->toBeEmpty();
+    foreach ($semuaAlamat as $alamat) {
+        expect(strlen($alamat))->toBeLessThanOrEqual(200);
+    }
+});
+
 // ---------------------------------------------------------------------------
 // S9
 // ---------------------------------------------------------------------------
