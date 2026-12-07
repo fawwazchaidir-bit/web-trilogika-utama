@@ -257,6 +257,9 @@
                                     {{-- Menggantung: ditinggal, tidak lagi disinkronkan, bukan "perlu tindakan" --}}
                                     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                                         <span class="badge bg-secondary" title="Belum bayar lebih dari {{ $jamAktif }} jam, tidak disinkronkan lagi">Menggantung (&gt; {{ $jamAktif }} jam): {{ $metrik['menggantung'] }}</span>
+                                        @if (($metrik['perlu_dicek'] ?? 0) > 0)
+                                            <span class="badge bg-warning text-dark" title="Belum lunas di sistem tetapi Midtrans sudah menerima uangnya (mis. nominal tidak cocok); cek manual, tidak ikut Tandai batal">Perlu dicek (uang masuk): {{ $metrik['perlu_dicek'] }}</span>
+                                        @endif
                                         @if ($superAdmin && $metrik['menggantung'] > 0)
                                             <form action="{{ route('admin.dashboard.tandai-batal-menggantung') }}" method="POST"
                                                 class="d-inline"

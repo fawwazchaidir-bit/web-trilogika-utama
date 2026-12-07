@@ -28,7 +28,10 @@ use Illuminate\Support\Str;
  * | Lunas                | status di PAID_STATUSES dan payment_type bukan 'free'             |
  * | Gratis               | payment_type = 'free' (dihitung terpisah, bukan Lunas/omzet)      |
  * | Menunggu bayar aktif | status di PENDING_STATUSES, dibuat dalam jendela sinkron (72 jam) |
- * | Menggantung          | status di PENDING_STATUSES, dibuat lebih lama dari jendela itu    |
+ * | Menggantung          | status di PENDING_STATUSES, dibuat lebih lama dari jendela itu,   |
+ * |                      | dan Midtrans belum pernah mengabarkan uang masuk                  |
+ * | Perlu dicek          | seperti Menggantung, tetapi midtrans_status settlement/capture    |
+ * |                      | (uang masuk, status belum lunas mis. nominal tidak cocok)         |
  * | Batal                | status = canceled                                                 |
  * | Omzet                | SUM(harga) pesanan Lunas menurut paid_at (tanpa admin_fee)        |
  * | Periode              | bulan berjalan WIB (default) dengan pembanding MTD bulan lalu     |
@@ -59,6 +62,12 @@ class DashboardMetrics
 
     /** Program favorit dihitung dari pesanan lunas sekian hari terakhir. */
     public const HARI_PROGRAM_FAVORIT = 90;
+
+    /**
+     * midtrans_status yang berarti uang sudah (atau sedang ditahan) diterima Midtrans. Pesanan
+     * pending dengan status ini bukan "ditinggal": butuh pengecekan manual, bukan dibatalkan massal.
+     */
+    public const MIDTRANS_UANG_MASUK = ['settlement', 'capture'];
 
     /** Form FB Ads dihitung dari lead sekian hari terakhir. */
     public const HARI_LEAD = 30;
@@ -184,8 +193,31 @@ class DashboardMetrics
             ->where('created_at', '>=', self::batasAktif());
     }
 
-    /** Menggantung: pending tetapi sudah lewat jendela sinkron (ditinggal, tidak disinkronkan lagi). */
+    /**
+     * Menggantung: pending lewat jendela sinkron dan tidak ada tanda uang masuk dari Midtrans.
+     * Pesanan yang midtrans_status-nya settlement/capture dikecualikan (lihat perluDicek()),
+     * supaya tidak ikut dibatalkan massal.
+     */
     public static function menggantung(): Builder
+    {
+        return self::pendingLewatJendela()
+            ->where(function ($q) {
+                $q->whereNull('midtrans_status')
+                    ->orWhereNotIn('midtrans_status', self::MIDTRANS_UANG_MASUK);
+            });
+    }
+
+    /**
+     * Perlu dicek: pending lewat jendela sinkron, tetapi Midtrans sudah mengabarkan uang masuk
+     * (mis. nominal tidak cocok sehingga status tidak naik jadi lunas). Tidak dibatalkan massal.
+     */
+    public static function perluDicek(): Builder
+    {
+        return self::pendingLewatJendela()
+            ->whereIn('midtrans_status', self::MIDTRANS_UANG_MASUK);
+    }
+
+    private static function pendingLewatJendela(): Builder
     {
         return PesanProgram::query()
             ->whereIn('status', MidtransPaymentService::PENDING_STATUSES)
@@ -215,6 +247,7 @@ class DashboardMetrics
      * Tandai batal semua pesanan menggantung (aksi super-admin).
      * Hanya mengubah status ke canceled; kondisi menggantung dicek ulang di WHERE yang sama,
      * jadi pesanan yang sempat lunas di antara klik dan eksekusi tidak tersentuh.
+     * Pesanan "perlu dicek" (uang sudah masuk di Midtrans) tidak ikut dibatalkan.
      */
     public static function tandaiBatalMenggantung(): int
     {
@@ -294,6 +327,7 @@ class DashboardMetrics
             'gratis' => self::gratis()->whereBetween('paid_at', $paidAt)->count(),
             'menunggu_aktif' => self::menungguAktif()->count(),
             'menggantung' => self::menggantung()->count(),
+            'perlu_dicek' => self::perluDicek()->count(),
             'batal' => self::batal()->whereBetween('created_at', $paidAt)->count(),
             'grafik' => self::grafik($r),
             'program_favorit' => self::programFavorit($superAdmin),

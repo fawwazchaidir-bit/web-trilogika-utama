@@ -11,6 +11,7 @@ use App\Models\ProgramSchedule;
 use App\Models\Schema as SkemaSertifikasi;
 use App\Models\SertifikatKompetensi;
 use App\Models\User;
+use App\Services\Payment\MidtransPaymentService;
 use App\Support\DashboardMetrics;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -272,6 +273,47 @@ test('D1: super-admin menandai batal hanya pesanan menggantung', function () {
     $metrik = dbmDashboard($this->superAdmin)->viewData('metrik');
     // Batal periode ini: hanya menggantung1 (dibuat 12 Des); menggantung2 dibuat setahun lalu dan batal lama di luar periode
     expect($metrik['menggantung'])->toBe(0)->and($metrik['batal'])->toBe(1);
+});
+
+test('D1: pesanan Midtrans settlement tetapi nominal tidak cocok tidak ikut dibatalkan massal', function () {
+    // Jalur nyata: Midtrans mengabarkan settlement, nominal salah, status tetap process_full dan paid_at null
+    $uangMasuk = dbmPesanan(['status' => 'process_full', 'harga' => 1000000, 'created_at' => now()->subDays(9)]);
+    $hasil = app(MidtransPaymentService::class)->apply($uangMasuk, (object) [
+        'transaction_status' => 'settlement', 'gross_amount' => '1000.00', 'payment_type' => 'qris',
+    ]);
+    expect($hasil)->toBe(MidtransPaymentService::RESULT_AMOUNT_MISMATCH);
+
+    $uangMasuk = $uangMasuk->fresh();
+    expect($uangMasuk->status)->toBe('process_full')
+        ->and($uangMasuk->midtrans_status)->toBe('settlement')
+        ->and($uangMasuk->paid_at)->toBeNull();
+
+    // capture (mis. menunggu review fraud) juga berarti uang sudah ditahan, bukan ditinggal
+    $capture = dbmPesanan(['status' => 'process_dp', 'created_at' => now()->subDays(20), 'midtrans_status' => 'capture']);
+    // Ditinggal sungguhan: belum pernah ada kabar uang masuk (null, pending, expire)
+    $kosong = dbmPesanan(['status' => 'process_full', 'created_at' => now()->subDays(9)]);
+    $pending = dbmPesanan(['status' => 'process_full', 'created_at' => now()->subDays(9), 'midtrans_status' => 'pending']);
+    $expire = dbmPesanan(['status' => 'process_dp', 'created_at' => now()->subDays(9), 'midtrans_status' => 'expire']);
+
+    expect(DashboardMetrics::menggantung()->count())->toBe(3)
+        ->and(DashboardMetrics::perluDicek()->count())->toBe(2);
+
+    $metrik = dbmDashboard($this->superAdmin)->assertOk()
+        ->assertSee('Perlu dicek (uang masuk): 2', false)
+        ->assertSee('Menggantung (&gt; 72 jam): 3', false)
+        ->viewData('metrik');
+    expect($metrik['menggantung'])->toBe(3)->and($metrik['perlu_dicek'])->toBe(2);
+
+    $this->actingAs($this->superAdmin)
+        ->post(route('admin.dashboard.tandai-batal-menggantung'))
+        ->assertSessionHas('success', '3 pesanan menggantung ditandai batal.');
+
+    expect($uangMasuk->fresh()->status)->toBe('process_full')
+        ->and($capture->fresh()->status)->toBe('process_dp')
+        ->and($kosong->fresh()->status)->toBe('canceled')
+        ->and($pending->fresh()->status)->toBe('canceled')
+        ->and($expire->fresh()->status)->toBe('canceled')
+        ->and(DashboardMetrics::perluDicek()->count())->toBe(2);
 });
 
 test('D1: tombol Tandai batal hanya tampil untuk super-admin dan membawa konfirmasi', function () {
