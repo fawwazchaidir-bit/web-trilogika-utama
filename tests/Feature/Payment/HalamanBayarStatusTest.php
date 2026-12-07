@@ -95,6 +95,14 @@ test('R1: hitung mundur memakai batas bayar 24 jam sejak pesanan dibuat, bukan 2
         ->not->toContain(json_encode($dibuat->copy()->addHours(2)->toIso8601String()));
 });
 
+test('R1: saat hitung mundur habis tombol bayar dimatikan dan ditandai agar popup Snap tidak membukanya lagi', function () {
+    $html = r1Halaman(r1Pesanan('process_full'));
+
+    expect($html)
+        ->toContain("document.getElementById(\"countdown\").innerHTML = \"Waktu habis\";")
+        ->toContain("b.dataset.waktuHabis = '1'; b.disabled = true;");
+});
+
 test('R1: pesanan berumur lebih dari 2 jam tetapi kurang dari 24 jam masih bisa dibayar', function () {
     $html = r1Halaman(r1Pesanan('process_full', Carbon::parse(R1_SEKARANG)->subHours(23)->subMinutes(59)));
 

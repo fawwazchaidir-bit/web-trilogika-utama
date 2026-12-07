@@ -299,7 +299,7 @@
                     clearInterval(x);
                     document.getElementById("countdown").innerHTML = "Waktu habis";
                     // Transaksi Midtrans sudah ditutup: tombol bayar tidak boleh bisa dipakai lagi.
-                    document.querySelectorAll('#confirm-pay-button, [data-bs-target="#termsModal"]').forEach(function (b) { b.disabled = true; });
+                    document.querySelectorAll('#confirm-pay-button, [data-bs-target="#termsModal"]').forEach(function (b) { b.dataset.waktuHabis = '1'; b.disabled = true; });
                 }
             }, 1000);
 
