@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Support\DataTableOrder;
+use App\Support\DataTerkaitAkun;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 use Spatie\Permission\Models\Role;
@@ -172,6 +173,14 @@ class UserController extends Controller
     public function destroy(User $user)
     {
         $this->authorize('delete', $user);
+
+        // T1: akun yang masih punya order, sertifikat, surat, atau kode tidak boleh dihapus.
+        if (DataTerkaitAkun::ada($user)) {
+            return request()->expectsJson()
+                ? response()->json(['message' => DataTerkaitAkun::PESAN], 409)
+                : redirect()->back()->with('error', DataTerkaitAkun::PESAN);
+        }
+
         $user->delete();
         return redirect()->back()->with('success', 'data berhasil di hapus');
     }
