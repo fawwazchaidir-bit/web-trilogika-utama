@@ -264,7 +264,7 @@
                                         @if ($superAdmin && $metrik['menggantung'] > 0)
                                             <form action="{{ route('admin.dashboard.tandai-batal-menggantung') }}" method="POST"
                                                 class="d-inline"
-                                                onsubmit="return confirm('Tandai batal {{ $metrik['menggantung'] }} pesanan menggantung? Hanya status yang berubah menjadi batal, data pesanan tidak dihapus.');">
+                                                onsubmit="return confirm('Tandai batal semua pesanan menggantung (belum dibayar lebih dari {{ $jamAktif }} jam dan belum ada uang masuk di Midtrans)? Jumlahnya dihitung saat Anda menekan OK, bisa berbeda dari angka di dashboard yang disegarkan berkala. Hanya status yang berubah menjadi batal, data pesanan tidak dihapus.');">
                                                 @csrf
                                                 <button type="submit" class="btn btn-sm btn-outline-secondary py-0">Tandai batal</button>
                                             </form>

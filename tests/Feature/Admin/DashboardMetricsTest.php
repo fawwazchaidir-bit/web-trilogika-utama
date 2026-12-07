@@ -359,6 +359,34 @@ test('D1: tombol Tandai batal hanya tampil untuk super-admin dan membawa konfirm
         ->assertSee('Menggantung (&gt; 72 jam): 1', false);
 });
 
+test('D1: dialog Tandai batal tidak memuat angka dari cache, jumlah pasti dilaporkan setelah aksi', function () {
+    foreach (range(1, 3) as $i) {
+        dbmPesanan(['status' => 'process_full', 'created_at' => now()->subDays(5)]);
+    }
+    // Buka sekali supaya angka menggantung (3) masuk cache 5 menit
+    expect(dbmDashboard($this->superAdmin)->viewData('metrik')['menggantung'])->toBe(3);
+
+    // Dua pesanan lagi menjadi menggantung sebelum cache habis: aksi akan membatalkan 5, bukan 3
+    foreach (range(1, 2) as $i) {
+        dbmPesanan(['status' => 'process_dp', 'created_at' => now()->subDays(6)]);
+    }
+
+    $html = dbmDashboard($this->superAdmin)->assertOk()->getContent();
+    // Badge masih angka cache, dan itu memang cara kerja cache
+    expect($html)->toContain('Menggantung (&gt; 72 jam): 3');
+
+    // Dialog konfirmasi tidak boleh menjanjikan angka (hanya batas 72 jam yang boleh ada)
+    expect(preg_match("/onsubmit=\"return confirm\('(.*?)'\);\"/s", $html, $dialog))->toBe(1);
+    expect($dialog[1])->toContain('semua pesanan menggantung')->toContain('lebih dari 72 jam')
+        ->and(preg_match('/\d/', str_replace('72', '', $dialog[1])))->toBe(0);
+
+    // Yang dibatalkan = kondisi saat aksi (5), dan jumlah pasti itu yang dilaporkan
+    $this->actingAs($this->superAdmin)
+        ->post(route('admin.dashboard.tandai-batal-menggantung'))
+        ->assertSessionHas('success', '5 pesanan menggantung ditandai batal.');
+    expect(DashboardMetrics::menggantung()->count())->toBe(0);
+});
+
 // ---------------------------------------------------------------------
 // D3: kartu, rata-rata, estimasi sisa pelunasan DP
 // ---------------------------------------------------------------------
