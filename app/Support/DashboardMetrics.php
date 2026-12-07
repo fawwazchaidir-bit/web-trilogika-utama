@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Satu-satunya sumber definisi angka dashboard admin/super-admin.
@@ -447,8 +448,8 @@ class DashboardMetrics
             $p = $program->get($b->id_program);
             $label = match (true) {
                 $p === null => '(Program terhapus)',
-                $p->trashed() => $p->title.' (Program terhapus)',
-                default => (string) $p->title,
+                $p->trashed() => self::labelProgram($p->title).' (Program terhapus)',
+                default => self::labelProgram($p->title),
             };
 
             $item = ['label' => $label, 'transaksi' => (int) $b->transaksi];
@@ -458,6 +459,17 @@ class DashboardMetrics
 
             return $item;
         })->all();
+    }
+
+    /**
+     * Label program untuk grafik: judul bisa diisi admin atau webhook LMS dan tooltip ApexCharts
+     * menyisipkan label lewat innerHTML, jadi tag HTML dibuang dan panjangnya dibatasi.
+     */
+    private static function labelProgram(?string $judul): string
+    {
+        $bersih = Str::limit(trim(preg_replace('/\s+/u', ' ', strip_tags((string) $judul))), 80);
+
+        return $bersih !== '' ? $bersih : '(Tanpa judul)';
     }
 
     /**

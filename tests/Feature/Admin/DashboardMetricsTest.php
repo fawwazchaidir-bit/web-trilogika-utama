@@ -433,6 +433,34 @@ test('D5: admin biasa melihat program favorit menurut jumlah transaksi tanpa nom
     dbmDashboard($this->adminBiasa)->assertOk()->assertDontSee('7.777.000', false)->assertDontSee('7777000', false);
 });
 
+test('D5: judul program berisi HTML dibersihkan dari label grafik program favorit (anti stored XSS)', function () {
+    $jahat = dbmProgram('<img src=x onerror=window.__xss=1>Judul Jahat');
+    $kosong = dbmProgram('<script>alert(1)</script>');
+    $panjang = dbmProgram(str_repeat('Pelatihan Panjang ', 20));
+    foreach ([$jahat, $kosong, $panjang] as $program) {
+        dbmPesanan(['id_program' => $program->id, 'harga' => 1000000]);
+    }
+
+    foreach ([true, false] as $superAdmin) {
+        $label = array_column(DashboardMetrics::ringkasan('bulan-ini', $superAdmin)['program_favorit'], 'label');
+
+        expect($label)->toContain('Judul Jahat')
+            ->and($label)->toContain('alert(1)')
+            ->and(implode('', $label))->not->toContain('<')->not->toContain('onerror')
+            // 80 karakter + elipsis "..."
+            ->and(collect($label)->every(fn ($l) => mb_strlen($l) <= 83))->toBeTrue();
+    }
+
+    $html = dbmDashboard($this->superAdmin)->assertOk()
+        ->assertViewHas('programLabels', fn ($labels) => ! str_contains(implode('', $labels), '<'))
+        ->assertDontSee('<img src=x', false)
+        ->assertDontSee('onerror', false)
+        ->getContent();
+
+    // Tooltip ApexCharts memakai innerHTML, jadi judulnya wajib di-escape di sisi klien juga.
+    expect($html)->toContain('tooltip: {')->toContain('el.textContent = programLabels[opts.dataPointIndex]');
+});
+
 // ---------------------------------------------------------------------
 // D6: program minggu ini (open + closed) dan peserta lunas
 // ---------------------------------------------------------------------

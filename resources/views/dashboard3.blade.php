@@ -551,6 +551,7 @@
 
                 // Bar Chart - Program Favorit (90 hari, transaksi lunas)
                 var programTransaksi = @json($programTransaksi ?? []);
+                var programLabels = @json($programLabels ?? []);
                 var chartProgram = new ApexCharts(document.querySelector("#chart-program"), {
                     chart: {
                         type: 'bar',
@@ -562,7 +563,7 @@
                         data: @json($programData ?? [])
                     }],
                     xaxis: {
-                        categories: @json($programLabels ?? []),
+                        categories: programLabels,
                         labels: {
                             style: { fontSize: '10px' },
                             trim: true,
@@ -592,6 +593,14 @@
                     },
                     dataLabels: { enabled: false },
                     tooltip: {
+                        // ApexCharts menyisipkan judul tooltip lewat innerHTML: escape agar judul program tidak jadi markup.
+                        x: {
+                            formatter: function (val, opts) {
+                                var el = document.createElement('div');
+                                el.textContent = programLabels[opts.dataPointIndex] || '';
+                                return el.innerHTML;
+                            }
+                        },
                         y: {
                             formatter: function (val, opts) {
                                 var trx = programTransaksi[opts.dataPointIndex];
