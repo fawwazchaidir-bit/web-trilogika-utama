@@ -80,6 +80,34 @@ test('S7: halaman bayar pendaftar yang sudah lunas tidak 404 walau programnya di
         ->assertSee('Pelatihan Audit Mutu');
 });
 
+test('S7: halaman bayar pesanan lunas (termasuk status lama dp/full) tetap terbuka walau programnya dihapus', function (string $status) {
+    $program = pr5Program();
+    $order = pr5Pesanan($program, ['status' => $status]);
+    $program->delete();
+
+    $this->get(route('pay.program', $order->uuid))
+        ->assertOk()
+        ->assertSee('Pelatihan Audit Mutu');
+})->with(['paid_full', 'paid_dp', 'dp', 'full']);
+
+test('S7: halaman bayar pesanan BELUM lunas dengan program terhapus tetap 404 (tidak ada token Snap untuk program yang sudah dihapus)', function (string $status) {
+    $program = pr5Program();
+    $order = pr5Pesanan($program, ['status' => $status, 'snap_token' => 'snap-token-lama']);
+    $program->delete();
+
+    $this->get(route('pay.program', $order->uuid))
+        ->assertNotFound()
+        ->assertDontSee('snap-token-lama');
+})->with(['process_full', 'process_dp', 'canceled']);
+
+test('S7: halaman bayar pesanan belum lunas dengan program yang masih ada tetap terbuka', function () {
+    $order = pr5Pesanan(pr5Program(), ['status' => 'process_full', 'snap_token' => 'snap-token-aktif']);
+
+    $this->get(route('pay.program', $order->uuid))
+        ->assertOk()
+        ->assertSee('Pelatihan Audit Mutu');
+});
+
 test('S7: halaman bayar tetap 404 untuk uuid yang tidak ada', function () {
     $this->get(route('pay.program', 'tidak-ada'))->assertNotFound();
 });
