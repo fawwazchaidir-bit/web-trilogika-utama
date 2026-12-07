@@ -180,6 +180,8 @@ test('T2: data lama tanpa link dengan jadwal terbuka tidak lagi membuat halaman 
 
     // Tanpa link tidak ada tautan pendaftaran yang bisa dibuat; tombol dikunci, bukan error.
     expect($html)->not->toContain('/daftar/')
+        ->and($html)->not->toContain('Daftar Sekarang')
+        ->and($html)->not->toContain('Pilih Jadwal Ini')
         ->and($html)->toContain('Jadwal Belum Tersedia')
         ->and($html)->toContain('Pendaftaran Ditutup');
 });
@@ -188,7 +190,11 @@ test('T2: link berupa string kosong di data lama juga tidak membuat halaman erro
     $id = t2ProgramLama(['slug' => 'program-kosong', 'link' => '']);
     t2Jadwal(Program::findOrFail($id));
 
-    $this->get(route('program.slug', 'program-kosong'))->assertOk()->assertDontSee('/daftar/', false);
+    // route() dengan parameter '' menghasilkan "/daftar" (404 di form), bukan error; tombolnya tetap harus dikunci.
+    $this->get(route('program.slug', 'program-kosong'))->assertOk()
+        ->assertDontSee('Daftar Sekarang')
+        ->assertDontSee('Pilih Jadwal Ini')
+        ->assertSee('Jadwal Belum Tersedia');
 });
 
 // ---- migrasi data ---------------------------------------------------------------------------------
