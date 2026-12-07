@@ -12,14 +12,73 @@ Server: cPanel, `QUEUE_CONNECTION=sync`, cron `schedule:run` aktif.
 Kode baru menulis ke tabel `activity_log` setiap ada perubahan data penting, **termasuk dari webhook Midtrans dan LMS** (perubahan
 status `PesanProgram`). Bila kode aktif lebih dulu dari migrasinya, webhook pembayaran bisa gagal 500 sampai migrasi selesai.
 
-Migrasi PR-A **aditif** (tabel baru), jadi menjalankannya lebih dulu aman untuk kode lama:
+Migrasi PR-A **aditif** (tabel baru), jadi menjalankannya lebih dulu aman untuk kode lama. Keempat migrasi **mandiri**: tidak
+membaca `config/activitylog.php`, tidak memakai kelas paket `spatie/laravel-activitylog` maupun kelas aplikasi, dan nama tabelnya
+punya cadangan literal `activity_log`. Itu yang membuat urutan di bawah bisa jalan saat server masih memakai kode, `vendor/`, dan
+config lama. (Versi sebelumnya bergantung pada `config('activitylog.table_name')`, yang bernilai kosong di saat itu, dan `migrate`
+gagal di MySQL/MariaDB dengan error 1103 `Incorrect table name ''`.)
+
+**Prasyarat**
+
+- Akun database aplikasi (yang dipakai `.env`) punya hak `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX` pada database; `DROP`
+  hanya perlu untuk rollback (A.2). Pembacaan `information_schema` (cek keberadaan kolom/indeks) tidak butuh hak tambahan. Di cPanel,
+  menambahkan user ke database dengan **ALL PRIVILEGES** sudah mencakup semuanya. Yang diuji hanya ALL PRIVILEGES; hak yang lebih
+  sempit belum diuji.
+- Di `.env`, **jangan** mengisi `ACTIVITY_LOGGER_TABLE_NAME` dan `ACTIVITY_LOGGER_DB_CONNECTION` (biarkan komentar seperti di
+  `.env.example`). Migrasi yang jalan sebelum config baru ada selalu membuat tabel `activity_log` di koneksi bawaan.
+
+**Langkah**
 
 1. Backup database.
-2. `php artisan migrate:status`, lalu `php artisan migrate --pretend`: pastikan yang pending hanya empat migrasi log aktivitas
-   (`create_activity_log_table`, `add_event_column_...`, `add_batch_uuid_column_...`, `add_ip_and_user_agent_to_activity_log_table`).
-3. Unggah **hanya berkas migrasi tadi** ke `database/migrations/`, jalankan `php artisan migrate --force`, baru `git pull` /
-   unggah sisa kode dan `composer install --no-dev --optimize-autoloader` (paket baru `spatie/laravel-activitylog`).
-4. `php artisan config:clear && php artisan route:clear && php artisan view:clear` (config baru `activitylog`).
+2. Unggah **hanya keempat berkas migrasi** ke `database/migrations/`:
+   `2026_12_07_151737_create_activity_log_table.php`, `2026_12_07_151738_add_event_column_to_activity_log_table.php`,
+   `2026_12_07_151739_add_batch_uuid_column_to_activity_log_table.php`, `2026_12_07_160000_add_ip_and_user_agent_to_activity_log_table.php`.
+3. `php artisan migrate:status`: yang berstatus **Pending** hanya keempat migrasi itu. Lalu `php artisan migrate --pretend`: SQL
+   `create table` yang tampil harus menyebut tabel bernama `activity_log`. Bila nama tabelnya kosong, berhenti dan periksa berkas
+   migrasi yang terunggah (itu gejala versi lama yang bergantung pada config).
+4. `php artisan migrate --force`. Hasil yang benar: empat baris `DONE`.
+   **Bila berhenti di tengah** (koneksi putus, timeout): DDL MySQL tidak bisa dibatalkan, tetapi keempat migrasi aman diulang.
+   Cukup jalankan `php artisan migrate --force` lagi sampai empat baris selesai. Jangan menghapus tabel atau kolom secara manual.
+5. **Verifikasi pasca-migrasi** (phpMyAdmin tab SQL, atau klien `mysql`):
+
+   ```sql
+   SELECT index_name, GROUP_CONCAT(column_name ORDER BY seq_in_index) AS kolom
+   FROM information_schema.statistics
+   WHERE table_schema = DATABASE() AND table_name = 'activity_log'
+   GROUP BY index_name ORDER BY index_name;
+   ```
+
+   Harus ada enam baris: `PRIMARY` (id), `subject` (subject_type,subject_id), `causer` (causer_type,causer_id),
+   `activity_log_log_name_index` (log_name), `activity_log_causer_created_idx` (causer_id,created_at),
+   `activity_log_logname_created_idx` (log_name,created_at).
+
+   ```sql
+   SELECT column_name FROM information_schema.columns
+   WHERE table_schema = DATABASE() AND table_name = 'activity_log'
+     AND column_name IN ('event', 'batch_uuid', 'ip_address', 'user_agent');
+   ```
+
+   Harus mengembalikan empat baris. Terakhir `php artisan migrate:status`: keempat migrasi log berstatus **Ran**.
+6. Baru sesudah itu `git pull` / unggah sisa kode, lalu `composer install --no-dev --optimize-autoloader` (paket baru
+   `spatie/laravel-activitylog`).
+7. `php artisan config:clear && php artisan route:clear && php artisan view:clear` (config baru `activitylog`). Langkah ini **wajib**
+   bila config pernah di-cache (`config:cache`): config lama yang ter-cache tidak punya bagian `activitylog`, sehingga log tidak tercatat dengan benar.
+
+**Yang sudah diuji (MariaDB 10.11.14, bukan MySQL):** (a) simulasi urutan di atas pada worktree tanpa paket dan tanpa
+`config/activitylog.php`: `migrate --force` sukses, `migrate:rollback --step=4` sukses, `migrate` lagi sukses, dan hasilnya
+identik; (b) `migrate:fresh` penuh; (c) kegagalan buatan di enam titik berbeda (setelah `CREATE TABLE`, setelah indeks pertama,
+setelah kolom `event`, `batch_uuid`, `ip_address`/`user_agent`, dan setelah indeks pertama migrasi terakhir), lalu `migrate` diulang
+dan sukses dengan skema identik; (d) skema akhir identik dengan skema migrasi versi lama, dan `SHOW CREATE TABLE` / `SHOW INDEX`
+sesuai daftar langkah 5. **Belum diuji:** MySQL 5.7/8.0 dan hak akses database yang lebih sempit dari ALL PRIVILEGES.
+
+**Catatan ukuran indeks (analisis, bukan hasil uji di MySQL).** `log_name` `varchar(255)` utf8mb4 bernilai 1020 byte, dan indeks
+gabungan `(log_name, created_at)` sekitar 1025 byte. Itu muat di batas 3072 byte format baris `DYNAMIC` (bawaan MySQL 5.7 ke atas dan
+MariaDB 10.2 ke atas), tetapi melebihi batas 767 byte per kolom pada format `COMPACT` (bawaan MySQL 5.6 dan MariaDB 10.1). Di MariaDB
+10.11, tabel `COMPACT` memang menolak `varchar(255)` utf8mb4 yang diindeks (error 1709; MySQL menyebutnya error 1071). Risiko ini bukan
+hal baru: `users.email` (unique), `categories.slug`, `e_sertifs.uuid`, dan beberapa tabel lain yang sudah berjalan di produksi memakai
+kolom `varchar(255)` utf8mb4 yang diindeks, sama lebarnya dengan indeks bawaan paket (`log_name`, `subject_type`, `causer_type`).
+Karena itu kolom tidak diperkecil (skemanya tetap sama dengan bawaan paket). Bila `migrate` tetap berhenti dengan error 1071 atau
+1709, jangan dipaksa: itu berarti server memakai format `COMPACT`; laporkan versi dan format baris tabelnya.
 
 ### A.1 Setelah deploy
 
@@ -36,5 +95,7 @@ Migrasi PR-A **aditif** (tabel baru), jadi menjalankannya lebih dulu aman untuk 
 
 ### A.2 Rollback
 
-Rollback kode aman. Tabel `activity_log` boleh dibiarkan (data audit). Hanya bila benar-benar perlu:
-`php artisan migrate:rollback --step=4`.
+Rollback kode aman. Tabel `activity_log` boleh dibiarkan (data audit). Hanya bila benar-benar perlu membuang tabelnya:
+`php artisan migrate:status` dulu, lalu `php artisan migrate:rollback --step=4` **hanya bila** keempat migrasi log adalah empat migrasi
+terakhir yang berstatus Ran (bila ada migrasi lain sesudahnya, mis. dari PR-B/PR-C, `--step=4` akan membatalkan migrasi yang salah).
+Rollback ini membuang seluruh data log. Diuji di MariaDB 10.11 (lihat A.0).
