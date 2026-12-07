@@ -30,7 +30,7 @@
 
             <!-- Section Title -->
             <div class="container section-title" data-aos="fade-up">
-                <h2>Artikel</h2>
+                <h1>Artikel</h1>
                 <form class="row g-2 align-items-center mt-3" method="get" action="{{ route('page.articles') }}">
                     <div class="col-md-4">
                         <input type="text" name="q" value="{{ $search }}" placeholder="Cari judul atau isi..." class="form-control">

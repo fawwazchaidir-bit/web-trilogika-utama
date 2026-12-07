@@ -9,6 +9,7 @@ use App\Models\Schema;
 use App\Models\Setting;
 use App\Services\SertifikatService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Spipu\Html2Pdf\Html2Pdf;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -27,6 +28,9 @@ class SertifikatKompetensiController extends Controller
             $data = SertifikatKompetensi::with(['peserta', 'program', 'schema'])->select('sertifikat_kompetensis.*');
 
             return DataTables::of($data)
+                // Whitelist: hanya kolom yang tampil di tabel yang boleh dicari/diurutkan, supaya
+                // relasi atau kolom baru kelak tidak otomatis bisa dijadikan oracle pencarian.
+                ->whitelist(['no_sertifikat', 'peserta.nama', 'schema.judul', 'status'])
                 ->addIndexColumn()
                 ->addColumn('peserta_nama', function ($row) {
                     return $row->peserta->nama ?? '-';
@@ -86,19 +90,27 @@ class SertifikatKompetensiController extends Controller
             }
 
             return redirect()
-                ->route('sertifikat-kompetensi.index')
+                ->route('admin.sertifikat-kompetensi.index')
                 ->with('success', 'Pengajuan sertifikat kompetensi berhasil (Status: Draft)');
 
         } catch (\Exception $e) {
+            // Detail exception (bisa berisi SQL/path) hanya ke log; pengguna menerima pesan umum.
+            Log::error('Gagal membuat sertifikat kompetensi', [
+                'peserta_id' => $validated['peserta_id'],
+                'program_id' => $validated['program_id'],
+                'schema_id' => $validated['schema_id'],
+                'exception' => $e,
+            ]);
+
             if ($request->wantsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Gagal mengajukan sertifikat: ' . $e->getMessage()
+                    'message' => 'Gagal mengajukan sertifikat. Silakan coba lagi.'
                 ], 500);
             }
             return back()
                 ->withInput()
-                ->with('error', 'Gagal membuat sertifikat: ' . $e->getMessage());
+                ->with('error', 'Gagal membuat sertifikat. Silakan coba lagi.');
         }
     }
 
@@ -108,18 +120,81 @@ class SertifikatKompetensiController extends Controller
         return view('sertifikat-kompetensi.show', $data);
     }
 
+    /**
+     * Sertifikat yang sudah di-ACC (published) nomor, UUID, dan QR-nya dipakai verifikasi
+     * publik, jadi isinya hanya boleh diubah (dan dihapus) super-admin (pihak yang berwenang ACC).
+     * Admin biasa tetap boleh mengubah dan menghapus draft.
+     */
+    private function pastikanBolehDiubah(SertifikatKompetensi $sertifikat): void
+    {
+        if ($sertifikat->status === 'published' && ! auth()->user()?->hasRole('super-admin')) {
+            abort(403, 'Sertifikat yang sudah terbit hanya dapat diubah atau dihapus oleh super-admin.');
+        }
+    }
+
+    public function edit(SertifikatKompetensi $sertifikatKompetensi)
+    {
+        $this->pastikanBolehDiubah($sertifikatKompetensi);
+
+        $pesertas = Peserta::orderBy('nama')->get();
+        $programs = Program::orderBy('title')->get();
+        $schemas = Schema::orderBy('judul')->get();
+
+        // View edit memakai nama variabel $esertif (disalin dari form e-sertifikat).
+        return view('sertifikat-kompetensi.edit', [
+            'esertif' => $sertifikatKompetensi,
+            'pesertas' => $pesertas,
+            'programs' => $programs,
+            'schemas' => $schemas,
+        ]);
+    }
+
+    public function update(Request $request, SertifikatKompetensi $sertifikatKompetensi)
+    {
+        $this->pastikanBolehDiubah($sertifikatKompetensi);
+
+        // Sama dengan ESertifController::update: nomor, UUID, QR, status, dan tanggal terbit
+        // tidak bisa diubah dari form ini.
+        $validated = $request->validate([
+            'peserta_id' => 'required|exists:pesertas,id',
+            'program_id' => 'required|exists:programs,id',
+            'schema_id' => 'required|exists:schemas,id',
+            'predikat' => 'required|string',
+            'predikat_en' => 'required|string',
+        ]);
+
+        try {
+            $sertifikatKompetensi->update($validated);
+
+            return redirect()
+                ->route('admin.sertifikat-kompetensi.show', $sertifikatKompetensi->id)
+                ->with('success', 'Sertifikat berhasil diupdate!');
+        } catch (\Exception $e) {
+            Log::error('Gagal mengupdate sertifikat kompetensi', ['id' => $sertifikatKompetensi->id, 'exception' => $e]);
+
+            return back()
+                ->withInput()
+                ->with('error', 'Gagal mengupdate sertifikat. Silakan coba lagi.');
+        }
+    }
+
     public function publish($id)
     {
         try {
             $this->sertifikatService->publishSertifikatKompetensi($id);
             return back()->with('success', 'Sertifikat berhasil di-ACC (Published).');
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal mempublish sertifikat: ' . $e->getMessage());
+            Log::error('Gagal mempublish sertifikat kompetensi', ['id' => $id, 'exception' => $e]);
+
+            return back()->with('error', 'Gagal mempublish sertifikat. Silakan coba lagi.');
         }
     }
 
     public function destroy(SertifikatKompetensi $sertifikatKompetensi)
     {
+        // Di luar try: abort(403) adalah exception dan tidak boleh tertelan catch di bawah.
+        $this->pastikanBolehDiubah($sertifikatKompetensi);
+
         try {
             if ($sertifikatKompetensi->qr_code_path) {
                 \Storage::disk('public')->delete($sertifikatKompetensi->qr_code_path);
@@ -128,11 +203,13 @@ class SertifikatKompetensiController extends Controller
             $sertifikatKompetensi->delete();
 
             return redirect()
-                ->route('sertifikat-kompetensi.index')
+                ->route('admin.sertifikat-kompetensi.index')
                 ->with('success', 'Sertifikat berhasil dihapus!');
         } catch (\Exception $e) {
+            Log::error('Gagal menghapus sertifikat kompetensi', ['id' => $sertifikatKompetensi->id, 'exception' => $e]);
+
             return back()
-                ->with('error', 'Gagal menghapus sertifikat: ' . $e->getMessage());
+                ->with('error', 'Gagal menghapus sertifikat. Silakan coba lagi.');
         }
     }
 

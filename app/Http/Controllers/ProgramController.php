@@ -2,353 +2,153 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Program;
-use App\Models\ProgramSchedule;
+use App\Actions\Program\CreateDefaultSchedule;
+use App\DataTables\ProgramDataTable;
+use App\Http\Requests\StoreProgramRequest;
+use App\Http\Requests\UpdateProgramRequest;
 use App\Models\Category;
+use App\Models\Program;
 use App\Models\Schema;
+use App\Services\Lms\LmsCourseCatalog;
+use App\Services\ProgramImageStorage;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\HtmlString;
 
 class ProgramController extends Controller
 {
-	private $index = 0;
+    public function __construct(
+        private LmsCourseCatalog $lmsCourses,
+        private ProgramImageStorage $images,
+        private CreateDefaultSchedule $defaultSchedule,
+    ) {}
 
-	/**
-	 * Display a listing of the resource.
-	 */
-	public function index(Request $request)
-	{
-		if (request()->ajax()) {
-			$this->index = 0;
-			$query = Program::with('schedules');
+    /**
+     * Display a listing of the resource.
+     */
+    public function index(Request $request)
+    {
+        if ($request->ajax()) {
+            return (new ProgramDataTable)->response($request);
+        }
 
-			// Filter by status
-			if ($request->filled('status')) {
-				$query->where('status', $request->input('status'));
-			}
+        $categories = Category::with('children')->whereNull('parent_id')->get();
 
-			// Filter by category
-			if ($request->filled('category_id')) {
-				$query->where('category_id', $request->input('category_id'));
-			}
+        return view('programs.index', compact('categories'));
+    }
 
-			$data = $query->orderBy('created_at', 'desc')->get();
+    /**
+     * Show the form for creating a new resource.
+     */
+    public function create()
+    {
+        return view('programs.add_program', $this->formData());
+    }
 
-			return datatables()->of($data)
-				->rawColumns(['status', 'jadwal_info'])
-				->addColumn('DT_RowIndex', function ($row) {
-					return ++$this->index;
-				})
-				->addColumn('created_at', function ($data) {
-					return date('d-m-Y', strtotime($data->created_at));
-				})
-				->addColumn('jadwal_info', function ($data) {
-					$count = $data->schedules->count();
-					$nextSchedule = $data->schedules->where('status', 'open')->sortBy('start_time')->first();
-					$nextDate = $nextSchedule ? optional($nextSchedule->start_time)->format('d M Y') : 'Belum ada';
-					return '<span class="badge bg-info">' . $count . ' Jadwal</span><br><small>' . $nextDate . '</small>';
-				})
-				->addColumn('status', function ($data) {
-					return $data->status === 'active'
-						? '<span class="badge bg-success">Active</span>'
-						: '<span class="badge bg-secondary">Inactive</span>';
-				})
-				->addColumn('action', function ($data) {
-					$button = '
-						<a class="btn btn-sm btn-warning" href="' . route('admin.program.edit', $data->id) . '"><i class="bi bi-pencil"></i></a>
-						<a class="btn btn-sm btn-danger" href="#" onclick="deleteProgram(' . $data->id . ')"><i class="bi bi-trash"></i></a>
-					';
+    /**
+     * Store a newly created resource in storage.
+     */
+    public function store(StoreProgramRequest $request)
+    {
+        $files = $this->images->store(null, $request->uploadedImage(), $request->uploadedRundown());
 
-					return new HtmlString($button);
-				})
-				->make(true);
-		}
+        try {
+            $program = Program::create($request->programAttributes('online') + $files);
+        } catch (\Throwable $e) {
+            $this->images->discardNew(['image' => null, 'rundown' => null], $files);
 
-		$categories = Category::with('children')->whereNull('parent_id')->get();
-		return view('programs.index', compact('categories'));
-	}
+            throw $e;
+        }
 
-	/**
-	 * Show the form for creating a new resource.
-	 */
-	public function create()
-	{
-		$categories = Category::with('children')->whereNull('parent_id')->get();
-		$schemas = Schema::where('status', 'active')->orderBy('judul')->get();
-		$lmsCourses = $this->fetchLmsCourses();
-		return view('programs.add_program', compact('categories', 'schemas', 'lmsCourses'));
-	}
+        // Auto-create Self-Paced schedule for LMS-linked programs
+        if ($request->hasLmsCourse()) {
+            $this->defaultSchedule->handle($program);
+        }
 
-	/**
-	 * Store a newly created resource in storage.
-	 */
-	public function store(Request $request)
-	{
-		$date = str_replace([' ', '-', ':'], '', date('Y-m-d H:i:s', time()));
+        return redirect()->route('admin.program.index')->with('success', 'Program berhasil ditambahkan');
+    }
 
-		$validatedData = $request->validate([
-			'title' => 'required',
-			'harga' => 'required',
-			'content' => 'required',
-			'content_images' => 'nullable|array',
-			'content_images.*' => 'nullable|string',
-			'image' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048',
-			'rundown' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
-			'link' => 'nullable|string|max:255',
-			'status' => 'required',
-			'tipe_pelaksanaan' => 'nullable|in:online,offline,hybrid',
-			'harga_dp' => 'required',
-			'category_id' => 'nullable|exists:categories,id',
-			'schema_id' => 'nullable|exists:schemas,id',
-			'curriculum' => 'nullable|json',
-			'start_date' => 'nullable|date',
-			'end_date' => 'nullable|date|after_or_equal:start_date',
-			'meta_title' => 'nullable|string|max:255',
-			'meta_description' => 'nullable|string',
-			'meta_keywords' => 'nullable|string',
-			'meta_pixel_id' => 'nullable|string|max:50',
-			'lms_course_id' => 'nullable|integer',
-		]);
+    /**
+     * Display the specified resource.
+     */
+    public function show(Program $program)
+    {
+        // Not used
+    }
 
-		if ($request->hasFile('image')) {
-			$image = $request->file('image');
-			$newImage = $date . '_' . $image->getClientOriginalName();
-			$image->move(public_path('image/program'), $newImage);
-			$validatedData['image'] = $newImage;
-		}
+    /**
+     * Show the form for editing the specified resource.
+     */
+    public function edit(Program $program)
+    {
+        return view('programs.edit_program', ['program' => $program] + $this->formData());
+    }
 
-		if ($request->hasFile('rundown')) {
-			$rundown = $request->file('rundown');
-			$newRundown = $date . '_RD_' . $rundown->getClientOriginalName();
-			$rundown->move(public_path('image/program'), $newRundown);
-			$validatedData['rundown'] = $newRundown;
-		}
+    /**
+     * Update the specified resource in storage.
+     */
+    public function update(UpdateProgramRequest $request, Program $program)
+    {
+        $before = ['image' => $program->image, 'rundown' => $program->rundown];
+        $files = $this->images->store($program, $request->uploadedImage(), $request->uploadedRundown());
 
-		$program = Program::create([
-			'title' => $validatedData['title'],
-			'harga' => $validatedData['harga'],
-			'content' => $validatedData['content'],
-			'content_images' => $validatedData['content_images'] ?? [],
-			'image' => $validatedData['image'] ?? null,
-			'rundown' => $validatedData['rundown'] ?? null,
-			'link' => $validatedData['link'] ?? null,
-			'status' => $validatedData['status'],
-			'tipe_pelaksanaan' => $validatedData['tipe_pelaksanaan'] ?? 'online',
-			'harga_dp' => $validatedData['harga_dp'],
-			'category_id' => $validatedData['category_id'] ?? null,
-			'schema_id' => $validatedData['schema_id'] ?? null,
-			'kurikulum' => $validatedData['curriculum'] ?? null,
-			'start_date' => $validatedData['start_date'] ?? null,
-			'end_date' => $validatedData['end_date'] ?? null,
-			'meta_title' => $validatedData['meta_title'] ?? null,
-			'meta_description' => $validatedData['meta_description'] ?? null,
-			'meta_keywords' => $validatedData['meta_keywords'] ?? null,
-			'meta_pixel_id' => $validatedData['meta_pixel_id'] ?? null,
-			'lms_course_id' => $validatedData['lms_course_id'] ?? null,
-		]);
+        // Urutan aman: berkas baru tersimpan -> database diperbarui -> baru berkas lama dihapus.
+        // Bila pembaruan gagal, berkas baru dibuang dan sampul lama tetap dirujuk.
+        try {
+            // Update program termasuk kurikulum
+            $program->update($request->programAttributes($program->tipe_pelaksanaan) + $files);
+        } catch (\Throwable $e) {
+            $this->images->discardNew($before, $files);
 
-		// Auto-create Self-Paced schedule for LMS-linked programs
-		if (!empty($validatedData['lms_course_id'])) {
-			$this->createDefaultSchedule($program);
-		}
+            throw $e;
+        }
 
-		return redirect()->route('admin.program.index')->with('success', 'Program berhasil ditambahkan');
-	}
+        $this->images->deleteReplaced($before, $files);
 
-	/**
-	 * Display the specified resource.
-	 */
-	public function show(Program $program)
-	{
-		// Not used
-	}
+        // Auto-create Self-Paced schedule for LMS-linked programs (if not exists)
+        if ($request->hasLmsCourse()) {
+            $this->defaultSchedule->handle($program);
+        }
 
-	/**
-	 * Show the form for editing the specified resource.
-	 */
-	public function edit(Program $program)
-	{
-		$categories = Category::with('children')->whereNull('parent_id')->get();
-		$schemas = Schema::where('status', 'active')->orderBy('judul')->get();
-		$lmsCourses = $this->fetchLmsCourses();
-		return view('programs.edit_program', compact('program', 'categories', 'schemas', 'lmsCourses'));
-	}
+        return redirect()->route('admin.program.index')->with('success', 'Program berhasil diperbarui');
+    }
 
-	/**
-	 * Update the specified resource in storage.
-	 */
-	public function update(Request $request, Program $program)
-	{
-		$date = str_replace([' ', '-', ':'], '', date('Y-m-d H:i:s', time()));
+    /**
+     * Remove the specified resource from storage.
+     */
+    public function destroy(Program $program)
+    {
+        try {
+            DB::beginTransaction();
 
-		$validatedData = $request->validate([
-			'title' => 'required',
-			'harga' => 'required',
-			'content' => 'required',
-			'content_images' => 'nullable|array',
-			'content_images.*' => 'nullable|string',
-			'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
-			'rundown' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
-			'link' => 'nullable|string|max:255',
-			'status' => 'required',
-			'tipe_pelaksanaan' => 'nullable|in:online,offline,hybrid',
-			'harga_dp' => 'required',
-			'category_id' => 'nullable|exists:categories,id',
-			'schema_id' => 'nullable|exists:schemas,id',
-			'curriculum' => 'nullable|json',
-			'start_date' => 'nullable|date',
-			'end_date' => 'nullable|date|after_or_equal:start_date',
-			'meta_title' => 'nullable|string|max:255',
-			'meta_description' => 'nullable|string',
-			'meta_keywords' => 'nullable|string',
-			'meta_pixel_id' => 'nullable|string|max:50',
-			'schedule_start_time.*' => 'datetime|nullable',
-			'schedule_end_time.*' => 'datetime|nullable',
-			'schedule_quota.*' => 'integer|min:1|nullable',
-			'schedule_status.*' => 'in:draft,open,closed,done|nullable',
-			'lms_course_id' => 'nullable|integer',
-		]);
+            // Delete related schedules first
+            $program->schedules()->delete();
 
-		if ($request->hasFile('image')) {
-			$image = $request->file('image');
-			if ($program->image && file_exists(public_path('image/program/' . $program->image))) {
-				unlink(public_path('image/program/' . $program->image));
-			}
-			$newImage = $date . '_' . $image->getClientOriginalName();
-			$image->move(public_path('image/program'), $newImage);
-			$validatedData['image'] = $newImage;
-		} else {
-			$validatedData['image'] = $program->image;
-		}
+            // Delete image files (sampul, rundown, dan gambar isi editor)
+            $this->images->deleteAllFor($program);
 
-		if ($request->hasFile('rundown')) {
-			$rundown = $request->file('rundown');
-			if ($program->rundown && file_exists(public_path('image/program/' . $program->rundown))) {
-				unlink(public_path('image/program/' . $program->rundown));
-			}
-			$newRundown = $date . '_RD_' . $rundown->getClientOriginalName();
-			$rundown->move(public_path('image/program'), $newRundown);
-			$validatedData['rundown'] = $newRundown;
-		} else {
-			$validatedData['rundown'] = $program->rundown;
-		}
+            $program->delete();
 
-		// Update program termasuk kurikulum
-		$program->update([
-			'title' => $validatedData['title'],
-			'harga' => $validatedData['harga'],
-			'content' => $validatedData['content'],
-			'content_images' => $validatedData['content_images'] ?? [],
-			'image' => $validatedData['image'],
-			'rundown' => $validatedData['rundown'],
-			'link' => $validatedData['link'] ?? null,
-			'status' => $validatedData['status'],
-			'tipe_pelaksanaan' => $validatedData['tipe_pelaksanaan'] ?? $program->tipe_pelaksanaan,
-			'harga_dp' => $validatedData['harga_dp'],
-			'category_id' => $validatedData['category_id'] ?? null,
-			'schema_id' => $validatedData['schema_id'] ?? null,
-			'kurikulum' => $validatedData['curriculum'] ?? null,
-			'start_date' => $validatedData['start_date'] ?? null,
-			'end_date' => $validatedData['end_date'] ?? null,
-			'meta_title' => $validatedData['meta_title'] ?? null,
-			'meta_description' => $validatedData['meta_description'] ?? null,
-			'meta_keywords' => $validatedData['meta_keywords'] ?? null,
-			'meta_pixel_id' => $validatedData['meta_pixel_id'] ?? null,
-			'lms_course_id' => $validatedData['lms_course_id'] ?? null,
-		]);
+            DB::commit();
 
-		// Auto-create Self-Paced schedule for LMS-linked programs (if not exists)
-		if (!empty($validatedData['lms_course_id'])) {
-			$this->createDefaultSchedule($program);
-		}
+            return redirect()->back()->with('success', 'Program berhasil dihapus');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Failed to delete program', ['id' => $program->id, 'error' => $e->getMessage()]);
 
-		return redirect()->route('admin.program.index')->with('success', 'Program berhasil diperbarui');
-	}
+            return redirect()->back()->with('danger', 'Gagal menghapus program. Silakan coba lagi.');
+        }
+    }
 
-	/**
-	 * Remove the specified resource from storage.
-	 */
-	public function destroy(Program $program)
-	{
-		try {
-			\DB::beginTransaction();
-			
-			// Delete related schedules first
-			$program->schedules()->delete();
-			
-			// Delete image files
-			if ($program->image && file_exists(public_path('image/program/' . $program->image))) {
-				unlink(public_path('image/program/' . $program->image));
-			}
-			if ($program->rundown && file_exists(public_path('image/program/' . $program->rundown))) {
-				unlink(public_path('image/program/' . $program->rundown));
-			}
-			
-			// Delete content images from storage
-			if ($program->content_images && is_array($program->content_images)) {
-				foreach ($program->content_images as $imagePath) {
-					if (\Storage::disk('public')->exists($imagePath)) {
-						\Storage::disk('public')->delete($imagePath);
-					}
-				}
-			}
-
-			$program->delete();
-			
-			\DB::commit();
-
-			return redirect()->back()->with('success', 'Program berhasil dihapus');
-		} catch (\Exception $e) {
-			\DB::rollBack();
-			\Log::error('Failed to delete program', ['id' => $program->id, 'error' => $e->getMessage()]);
-			return redirect()->back()->with('danger', 'Gagal menghapus program: ' . $e->getMessage());
-		}
-	}
-
-	/**
-	 * Fetch courses from LMS API
-	 */
-	protected function fetchLmsCourses(): array
-	{
-		try {
-			$lmsApiUrl = rtrim(env('LMS_API_URL', 'http://127.0.0.1:8000/api/v1'), '/');
-			$apiKey = env('LMS_API_KEY', '');
-
-			$response = Http::timeout(5)
-				->withHeaders([
-					'X-API-KEY' => $apiKey,
-				])
-				->get($lmsApiUrl . '/courses');
-
-			if ($response->successful()) {
-				return $response->json('data') ?? $response->json() ?? [];
-			}
-		} catch (\Exception $e) {
-			Log::warning('Failed to fetch LMS courses: ' . $e->getMessage());
-		}
-
-		return [];
-	}
-
-	/**
-	 * Create a default Self-Paced schedule for LMS-linked programs
-	 */
-	protected function createDefaultSchedule(Program $program): void
-	{
-		if ($program->schedules()->exists()) {
-			return;
-		}
-
-		ProgramSchedule::create([
-			'program_id' => $program->id,
-			'start_time' => now(),
-			'end_time' => now()->addYears(10),
-			'quota' => 99999,
-			'status' => 'open',
-			'notes' => 'Online Self-Paced Learning - Belajar Mandiri',
-		]);
-	}
+    /**
+     * Data pilihan untuk form tambah dan ubah: kategori induk, skema aktif, kursus LMS.
+     */
+    private function formData(): array
+    {
+        return [
+            'categories' => Category::with('children')->whereNull('parent_id')->get(),
+            'schemas' => Schema::where('status', 'active')->orderBy('judul')->get(),
+            'lmsCourses' => $this->lmsCourses->courses(),
+        ];
+    }
 }
-

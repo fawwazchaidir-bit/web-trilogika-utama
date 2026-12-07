@@ -1,17 +1,13 @@
 @extends('layouts.front.main')
 @php
-    // Meta Pixel: Lead event - user membuka form pendaftaran
-    $metaPixelEvent = 'Lead';
-    $metaPixelData = [
-        'content_name' => 'Form Pendaftaran - ' . $program->title,
-        'content_category' => 'registration',
-        'content_ids' => [(string) $program->id],
-        'value' => $program->harga,
-        'currency' => 'IDR',
-    ];
+    // Meta Pixel: form dimuat hanya mengirim PageView (otomatis dari komponen). Lead dikirim dari JS
+    // setelah pendaftaran berhasil disimpan (payload dari server, lihat handler submit).
 
     // Get schedule_id from URL parameter
     $selectedScheduleId = request()->query('schedule_id');
+
+    // Harga NULL (belum ditetapkan, mis. kursus LMS tanpa harga) atau negatif bukan gratis: pendaftaran ditutup di server.
+    $priceUnset = $program->hasUnsetPrice();
 @endphp
 @section('meta')
     <meta name="csrf-token" content="{{ csrf_token() }}">
@@ -129,7 +125,7 @@
                         <div class="card shadow">
                             <!-- <img src="https://dummyimage.com/800x200" alt="" class="img-fluid rounded-top"> -->
                             <div class="card-header text-bg-primary-2 p-4">
-                                <h3 class="card-title">Formulir Pendaftaran</h3>
+                                <h1 class="h3 card-title">Formulir Pendaftaran</h1>
                                 <p class="card-text mb-3">Silahkan isi formulir berikut ini untuk mendaftar di program
                                     ( {{ $program->title }} )</p>
                             </div>
@@ -146,8 +142,19 @@
                                 </div>
                             @endif
 
+                            @if ($priceUnset)
+                                <div class="alert alert-warning m-4 d-flex align-items-center" role="alert">
+                                    <i class="bi bi-exclamation-triangle-fill fs-4 me-3"></i>
+                                    <div>
+                                        <strong>Harga belum tersedia.</strong><br>
+                                        Harga program ini belum ditetapkan, sehingga pendaftaran belum dapat dilakukan.
+                                        Silakan hubungi kami untuk informasi lebih lanjut.
+                                    </div>
+                                </div>
+                            @endif
+
                             <!-- <div class="text-bg-primary-2 p-2"></div> -->
-                            <form id="formPendaftaran" action="{{ route('pesan.program.store') }}" method="POST" @if ($programClosed ?? false) style="pointer-events: none; opacity: 0.5;" @endif>
+                            <form id="formPendaftaran" action="{{ route('pesan.program.store') }}" method="POST" @if (($programClosed ?? false) || $priceUnset) style="pointer-events: none; opacity: 0.5;" @endif>
                                 @csrf
                                 @if ($errors->any())
                                     <div class="alert alert-danger">
@@ -166,28 +173,16 @@
                                     <div class="mb-3">
                                         <label class="form-label">Jadwal *</label>
 
-                                        @php
-                                            use Carbon\Carbon;
-                                            $now = Carbon::now();
-                                        @endphp
-
                                         <select name="program_schedule_id" class="form-select" required>
                                             <option value="" disabled {{ !$selectedScheduleId ? 'selected' : '' }}>
                                                 Pilih jadwal</option>
 
+                                            {{-- $schedules sudah difilter di CheckoutController::form (hanya jadwal yang masih terbuka). --}}
                                             @foreach ($schedules as $schedule)
-                                                @php
-                                                    $isExpired =
-                                                        $schedule->end_time &&
-                                                        Carbon::parse($schedule->end_time)->lt($now);
-                                                    $isSelected = $selectedScheduleId == $schedule->id;
-                                                @endphp
-
-                                                <option value="{{ $schedule->id }}" {{ $isExpired ? 'disabled' : '' }} {{ $isSelected && !$isExpired ? 'selected' : '' }}>
+                                                <option value="{{ $schedule->id }}" {{ $selectedScheduleId == $schedule->id ? 'selected' : '' }}>
                                                     {{ optional($schedule->start_time)->format('d M Y H:i') }}
                                                     -
                                                     {{ optional($schedule->end_time)->format('d M Y H:i') }}
-                                                    {{ $isExpired ? '(Ditutup)' : '' }}
                                                 </option>
                                             @endforeach
                                         </select>
@@ -335,9 +330,8 @@
                                         <div class="d-flex gap-3 mb-3">
                                             <input type="radio" class="btn-check" id="success-outlined" autocomplete="off"
                                                 checked name="harga" value="FULL">
-                                            <label class="btn btn-outline-light" for="success-outlined">Full payment Rp
-                                                {{ number_format($program->harga, 0, ',', '.') }}</label>
-                                            @if ($program->harga_dp > 10000)
+                                            <label class="btn btn-outline-light" for="success-outlined">{{ $program->isFree() ? 'Gratis (tanpa pembayaran)' : 'Full payment ' . $program->harga_label }}</label>
+                                            @if ($program->harga > 0 && $program->harga_dp > 10000)
                                                 <input type="radio" class="btn-check" id="danger-outlined" autocomplete="off"
                                                     name="harga" value="DP">
                                                 <label class="btn btn-outline-light" for="danger-outlined">DP Down payment
@@ -350,6 +344,7 @@
                                     {{-- Pilih Metode Pembayaran --}}
                                     @php
                                         $channels = config('payment.channels');
+                                        $feeCalculator = app(\App\Services\Payment\AdminFeeCalculator::class);
                                     @endphp
                                     <div class="mb-4 payment text-bg-secondary p-4 rounded">
                                         <label class="form-label fs-5">Metode Pembayaran *</label>
@@ -359,14 +354,20 @@
                                             @foreach ($channels as $key => $channel)
                                                 <input type="radio" class="btn-check" id="method-{{ $key }}" autocomplete="off"
                                                     name="payment_method" value="{{ $key }}" {{ $loop->first ? 'checked' : '' }}
-                                                    data-fee="{{ $channel['fee'] }}" data-type="{{ $channel['type'] }}">
+                                                    data-type="{{ $channel['type'] }}"
+                                                    data-label="{{ $channel['type'] === 'flat' ? 'Biaya Layanan' : 'Biaya layanan '.$channel['label'].' (termasuk PPN)' }}"
+                                                    @if ($channel['type'] === 'flat')
+                                                        data-fee="{{ $channel['fee'] }}"
+                                                    @else
+                                                        data-rate="{{ json_encode($feeCalculator->rate($channel)) }}"
+                                                    @endif>
                                                 <label class="btn btn-outline-light" for="method-{{ $key }}">
                                                     {{ $channel['label'] }}
                                                     @if ($channel['type'] === 'flat')
                                                         <small>(+ Rp
                                                             {{ number_format($channel['fee'], 0, ',', '.') }})</small>
                                                     @else
-                                                        <small>(+ {{ $channel['fee'] * 100 }}%)</small>
+                                                        <small>(+ {{ number_format($feeCalculator->rate($channel) * 100, 3, ',', '.') }}% termasuk PPN)</small>
                                                     @endif
                                                 </label>
                                             @endforeach
@@ -397,8 +398,7 @@
                                     <div class="bg-light text-dark rounded p-3 mt-3">
                                         <div class="d-flex justify-content-between mb-1">
                                             <span>Harga Program:</span>
-                                            <span id="harga-program">Rp
-                                                {{ number_format($program->harga, 0, ',', '.') }}</span>
+                                            <span id="harga-program">{{ $program->harga_label }}</span>
                                         </div>
                                         <div class="d-flex justify-content-between mb-1" id="row-diskon"
                                             style="display: none !important;">
@@ -407,14 +407,13 @@
                                             <span id="nilai-diskon" class="text-success">- Rp 0</span>
                                         </div>
                                         <div class="d-flex justify-content-between mb-1">
-                                            <span>Biaya Layanan:</span>
+                                            <span id="label-biaya-layanan">Biaya Layanan:</span>
                                             <span id="biaya-layanan">Rp 0</span>
                                         </div>
                                         <hr class="my-2">
                                         <div class="d-flex justify-content-between fw-bold">
                                             <span>Total Bayar:</span>
-                                            <span id="total-bayar">Rp
-                                                {{ number_format($program->harga, 0, ',', '.') }}</span>
+                                            <span id="total-bayar">{{ $program->harga_label }}</span>
                                         </div>
                                     </div>
                                 </div>
@@ -584,6 +583,7 @@
 @section('script')
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="{{ config('midtrans.snap_url') }}" data-client-key="{{ config('midtrans.client_key') }}"></script>
+    @include('guest.partials.admin-fee-script')
     <script>
         // State untuk promo code
         let currentPromo = null;
@@ -668,27 +668,40 @@
 
                 const data = await response.json();
 
-                if (data.success && data.snap_token) {
+                // Meta Pixel: Lead (+ CompleteRegistration untuk gratis, InitiateCheckout untuk berbayar).
+                // Hanya saat server menyatakan sukses; payload & eventID dari server; tidak memutus alur bila pixel mati.
+                if (data.success && data.meta) {
+                    try { window.metaTrackAll && window.metaTrackAll(data.meta.events); } catch (e) {}
+                }
+
+                if (data.success && data.free) {
+                    // Total Rp0: pesanan sudah lunas di server, tidak ada popup Midtrans
+                    Swal.fire({
+                        title: 'Pendaftaran Berhasil!',
+                        text: 'Pendaftaran Anda gratis dan sudah lunas. Silahkan konfirmasi admin untuk informasi selanjutnya.',
+                        icon: 'success',
+                        allowOutsideClick: false,
+                        confirmButtonText: 'Lanjut',
+                        customClass: { confirmButton: 'btn btn-success' },
+                        buttonsStyling: false,
+                    }).then(() => {
+                        window.location.href = data.redirect_url;
+                    });
+                } else if (data.success && data.snap_token) {
                     // Langsung buka Midtrans popup
                     snap.pay(data.snap_token, {
                         onSuccess: function (result) {
-                            // Meta Pixel: Purchase event
-                            if (typeof fbq !== 'undefined') {
-                                fbq('track', 'Purchase', {
-                                    content_name: '{{ $program->title }}',
-                                    content_ids: ['{{ $program->id }}'],
-                                    content_type: 'product',
-                                    value: {{ $program->harga }},
-                                    currency: 'IDR',
-                                    order_id: data.order_id
-                                });
-                            }
+                            // Meta Pixel: Purchase - hanya dari onSuccess. Payload dari server: value = harga pesanan
+                            // (setelah promo, tanpa biaya layanan; DP = nominal DP), eventID Purchase:{id}.
+                            try { window.metaTrack && data.meta && window.metaTrack(data.meta.purchase); } catch (e) {}
 
                             // Google Ads Conversion Event
-                            if (typeof gtag !== 'undefined' && '{{ config('services.google.ads_id') }}' && '{{ config('services.google.ads_conversion_label') }}') {
+                            const googleAdsId = @json(config('services.google.ads_id'));
+                            const googleAdsLabel = @json(config('services.google.ads_conversion_label'));
+                            if (typeof gtag !== 'undefined' && googleAdsId && googleAdsLabel) {
                                 gtag('event', 'conversion', {
-                                    'send_to': '{{ config('services.google.ads_id') }}/{{ config('services.google.ads_conversion_label') }}',
-                                    'value': {{ $program->harga }},
+                                    'send_to': googleAdsId + '/' + googleAdsLabel,
+                                    'value': @json((float) $program->harga_js),
                                     'currency': 'IDR',
                                     'transaction_id': data.order_id
                                 });
@@ -704,9 +717,9 @@
                             });
 
                             const userName = document.querySelector('input[name="nama"]')?.value || 'Peserta';
-                            const programTitle = '{{ $program->title }}';
+                            const programTitle = @json($program->title, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
                             const waMessage = `Hi, saya ${userName} sudah mendaftar program ${programTitle}`;
-                            const waUrl = `https://wa.me/6285701246319?text=${encodeURIComponent(waMessage)}`;
+                            const waUrl = `https://wa.me/{{ wa_number() }}?text=${encodeURIComponent(waMessage)}`;
 
                             Swal.fire({
                                 title: 'Pembayaran Berhasil!',
@@ -723,7 +736,7 @@
                                 if (result.isConfirmed) {
                                     window.open(waUrl, '_blank');
                                 }
-                                window.location.href = '{{ route('page.programs') }}';
+                                window.location.href = @json(route('page.programs'));
                             });
                         },
                         onPending: function (result) {
@@ -858,20 +871,20 @@
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memvalidasi...';
 
-            const hargaFull = {{ $program->harga }};
+            const hargaFull = @json((float) $program->harga_js);
 
             try {
-                const response = await fetch('{{ route('promo-code.validate') }}', {
+                const response = await fetch(@json(route('promo-code.validate')), {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        'X-CSRF-TOKEN': @json(csrf_token()),
                         'Accept': 'application/json',
                     },
                     body: JSON.stringify({
                         code: code,
                         price: hargaFull,
-                        program_id: {{ $program->id }}
+                        program_id: @json((int) $program->id)
                                                                                                                             })
                 });
 
@@ -904,7 +917,7 @@
                     currentPromo = null;
                     hiddenPromoInput.value = '';
                     hiddenReferralInput.value = '';
-                    feedback.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>' + data.message + '</span>';
+                    feedback.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>' + (data.message || 'Kode tidak valid') + '</span>';
                     feedback.style.display = 'block';
                     promoInput.classList.remove('is-valid');
                     promoInput.classList.add('is-invalid');
@@ -1167,8 +1180,8 @@
             });
 
             // Update harga saat pilih Full/DP atau Metode Pembayaran
-            const hargaFull = {{ $program->harga }};
-            const hargaDP = {{ $program->harga_dp ?? 0 }};
+            const hargaFull = @json((float) $program->harga_js);
+            const hargaDP = @json((float) ($program->harga_dp ?? 0));
             const hargaRadios = document.querySelectorAll('input[name="harga"]');
             const methodRadios = document.querySelectorAll('input[name="payment_method"]');
             const promoSection = document.getElementById('promo-section');
@@ -1177,18 +1190,25 @@
                 return 'Rp ' + Math.ceil(angka).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
             }
 
+            // Harga/total Rp0 tampil "Gratis" (sama dengan label di halaman program)
+            function formatHarga(angka) {
+                return angka <= 0 ? 'Gratis' : formatRupiah(angka);
+            }
+
             function calculateFee(harga) {
                 const selectedMethod = document.querySelector('input[name="payment_method"]:checked');
                 if (!selectedMethod) return 0;
 
-                const feeValue = parseFloat(selectedMethod.dataset.fee);
-                const feeType = selectedMethod.dataset.type;
+                // Harga Rp0 tidak dikenai biaya layanan (sama dengan PricingService::adminFee di server)
+                if (harga <= 0) return 0;
 
-                if (feeType === 'percent') {
-                    return Math.ceil(harga * feeValue);
-                } else {
-                    return feeValue;
-                }
+                // Rumus ada di partial admin-fee-script (sama dengan AdminFeeCalculator di server)
+                return adminFeeFor(
+                    harga,
+                    selectedMethod.dataset.type,
+                    parseFloat(selectedMethod.dataset.fee),
+                    parseFloat(selectedMethod.dataset.rate)
+                );
             }
 
             // Toggle promo section visibility based on payment type
@@ -1207,7 +1227,11 @@
                 }
             }
 
+            const hargaBelumAda = @json($priceUnset);
+
             window.updateTotal = function () {
+                // Harga belum ditetapkan: ringkasan biaya dibiarkan apa adanya (jangan tampil Rp 0).
+                if (hargaBelumAda) return;
                 const selectedHarga = document.querySelector('input[name="harga"]:checked');
                 const isDP = selectedHarga && selectedHarga.value === 'DP' && hargaDP > 100;
                 let harga = isDP ? hargaDP : hargaFull;
@@ -1229,13 +1253,16 @@
 
                 const hargaEl = document.getElementById('harga-program');
                 const feeEl = document.getElementById('biaya-layanan');
+                const feeLabelEl = document.getElementById('label-biaya-layanan');
+                const checkedMethod = document.querySelector('input[name="payment_method"]:checked');
+                if (feeLabelEl && checkedMethod) feeLabelEl.textContent = checkedMethod.dataset.label + ':';
                 const totalEl = document.getElementById('total-bayar');
                 const rowDiskon = document.getElementById('row-diskon');
                 const nilaiDiskon = document.getElementById('nilai-diskon');
 
-                if (hargaEl) hargaEl.textContent = formatRupiah(harga);
+                if (hargaEl) hargaEl.textContent = formatHarga(harga);
                 if (feeEl) feeEl.textContent = formatRupiah(adminFee);
-                if (totalEl) totalEl.textContent = formatRupiah(total);
+                if (totalEl) totalEl.textContent = formatHarga(total);
 
                 // Show/hide diskon row
                 if (rowDiskon) {

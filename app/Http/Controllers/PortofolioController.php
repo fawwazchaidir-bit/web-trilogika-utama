@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Portofolio;
+use App\Support\ImageOptimizer;
+use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 
@@ -11,24 +13,26 @@ class PortofolioController extends Controller
     /**
      * Display a listing of the resource.
      */
-    private $index = 0;
     public function index()
     {
         //
         // $portofolios = Portofolio::orderBy('created_at','desc')->get();
         // return view('portofolio.index', compact('portofolios'));
         if (request()->ajax()) {
-            $portofolios = Portofolio::orderBy('created_at','desc');
-            return datatables()->of($portofolios)
-            ->addColumn('DT_RowIndex', function ($row) {
-                // Menghitung nomor urut secara manual
-                return ++$this->index;
+            $portofolios = Portofolio::select('portofolios.*');
+            return datatables()->eloquent($portofolios)
+            ->addIndexColumn()
+            ->blacklist(['DT_RowIndex'])
+            ->order(function ($q) {
+                DataTableOrder::apply($q, [
+                    'title' => 'portofolios.title $1',
+                ], 'portofolios.created_at desc, portofolios.id desc'); // terbaru di atas
             })
                 ->addColumn('image', function ($row) {
                     return '<img src="' . asset("image/portofolio/" . $row->image) . '" alt="Image" width="100" height="100">';
                 })
                 ->addColumn('action', function ($row) {
-                    $button = '<a href="'.route('portofolio.edit',$row->id).'" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a> 
+                    $button = '<a href="'.route('admin.portofolio.edit',$row->id).'" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a> 
                     <a href="" class="btn btn-sm btn-danger" onclick="deletePost('.$row->id.')"><i class="bi bi-trash"></i></a>
                     ';
                     return new HtmlString($button);
@@ -60,23 +64,30 @@ class PortofolioController extends Controller
             'title' => 'required',
             'content' => 'required',
             'image' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048',
+            'meta_title' => 'nullable|string|max:60',
+            'meta_description' => 'nullable|string|max:160',
+            'image_alt' => 'nullable|string|max:255',
         ]);
 
         if ($request->hasFile('image')) {
             $file = $request->file('image');
-            $fileName = $date . '_' . $file->getClientOriginalName();
+            $fileName = $date . '_' . $file->hashName();
             $filePath = public_path() . '/image/portofolio/';
             $file->move($filePath, $fileName);
+            ImageOptimizer::optimizeAfterResponse($filePath . $fileName);
         }
 
         Portofolio::create([
             'title' => $validatedData['title'],
             'content' => $validatedData['content'],
             'image' => $fileName,
+            'meta_title' => $validatedData['meta_title'] ?? null,
+            'meta_description' => $validatedData['meta_description'] ?? null,
+            'image_alt' => $validatedData['image_alt'] ?? null,
             'created_at'=> $request['created_at'],
         ]);
 
-        return redirect()->route('portofolio.index')->with('success', 'Portofolio berhasil ditambahkan');
+        return redirect()->route('admin.portofolio.index')->with('success', 'Portofolio berhasil ditambahkan');
     }
 
     /**
@@ -107,15 +118,22 @@ class PortofolioController extends Controller
             'title' => 'required',
             'content' => 'required',
             'image' => 'image|mimes:jpeg,png,jpg,gif|max:2048',
+            'meta_title' => 'nullable|string|max:60',
+            'meta_description' => 'nullable|string|max:160',
+            'image_alt' => 'nullable|string|max:255',
         ]);
 
         if ($request->hasFile('image')) {
             $image = $request->file('image');
-            if (file_exists(public_path('image/program/' . $portofolio->image))) {
+            // Cek & hapus di folder yang SAMA (sebelumnya cek di image/program,
+            // hapus di image/portofolio, sehingga gambar lama tidak pernah terhapus).
+            if ($portofolio->image && is_file(public_path('image/portofolio/' . $portofolio->image))) {
+                ImageOptimizer::forget(public_path('image/portofolio/' . $portofolio->image));
                 unlink(public_path('image/portofolio/' . $portofolio->image));
             }
-            $newImage = $date . '_' . $image->getClientOriginalName();
+            $newImage = $date . '_' . $image->hashName();
             $image->move(public_path('image/portofolio'), $newImage);
+            ImageOptimizer::optimizeAfterResponse(public_path('image/portofolio/' . $newImage));
             $validatedData['image'] = $newImage;
         } else {
             $validatedData['image'] = $portofolio->image;
@@ -124,7 +142,7 @@ class PortofolioController extends Controller
         $portofolio->slug = null;
         $portofolio->update($validatedData);
         $portofolio->update(['created_at'=>$request['created_at']]);
-        return redirect()->route('portofolio.index')->with('success', 'Portofolio berhasil diperbarui');
+        return redirect()->route('admin.portofolio.index')->with('success', 'Portofolio berhasil diperbarui');
     }
 
     /**
@@ -132,7 +150,8 @@ class PortofolioController extends Controller
      */
     public function destroy(Portofolio $portofolio)
     {
-        if (file_exists(public_path('image/portofolio/' . $portofolio->image))) {
+        if ($portofolio->image && is_file(public_path('image/portofolio/' . $portofolio->image))) {
+            ImageOptimizer::forget(public_path('image/portofolio/' . $portofolio->image));
             unlink(public_path('image/portofolio/' . $portofolio->image));
         }
         $portofolio->delete();

@@ -122,7 +122,7 @@ class PesertaController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Terjadi kesalahan: ' . $e->getMessage()
+                'message' => 'Terjadi kesalahan pada server. Silakan coba lagi.'
             ], 500);
         }
     }

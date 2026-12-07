@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Partner;
+use App\Support\ImageOptimizer;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
@@ -21,7 +22,7 @@ class PartnerController extends Controller
             return DataTables::of($data)
                 ->addIndexColumn()
                 ->addColumn('action', function ($row) {
-                    $editUrl = route('partner.edit', $row->id);
+                    $editUrl = route('admin.partner.edit', $row->id);
 
                     return '
                         <a href="'.$editUrl.'" class="btn btn-sm btn-warning">
@@ -60,12 +61,13 @@ class PartnerController extends Controller
         ]);
 
         $image = $request->file('image');
-        $imageName = time().'_'.preg_replace('/\s+/', '-', $image->getClientOriginalName());
+        $imageName = time() . '_' . $image->hashName();
         $destination = public_path('image/partner');
         if (!is_dir($destination)) {
             mkdir($destination, 0755, true);
         }
         $image->move($destination, $imageName);
+        ImageOptimizer::optimizeAfterResponse($destination . '/' . $imageName, 640);
 
         Partner::create([
             'title'   => $request->title,
@@ -73,7 +75,7 @@ class PartnerController extends Controller
             'content' => $request->content,
         ]);
 
-        return redirect()->route('partner.index')->with('success', 'Partner berhasil ditambahkan');
+        return redirect()->route('admin.partner.index')->with('success', 'Partner berhasil ditambahkan');
     }
 
     /**
@@ -97,15 +99,17 @@ class PartnerController extends Controller
 
         if ($request->hasFile('image')) {
             if ($partner->image) {
+                ImageOptimizer::forget(public_path('image/partner/' . $partner->image));
                 @unlink(public_path('image/partner/' . $partner->image));
             }
             $image = $request->file('image');
-            $imageName = time().'_'.preg_replace('/\s+/', '-', $image->getClientOriginalName());
+            $imageName = time() . '_' . $image->hashName();
             $destination = public_path('image/partner');
             if (!is_dir($destination)) {
                 mkdir($destination, 0755, true);
             }
             $image->move($destination, $imageName);
+            ImageOptimizer::optimizeAfterResponse($destination . '/' . $imageName, 640);
             $partner->image = $imageName;
         }
 
@@ -115,7 +119,7 @@ class PartnerController extends Controller
             'image'   => $partner->image ?? $partner->image
         ]);
 
-        return redirect()->route('partner.index')->with('success', 'Data Berhasil Diubah!');
+        return redirect()->route('admin.partner.index')->with('success', 'Data Berhasil Diubah!');
     }
 
     /**
@@ -124,6 +128,7 @@ class PartnerController extends Controller
     public function destroy(Partner $partner): RedirectResponse
     {
         if ($partner->image) {
+            ImageOptimizer::forget(public_path('image/partner/' . $partner->image));
             @unlink(public_path('image/partner/' . $partner->image));
         }
 

@@ -4,24 +4,37 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 class ValidateApiKey
 {
     /**
-     * Handle an incoming request.
+     * Validasi header X-API-Key untuk endpoint server-to-server (APL & LMS).
+     *
+     * Jika PESERTA_API_KEY belum diisi, semua request ditolak (fail-closed),
+     * bukan menerima nilai default.
      *
      * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $apiKey = $request->header('X-API-Key');
-        $validKey = config('app.peserta_api_key');
+        $valid = (string) config('services.apl.api_key');
+        $given = (string) $request->header('X-API-Key');
 
-        if (!$apiKey || $apiKey !== $validKey) {
+        if ($valid === '') {
+            // Salah konfigurasi (bukan serangan): beri tahu operator tanpa
+            // mencetak secret apa pun, dan tetap tolak request.
+            Log::warning('API key server-to-server belum dikonfigurasi (PESERTA_API_KEY kosong); request ditolak', [
+                'path' => $request->path(),
+                'ip' => $request->ip(),
+            ]);
+        }
+
+        if ($valid === '' || ! hash_equals($valid, $given)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Invalid or missing API Key'
+                'message' => 'Unauthorized',
             ], 401);
         }
 

@@ -10,6 +10,7 @@
 # Rahasia, backup, dan data operasional
 .env
 .env.*
+!.env.example
 /vendor/
 /node_modules/
 /storage/
@@ -26,3 +27,6 @@
 *.p12
 *.pfx
 error_log
+
+# Test
+.phpunit.result.cache

@@ -29,7 +29,7 @@
             <h4 class="card-title">New Portofolio</h4>
         </div>
         <div class="card-body">
-            <form id="form" action="{{route('portofolio.store')}}" method="post" enctype="multipart/form-data">
+            <form id="form" action="{{route('admin.portofolio.store')}}" method="post" enctype="multipart/form-data">
                 @csrf
                 <div class="row">
                     <div class="col-md-6 col-sm-12">
@@ -56,6 +56,7 @@
                             <textarea name="content" id="summernote"></textarea>
                         </div>
                     </div>
+                    @include('partials.seo-fields', ['model' => null, 'altField' => true, 'seoPrefix' => 'portofolio'])
                 </div>
                 <div class="row">
                     <div class="d-flex justify-content-end">

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Testimonial;
+use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Yajra\DataTables\Facades\DataTables;
@@ -13,17 +14,27 @@ class TestimonialController extends Controller
     public function index(Request $request)
     {
         if ($request->ajax()) {
-            $data = Testimonial::latest()->get();
+            $data = Testimonial::select('testimonials.*');
 
-            return DataTables::of($data)
+            return DataTables::eloquent($data)
                 ->addIndexColumn()
+                ->blacklist(['DT_RowIndex'])
+                ->order(function ($q) {
+                    DataTableOrder::apply($q, [
+                        'name' => 'testimonials.name $1',
+                        'position' => 'testimonials.position $1',
+                        'company' => 'testimonials.company $1',
+                        'rating' => 'testimonials.rating $1',
+                        'status' => 'testimonials.is_active $1',
+                    ], 'testimonials.created_at desc, testimonials.id desc'); // terbaru di atas
+                })
                 ->addColumn('status', function ($row) {
                     return $row->is_active
                         ? '<span class="badge bg-success">Aktif</span>'
                         : '<span class="badge bg-secondary">Nonaktif</span>';
                 })
                 ->addColumn('action', function ($row) {
-                    $editUrl = route('testimonial.edit', $row->id);
+                    $editUrl = route('admin.testimonial.edit', $row->id);
 
                     return '
                         <a href="'.$editUrl.'" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>
@@ -68,7 +79,7 @@ class TestimonialController extends Controller
         Testimonial::create($data);
 
         return redirect()
-            ->route('testimonial.index')
+            ->route('admin.testimonial.index')
             ->with('success', 'Data berhasil ditambahkan');
     }
 
@@ -105,7 +116,7 @@ class TestimonialController extends Controller
         $testimonial->update($data);
 
         return redirect()
-            ->route('testimonial.index')
+            ->route('admin.testimonial.index')
             ->with('success', 'Data berhasil diperbarui');
     }
 
@@ -114,7 +125,7 @@ class TestimonialController extends Controller
         $testimonial->delete();
 
         return redirect()
-            ->route('testimonial.index')
+            ->route('admin.testimonial.index')
             ->with('success', 'Data berhasil dihapus');
     }
 }

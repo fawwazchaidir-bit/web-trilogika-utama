@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Surat;
 use App\Services\SuratService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Yajra\DataTables\Facades\DataTables;
 
 class SuratController extends Controller
@@ -22,10 +23,12 @@ class SuratController extends Controller
     public function index(Request $request)
     {
         if ($request->ajax()) {
-            $data = Surat::with('creator')->select('surats.*'); // Specify table name if needed, assuming 'surats'
+            $data = Surat::with('creator')->select('surats.*');
 
             return DataTables::of($data)
                 ->addIndexColumn()
+                // Whitelist: hanya kolom yang tampil yang boleh dicari/diurutkan (hash password pembuat tidak boleh jadi oracle)
+                ->whitelist(['nomor_surat', 'tipe', 'perihal', 'tujuan_nama', 'status'])
                 ->editColumn('tipe', function ($row) {
                     if ($row->tipe == 'external') {
                         return '<span class="badge bg-primary">External</span>';
@@ -34,10 +37,10 @@ class SuratController extends Controller
                     }
                 })
                 ->addColumn('perihal', function ($row) {
-                    return '<div class="text-truncate-2" title="' . $row->perihal . '">' . $row->perihal . '</div>';
+                    return '<div class="text-truncate-2" title="' . e($row->perihal) . '">' . e($row->perihal) . '</div>';
                 })
                 ->addColumn('tujuan', function ($row) {
-                    $tujuan = $row->tujuan_nama . ', ' . $row->tujuan_perusahaan;
+                    $tujuan = e($row->tujuan_nama . ', ' . $row->tujuan_perusahaan);
                     return '<div class="text-truncate-2" title="' . $tujuan . '">' . $tujuan . '</div>';
                 })
                 ->editColumn('tanggal_surat', function ($row) {
@@ -98,12 +101,14 @@ class SuratController extends Controller
             $surat = $this->suratService->createSurat($validated);
 
             return redirect()
-                ->route('surat.index')
+                ->route('admin.surat.index')
                 ->with('success', 'Surat berhasil dibuat (Status: Draft)');
         } catch (\Exception $e) {
+            Log::error('Gagal membuat surat', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+
             return back()
                 ->withInput()
-                ->with('error', 'Gagal membuat surat: ' . $e->getMessage());
+                ->with('error', 'Gagal membuat surat. Silakan coba lagi.');
         }
     }
 
@@ -161,12 +166,14 @@ class SuratController extends Controller
             $surat->update($validated);
 
             return redirect()
-                ->route('surat.show', $surat->id)
+                ->route('admin.surat.show', $surat->id)
                 ->with('success', 'Surat berhasil diupdate!');
         } catch (\Exception $e) {
+            Log::error('Gagal mengupdate surat', ['id' => $surat->id, 'error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+
             return back()
                 ->withInput()
-                ->with('error', 'Gagal mengupdate surat: ' . $e->getMessage());
+                ->with('error', 'Gagal mengupdate surat. Silakan coba lagi.');
         }
     }
 
@@ -184,11 +191,13 @@ class SuratController extends Controller
             $surat->delete();
 
             return redirect()
-                ->route('surat.index')
+                ->route('admin.surat.index')
                 ->with('success', 'Surat berhasil dihapus!');
         } catch (\Exception $e) {
+            Log::error('Gagal menghapus surat', ['id' => $surat->id, 'error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+
             return back()
-                ->with('error', 'Gagal menghapus surat: ' . $e->getMessage());
+                ->with('error', 'Gagal menghapus surat. Silakan coba lagi.');
         }
     }
 
@@ -202,7 +211,9 @@ class SuratController extends Controller
 
             return back()->with('success', 'Surat berhasil dipublish!');
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal mempublish surat: ' . $e->getMessage());
+            Log::error('Gagal mempublish surat', ['id' => $id, 'error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+
+            return back()->with('error', 'Gagal mempublish surat. Silakan coba lagi.');
         }
     }
 

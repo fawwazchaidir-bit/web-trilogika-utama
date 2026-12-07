@@ -1,16 +1,16 @@
 <div class="aksi-wrapper">
     <div class="btn-group" role="group">
-        <a href="{{ route('esertif.show', $sertifikat->id) }}" class="btn btn-sm btn-info" title="Detail">
+        <a href="{{ route('admin.esertif.show', $sertifikat->id) }}" class="btn btn-sm btn-info" title="Detail">
             <i class="bi bi-eye"></i>
         </a>
-        <a href="{{ route('esertif.preview', $sertifikat->id) }}" class="btn btn-sm btn-success" title="Preview"
+        <a href="{{ route('admin.esertif.preview', $sertifikat->id) }}" class="btn btn-sm btn-success" title="Preview"
             target="_blank">
             <i class="bi bi-file-earmark-text"></i>
         </a>
 
         {{-- Download PDF --}}
         @if ($sertifikat->status === 'published')
-            <a href="{{ route('esertif.download', $sertifikat->id) }}" class="btn btn-sm btn-primary" title="Download PDF">
+            <a href="{{ route('admin.esertif.download', $sertifikat->id) }}" class="btn btn-sm btn-primary" title="Download PDF">
                 <i class="bi bi-download"></i>
             </a>
         @else
@@ -19,28 +19,31 @@
             </button>
         @endif
 
-        {{-- Edit --}}
-        @if ($sertifikat->status === 'published')
-            <a href="{{ route('esertif.edit', $sertifikat->id) }}" class="btn btn-sm btn-warning" title="Edit Sertifikat">
+        {{-- Edit: draft boleh diubah admin dan super-admin; sertifikat terbit hanya super-admin --}}
+        @if ($sertifikat->status !== 'published' || auth()->user()->hasRole('super-admin'))
+            <a href="{{ route('admin.esertif.edit', $sertifikat->id) }}" class="btn btn-sm btn-warning" title="Edit Sertifikat">
                 <i class="bi bi-pencil"></i>
             </a>
         @else
-            <button class="btn btn-sm btn-warning btn-disabled" title="Sertifikat masih draft, tidak bisa diedit">
+            <button class="btn btn-sm btn-warning btn-disabled" title="Sertifikat terbit hanya dapat diubah oleh super-admin">
                 <i class="bi bi-pencil"></i>
             </button>
         @endif
-        <form action="{{ route('esertif.destroy', $sertifikat->id) }}" method="POST" class="d-inline"
-            onsubmit="return confirm('Yakin ingin menghapus sertifikat ini?')">
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
-                <i class="bi bi-trash"></i>
-            </button>
-        </form>
+        {{-- Hapus: sertifikat terbit hanya boleh dihapus super-admin --}}
+        @if ($sertifikat->status !== 'published' || auth()->user()->hasRole('super-admin'))
+            <form action="{{ route('admin.esertif.destroy', $sertifikat->id) }}" method="POST" class="d-inline"
+                onsubmit="return confirm('Yakin ingin menghapus sertifikat ini?')">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </form>
+        @endif
 
         @if ($sertifikat->status == 'draft')
             @role('super-admin')
-            <form action="{{ route('esertif.publish', $sertifikat->id) }}" method="POST" class="d-inline"
+            <form action="{{ route('admin.esertif.publish', $sertifikat->id) }}" method="POST" class="d-inline"
                 onsubmit="return confirm('Yakin ingin menerbitkan (ACC) sertifikat ini?')">
                 @csrf
                 <button type="submit" class="btn btn-sm btn-success" title="ACC / Publish">

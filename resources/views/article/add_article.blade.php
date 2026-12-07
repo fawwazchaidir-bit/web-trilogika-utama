@@ -15,7 +15,7 @@
             <h4 class="card-title">New Article</h4>
         </div>
         <div class="card-body">
-            <form id="form" action="{{route('article.store')}}" method="post" enctype="multipart/form-data">
+            <form id="form" action="{{route('admin.article.store')}}" method="post" enctype="multipart/form-data">
                 @csrf
                 @method('POST')
                 <div class="row">
@@ -45,6 +45,7 @@
                             <textarea name="tags" class="form-control" ></textarea>
                         </div>
                     </div>
+                    @include('partials.seo-fields', ['model' => null, 'altField' => true, 'seoPrefix' => 'article'])
 
                 </div>
                 <div class="row">

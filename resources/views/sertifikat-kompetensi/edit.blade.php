@@ -26,7 +26,7 @@
                     </div>
                 @endif
 
-                <form action="{{ route('sertifikat-kompetensi.update', $esertif->id) }}" method="POST">
+                <form action="{{ route('admin.sertifikat-kompetensi.update', $esertif->id) }}" method="POST">
                     @csrf
                     @method('PUT')
 
@@ -92,21 +92,6 @@
                                 @enderror
                             </div>
                         </div>
-
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label for="tanggal_terbit">Tanggal Terbit <span class="text-danger">*</span></label>
-                                <input type="date"
-                                       name="tanggal_terbit"
-                                       id="tanggal_terbit"
-                                       class="form-control @error('tanggal_terbit') is-invalid @enderror"
-                                       value="{{ old('tanggal_terbit', $esertif->tanggal_terbit->format('Y-m-d')) }}"
-                                       required>
-                                @error('tanggal_terbit')
-                                    <div class="invalid-feedback">{{ $message }}</div>
-                                @enderror
-                            </div>
-                        </div>
                     </div>
 
                     <div class="row">
@@ -115,8 +100,17 @@
                                 <label for="predikat">Predikat <span class="text-danger">*</span></label>
                                 <select name="predikat" id="predikat" class="form-select @error('predikat') is-invalid @enderror" required>
                                     <option value="">-- Pilih Predikat --</option>
-                                    <option value="KOMPETEN" data-en="COMPETENT" {{ old('predikat', $esertif->predikat ?? '') == 'KOMPETEN' ? 'selected' : '' }}>KOMPETEN</option>
-                                    <option value="BELUM KOMPETEN" data-en="NOT YET COMPETENT" {{ old('predikat', $esertif->predikat ?? '') == 'BELUM KOMPETEN' ? 'selected' : '' }}>BELUM KOMPETEN</option>
+                                    @php
+                                        $pilihanPredikat = [['KOMPETEN', 'COMPETENT'], ['BELUM KOMPETEN', 'NOT YET COMPETENT']];
+                                        // Predikat tersimpan yang tidak ada di daftar (mis. "LULUS / PASSED" dari LMS)
+                                        // tetap ditampilkan sebagai pilihan agar edit biasa tidak memaksa menggantinya.
+                                        if (filled($esertif->predikat ?? null) && ! in_array($esertif->predikat, array_column($pilihanPredikat, 0), true)) {
+                                            $pilihanPredikat[] = [$esertif->predikat, (string) $esertif->predikat_en];
+                                        }
+                                    @endphp
+                                    @foreach ($pilihanPredikat as [$id, $en])
+                                        <option value="{{ $id }}" data-en="{{ $en }}" {{ old('predikat', $esertif->predikat ?? '') == $id ? 'selected' : '' }}>{{ $id }}</option>
+                                    @endforeach
                                 </select>
                                 @error('predikat')
                                     <div class="invalid-feedback">{{ $message }}</div>
@@ -155,7 +149,7 @@
                         <button type="submit" class="btn btn-primary">
                             <i class="bi bi-save"></i> Update Sertifikat
                         </button>
-                        <a href="{{ route('sertifikat-kompetensi.show', $esertif->id) }}" class="btn btn-secondary">
+                        <a href="{{ route('admin.sertifikat-kompetensi.show', $esertif->id) }}" class="btn btn-secondary">
                             <i class="bi bi-arrow-left"></i> Kembali
                         </a>
                     </div>

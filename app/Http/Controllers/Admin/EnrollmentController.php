@@ -52,7 +52,7 @@ class EnrollmentController extends Controller
 
         if ($result['success']) {
             // Mark as enrolled (optional: add a column 'lms_enrolled_at' to pesan_programs)
-            $payment->update(['lms_enrolled_at' => now()]);
+            $payment->forceFill(['lms_enrolled_at' => now()])->save();
             
             // Check if credentials were returned (for new users)
             $credentials = $result['data']['credentials'] ?? null;

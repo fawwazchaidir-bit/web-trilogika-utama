@@ -46,7 +46,7 @@
                             <div class="form-group">
                                 <label for="">{{ $input->label }}</label><br>
                                 <small class="text-muted">{{ $input->description }}</small><br>
-                                @if ($datas[$key]->path != null)
+                                @if (optional($datas->get($input->type))->path != null)
                                 <a href="#">
                                     <span class="badge bg-primary">{{ $input->type }}</span>
                                 </a>

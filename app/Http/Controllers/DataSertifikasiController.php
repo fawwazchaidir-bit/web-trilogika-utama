@@ -11,7 +11,6 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\HtmlString;
 
 class DataSertifikasiController extends Controller
 {
@@ -86,36 +85,6 @@ class DataSertifikasiController extends Controller
         //
     }
 
-    public function getDataSertifikasis()
-    {
-        if (request()->ajax()) {
-            $datas = User::select('users.*', 'schemas.judul as judul_schema', 'schemas.nomor as nomor_schema', 'data_sertifikasis.tujuan as tujuan', 'data_sertifikasis.status as status')
-                ->join('data_sertifikasis', 'users.id', '=', 'data_sertifikasis.user_id')
-                ->join('schemas', 'data_sertifikasis.schema_id', '=', 'schemas.id')
-                ->orderBy('data_sertifikasis.created_at', 'desc')
-                ->get();
-
-            $counter = 1;
-            return datatables()->of($datas)
-                ->addColumn('DT_RowIndex',  function () use (&$counter) {
-                    return $counter++;
-                })
-                ->addColumn('action', function ($row) {
-                    $button =  ($row->status == 'active') ?
-                        '<a href="javascript:void(0)" class="btn icon btn-primary updateStatusBtn" data-id=' . $row->id . '><i class="bi bi-eye"></i></a>' :
-                        '<a href="javascript:void(0)" class="btn icon btn-secondary updateStatusBtn" data-id=' . $row->id . '><i class="bi bi-eye-slash"></i></a>';
-
-                    $button .= '
-                    <a href="javascript:void(0)" id="btn-edit-post" class="btn icon btn-success btn-edit" data-id=' . $row->id . '><i class="bi bi-pencil"></i></a>
-                    <a href="" class="btn icon btn-danger" onclick="deleteSchema(' . $row->id . ')"><i class="bi bi-trash"></i></a>
-                    <a href="' . route('unit-kompetensi.index', $row->id) . '" class="btn icon btn-primary">UK</a>
-                    ';
-                    return new HtmlString($button);
-                })
-                ->make(true);
-        }
-    }
-
     public function updateStatus(Request $request)
     {
         // $data = DataSertifikasi::find($id);
@@ -129,8 +98,8 @@ class DataSertifikasiController extends Controller
 
     public function downloadPdf($id)
     {
-        $dataSertif = DataSertifikasi::find($id);
-        $schema = Schema::with('unitKompetensis')->find($dataSertif->schema_id);
+        $dataSertif = DataSertifikasi::findOrFail($id);
+        $schema = Schema::with('unitKompetensis')->findOrFail($dataSertif->schema_id);
         $dataKerja = DataPekerjaan::where('user_id', $dataSertif->user_id)->first();
         // $user = UserData::where('user_id',$dataSertif->user_id)->first();
         // dd($schema);
@@ -150,7 +119,8 @@ class DataSertifikasiController extends Controller
             ->join('users', 'user_data.user_id', '=', 'users.id')
             ->where('user_id', $dataSertif->user_id)
             ->first();
-        // dd($user);
+        // Data diri (atau salah satu wilayahnya) belum lengkap: formulir tidak bisa dicetak.
+        abort_if($user === null, 404, 'Data diri pemohon belum lengkap.');
         $pdf = Pdf::loadView('dataSertifikasi.pdf', compact(['schema', 'user', 'dataSertif','dataKerja']));
         return $pdf->stream();
         // return view('dataSertifikasi.pdf', compact('data'));

@@ -16,10 +16,10 @@
                 <div class="card-header">
                     <h3>Manajemen Kode Referral</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <a href="{{ route('referral-code.create') }}" class="btn btn-primary mb-3">
+                    <a href="{{ route('admin.referral-code.create') }}" class="btn btn-primary mb-3">
                         <i class="bi bi-plus-circle"></i> Tambah Kode Referral
                     </a>
-                    <a href="{{ route('cashback-report.index') }}" class="btn btn-info mb-3 ms-2">
+                    <a href="{{ route('admin.cashback-report.index') }}" class="btn btn-info mb-3 ms-2">
                         <i class="bi bi-file-earmark-text"></i> Laporan Cashback
                     </a>
                     <button type="button" class="btn btn-secondary mb-3 ms-2" data-bs-toggle="modal" data-bs-target="#configModal">
@@ -67,7 +67,7 @@
                     <h5 class="modal-title">Konfigurasi Global Referral</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <form action="{{ route('referral-code.update-config') }}" method="POST">
+                <form action="{{ route('admin.referral-code.update-config') }}" method="POST">
                     @csrf
                     <div class="modal-body">
                         <div class="alert alert-info">
@@ -114,7 +114,7 @@
                     processing: true,
                     serverSide: true,
                     ajax: {
-                        url: "{{ route('referral-code.index') }}",
+                        url: "{{ route('admin.referral-code.index') }}",
                         type: 'GET'
                     },
                     columns: [
@@ -122,7 +122,7 @@
                         { data: 'code', name: 'code' },
                         { data: 'name', name: 'name' },
                         { data: 'value_formatted', name: 'value' },
-                        { data: 'owner_name', name: 'owner.nama' },
+                        { data: 'owner_name', name: 'user.name' },
                         { data: 'used_count', name: 'used_count' },
                         { data: 'status_badge', name: 'is_active' },
                         { data: 'creator_name', name: 'creator.name' },
@@ -189,7 +189,7 @@
                                             <div class="mb-3">
                                                 <label class="form-label fw-bold">Email</label>
                                                 <div class="input-group">
-                                                    <input type="text" class="form-control" value="${data.email}" readonly id="emailToCopy">
+                                                    <input type="text" class="form-control" readonly id="emailToCopy">
                                                     <button class="btn btn-outline-secondary" type="button" onclick="copyToClipboard('emailToCopy')">
                                                         <i class="bi bi-clipboard"></i>
                                                     </button>
@@ -198,7 +198,7 @@
                                             <div class="mb-3">
                                                 <label class="form-label fw-bold">Password Baru</label>
                                                 <div class="input-group">
-                                                    <input type="text" class="form-control" value="${data.password}" readonly id="pwdToCopy">
+                                                    <input type="text" class="form-control" readonly id="pwdToCopy">
                                                     <button class="btn btn-outline-secondary" type="button" onclick="copyToClipboard('pwdToCopy')">
                                                         <i class="bi bi-clipboard"></i>
                                                     </button>
@@ -215,6 +215,9 @@
                         // Remove old modal if exists
                         $('#credentialsModal').remove();
                         $('body').append(modalHtml);
+                        // Email berasal dari pendaftaran alumni: diisi lewat .val(), bukan disisipkan ke string HTML
+                        $('#emailToCopy').val(data.email);
+                        $('#pwdToCopy').val(data.password);
                         const modal = new bootstrap.Modal(document.getElementById('credentialsModal'));
                         modal.show();
                         showToast(data.message, true);

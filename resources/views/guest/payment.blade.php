@@ -2,18 +2,14 @@
 @php
     use Carbon\Carbon;
 
-    // Meta Pixel: InitiateCheckout event - user masuk halaman pembayaran
-    $metaPixelEvent = 'InitiateCheckout';
-    $metaPixelData = [
-        'content_name' => $program->title,
-        'content_ids' => [(string) $program->id],
-        'content_type' => 'product',
-        'value' => $pesanProgram->harga,
-        'currency' => 'IDR',
-        'num_items' => 1,
-    ];
+    // Pesanan Rp0 sudah lunas tanpa Midtrans: tidak ada tombol bayar, Snap, atau hitung mundur.
+    $isFree = $pesanProgram->payment_type === 'free';
 
-    $time = Carbon::parse($pesanProgram->created_at)->addHours(2)->isoFormat('YYYY-MM-DD HH:mm:ss');
+    // Meta Pixel: InitiateCheckout/Purchase dirakit di server (MetaPixelHelper) dan dikirim dari JS di bawah
+    // ($metaCheckout, $metaPurchase); halaman ini hanya mengirim PageView otomatis dari komponen pixel.
+
+    // Batas tampilan hitung mundur (2 jam), dicetak ISO 8601 + zona waktu agar benar di semua zona peramban.
+    $expiresAt = Carbon::parse($pesanProgram->created_at)->addHours(2);
     $check = true;
     if ($pesanProgram->status !== 'process_dp' && $pesanProgram->status !== 'process_full') {
         $check = false;
@@ -30,7 +26,7 @@
             <div class="container-fluid">
                 <div class="row px-4 gap-3 justify-content-center">
                     <div class="col-12 col-lg-4 text-lg-end text-sm-center">
-                        <img src="{{ asset('image/program/' . $program->image) }}" alt="" class="img-fluid rounded"
+                        <img src="{{ img_url('image/program/' . $program->image) }}" alt="{{ $program->title }}" class="img-fluid rounded"
                             style="max-width: 400px">
                         {{-- <div class="card-body">
                             <div class="d-flex flex-column gap-2 justify-content-between">
@@ -48,7 +44,7 @@
                     <div class="col-12 col-lg-7">
                         <div class="card border-0">
                             <div class="card-header text-bg-primary-2 rounded p-4">
-                                <h2 class="card-title fw-bold">Payment</h2>
+                                <h1 class="h2 card-title fw-bold">Payment</h1>
                                 <div class="border-bottom border-2 my-2"></div>
                                 <div class="d-flex justify-content-start gap-4">
                                     <h6 class="text-light">Nama:</h6>
@@ -58,10 +54,12 @@
                                     <h6 class="text-light">Produk:</h6>
                                     <h6 class="text-light">{{ $program->title }}</h6>
                                 </div>
-                                <div class="d-flex justify-content-start gap-4">
-                                    <h6 class="text-light">Waktu:</h6>
-                                    <div id="countdown" class="text-center text-white"></div>
-                                </div>
+                                @unless ($isFree)
+                                    <div class="d-flex justify-content-start gap-4">
+                                        <h6 class="text-light">Waktu:</h6>
+                                        <div id="countdown" class="text-center text-white"></div>
+                                    </div>
+                                @endunless
                                 {{-- <div class="d-flex justify-content-start gap-4">
                                     <h6 class="text-light">Harga: &nbsp;</h6>
                                     <h6 class="text-light">Rp {{ number_format($pesanProgram->harga, 0, ',', '.') }}</h6>
@@ -94,6 +92,12 @@
                                     <h5 class="text-light fw-bold">Rp 1.000.000</h5>
                                 </div> --}}
 
+                                @if ($isFree)
+                                    <div class="mx-5 mt-3 text-center text-light">
+                                        <h5 class="fw-bold"><i class="bi bi-check-circle-fill me-2"></i>Pendaftaran berhasil</h5>
+                                        <p class="mb-0">Pendaftaran Anda gratis dan sudah lunas, tidak ada pembayaran yang perlu dilakukan. Silakan hubungi admin untuk informasi selanjutnya.</p>
+                                    </div>
+                                @else
                                 <div class="mx-5 mt-3">
                                     {{-- <a href="" class="btn btn-light w-100 text-red fw-bold">Bayar sekarang</a> --}}
 
@@ -104,6 +108,7 @@
                                             href="{{ route('payment.method') }}"
                                             class="text-light text-decoration-underline" target="_blank">disini</a></p>
                                 </div>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -113,6 +118,7 @@
         </section>
 
 
+        @unless ($isFree)
         <!-- Terms Modal -->
         <div class="modal fade" id="termsModal" tabindex="-1" aria-labelledby="termsModalLabel" aria-hidden="true"
             data-bs-backdrop="static" data-bs-keyboard="false">
@@ -227,16 +233,23 @@
                 </div>
             </div>
         </div>
+        @endunless
     </main>
 @endsection
 @section('script')
+    @unless ($isFree)
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="{{ config('midtrans.snap_url') }}" data-client-key="{{ config('midtrans.client_key') }}"></script>
 
-    <script text="type/javascript">
-        let check = '{{ $check }}';
+    <script type="text/javascript">
+        // Meta Pixel: InitiateCheckout (hanya pesanan berbayar yang masih menunggu pembayaran; payload dari server).
+        @if (!empty($metaCheckout))
+        try { window.metaTrack && window.metaTrack(@json($metaCheckout, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)); } catch (e) {}
+        @endif
+
+        const check = @json((bool) $check);
         if (check) {
-            const countDownTime = new Date('{{ $time }}').getTime();
+            const countDownTime = new Date(@json($expiresAt->toIso8601String())).getTime();
             const x = setInterval(function () {
                 const now = new Date().getTime();
 
@@ -283,31 +296,31 @@
             }
 
             // SnapToken acquired from previous step
-            snap.pay('{{ $pesanProgram->snap_token }}', {
+            snap.pay(@json($pesanProgram->snap_token, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), {
                 // Optional
                 onSuccess: function (result) {
                     /* You may add your own js here, this is just example */
                     // document.getElementById('result-json').innerHTML += JSON.stringify(result, null, 2);
 
-                    // Meta Pixel: Purchase event - pembayaran berhasil
-                    if (typeof fbq !== 'undefined') {
-                        fbq('track', 'Purchase', {
-                            content_name: '{{ $program->title }}',
-                            content_ids: ['{{ $program->id }}'],
-                            content_type: 'product',
-                            value: {{ $pesanProgram->harga }},
-                            currency: 'IDR',
-                            order_id: '{{ $pesanProgram->uuid }}'
-                        });
-                    }
+                    // Meta Pixel: Purchase - pembayaran sukses. Payload (value = harga pesanan, eventID) dari server;
+                    // satu pesanan paling banyak satu Purchase per perangkat (penjaga di metaTrack).
+                    @if (!empty($metaPurchase))
+                    try { window.metaTrack && window.metaTrack(@json($metaPurchase, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)); } catch (e) {}
+                    @endif
+                    // Pembayaran sudah selesai: matikan tombol bayar supaya tidak dibayar/dihitung dua kali.
+                    try {
+                        document.querySelectorAll('#confirm-pay-button, [data-bs-target="#termsModal"]').forEach(function (b) { b.disabled = true; });
+                    } catch (e) {}
 
                     // Google Ads Conversion Event
-                    if (typeof gtag !== 'undefined' && '{{ config('services.google.ads_id') }}' && '{{ config('services.google.ads_conversion_label') }}') {
+                    const googleAdsId = @json(config('services.google.ads_id'));
+                    const googleAdsLabel = @json(config('services.google.ads_conversion_label'));
+                    if (typeof gtag !== 'undefined' && googleAdsId && googleAdsLabel) {
                         gtag('event', 'conversion', {
-                            'send_to': '{{ config('services.google.ads_id') }}/{{ config('services.google.ads_conversion_label') }}',
-                            'value': {{ $pesanProgram->harga }},
+                            'send_to': googleAdsId + '/' + googleAdsLabel,
+                            'value': @json((float) $pesanProgram->harga),
                             'currency': 'IDR',
-                            'transaction_id': '{{ $pesanProgram->uuid }}'
+                            'transaction_id': @json($pesanProgram->uuid)
                         });
                     }
 
@@ -321,7 +334,7 @@
                         },
                         buttonsStyling: false,
                     });
-                    fetch(`{{ route('pay.success', $pesanProgram->uuid) }}`, {
+                    fetch(@json(route('pay.success', $pesanProgram->uuid)), {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -375,4 +388,5 @@
             });
         };
     </script>
+    @endunless
 @endsection

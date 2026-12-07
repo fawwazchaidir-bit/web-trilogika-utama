@@ -15,26 +15,6 @@
   @php
       $isPdfView = isset($is_pdf) && $is_pdf;
 
-      function imgPath($path, $isPdfView) {
-          if ($isPdfView) {
-              // --- LOGIKA BARU: CONVERT KE BASE64 ---
-              // Pastikan path menggunakan public_path yang benar
-              $realPath = public_path($path);
-
-              if (file_exists($realPath)) {
-                  $type = pathinfo($realPath, PATHINFO_EXTENSION);
-                  $data = file_get_contents($realPath);
-                  $base64 = 'data:image/' . $type . ';base64,' . base64_encode($data);
-                  return $base64;
-              } else {
-                  // Jika file tidak ditemukan, return string kosong atau placeholder
-                  // Ini mencegah munculnya kotak X besar error
-                  return '';
-              }
-          }
-          // Jika tampilan web biasa, pakai URL asset()
-          return asset($path);
-      }
   @endphp
 
   <style>
@@ -137,7 +117,7 @@
   <div class="page">
     <div class="content">
         {{-- GUKANAN HELPER imgPath() --}}
-        <img src="{{ imgPath('image/lpkk.png', $isPdfView) }}" class="logo">
+        <img src="{{ \App\Support\CertificateImage::path('image/lpkk.png', $isPdfView) }}" class="logo">
         <div class="title-main">SERTIFIKAT PELATIHAN</div>
         <div class="sertif-no">{{ $esertif->no_sertifikat }}</div>
 
@@ -169,14 +149,14 @@
         {{-- Layout Tanda Tangan Menggunakan Tabel --}}
         <table class="signature-table">
             <tr>
-                <td width="30%"><img src="{{ imgPath('image/certif/lalpk-akre.png', $isPdfView) }}" class="img-lalpk"></td>
+                <td width="30%"><img src="{{ \App\Support\CertificateImage::path('image/certif/lalpk-akre.png', $isPdfView) }}" class="img-lalpk"></td>
                 <td width="40%">
-                    <img src="{{ imgPath('image/certif/ttd.png', $isPdfView) }}" class="img-sign"><br>
+                    <img src="{{ \App\Support\CertificateImage::path('image/certif/ttd.png', $isPdfView) }}" class="img-sign"><br>
                     <div class="sign-name">{{ $direktur_nama }}</div>
                     <div class="sign-title">Direktur Utama</div>
                 </td>
                 {{-- QR CODE: gunakan base64 saat PDF untuk menghindari fetch lambat/blocked --}}
-                <td width="30%"><img src="{{ imgPath('storage/' . $esertif->qr_code_path, $isPdfView) }}" class="img-qr"></td>
+                <td width="30%"><img src="{{ \App\Support\CertificateImage::path('storage/' . $esertif->qr_code_path, $isPdfView) }}" class="img-qr"></td>
             </tr>
         </table>
     </div>
@@ -186,7 +166,7 @@
         <tr>
             <td class="footer-line-td"></td>
             <td class="footer-img-td">
-                <img src="{{ imgPath('image/certif/ornamen.png', $isPdfView) }}" class="footer-img">
+                <img src="{{ \App\Support\CertificateImage::path('image/certif/ornamen.png', $isPdfView) }}" class="footer-img">
             </td>
             <td class="footer-line-td"></td>
         </tr>
@@ -245,7 +225,7 @@
                 </td>
                 <td width="40%">
                     <div style="font-size: 12px; margin-bottom: 5px;">Yogyakarta, {{ \Carbon\Carbon::parse($esertif->tanggal_terbit)->translatedFormat('d F Y') }}</div>
-                    <img src="{{ imgPath('image/certif/ttd.png', $isPdfView) }}" class="img-sign" style="width: 130px;"><br>
+                    <img src="{{ \App\Support\CertificateImage::path('image/certif/ttd.png', $isPdfView) }}" class="img-sign" style="width: 130px;"><br>
                     <div class="sign-name">{{ $direktur_nama }}</div>
                     <div class="sign-title">Direktur Utama</div>
                 </td>
@@ -257,7 +237,7 @@
         <tr>
             <td class="footer-line-td"></td>
             <td class="footer-img-td">
-                <img src="{{ imgPath('image/certif/ornamen.png', $isPdfView) }}" class="footer-img">
+                <img src="{{ \App\Support\CertificateImage::path('image/certif/ornamen.png', $isPdfView) }}" class="footer-img">
             </td>
             <td class="footer-line-td"></td>
         </tr>

@@ -136,6 +136,7 @@
                                         <div class="form-section">
                                             <label class="form-label">Harga</label>
                                             <input type="text" name="harga" class="form-control">
+                                            <small class="text-muted d-block mt-1">Isi 0 untuk program gratis: pendaftar langsung terdaftar tanpa pembayaran.</small>
                                         </div>
                                     </div>
 
@@ -184,6 +185,8 @@
                                         </div>
                                     </div>
 
+
+                                    @include('programs._seo_kurikulum', ['program' => null])
 
                                     <div class="col-12">
                                         <div class="form-section">

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\FormAppRequest;
 use App\Models\BuktiPersyaratan;
 use App\Models\DataPekerjaan;
 use App\Models\DataSertifikasi;
@@ -16,6 +17,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 
 class GuestController extends Controller
@@ -40,80 +43,40 @@ class GuestController extends Controller
         }
     }
 
-    public function formAppStore(Request $request)
+    public function formAppStore(FormAppRequest $request)
     {
-        $validate = $request->validate([
-            'nama' => 'required',
-            'alamat' => 'required',
-            'telepon' => 'required',
-            'nik' => 'required',
-            'provinsi' => 'required',
-            'kabupaten' => 'required',
-            'kecamatan' => 'required',
-            'kalurahan' => 'required',
-            'kode_pos' => 'required',
-            'pendidikan' => 'required',
-            'nama_sekolah' => 'required',
-            'jenis_kelamin' => 'required',
-            'tempat_lahir' => 'required',
-            'tanggal_lahir' => 'required',
-            'warga_negara' => 'required',
-        ]);
-        $validate2 = $request->validate([
-            'nama_institusi' => 'nullable|string',
-            'alamat_kantor' => 'nullable|string',
-            'tlp_kantor' => 'nullable|string',
-            'kode_pos_kantor' => 'nullable|string',
-            'fax_kantor' => 'nullable|string',
-            'email_kantor' => 'nullable|string',
-        ]);
-        $validate['user_id'] = auth()->user()->id;
-        $validate2['user_id'] = auth()->user()->id;
-        // dd($validate2);
-        UserData::create($validate);
-        DataPekerjaan::create($validate2);
+        $userId = $request->user()->id;
+
+        UserData::create($request->pribadi() + ['user_id' => $userId]);
+        DataPekerjaan::create($request->pekerjaan() + ['user_id' => $userId]);
+
         return redirect('dashboard')->with('success', 'Data anda berhasil di simpan');
     }
 
-    public function formAppupdate(UserData $userData, Request $request)
+    /**
+     * Update data APL-01 milik user yang sedang login.
+     * Sengaja tidak menerima ID dari URL agar user tidak bisa mengubah
+     * data orang lain (IDOR).
+     */
+    public function formAppUpdate(FormAppRequest $request)
     {
-        // dd($request->all());
-        $dataPekerjaan = DataPekerjaan::where('user_id', auth()->user()->id)->first();
-        $validate = $request->validate([
-            'nama' => 'required',
-            'alamat' => 'required',
-            'telepon' => 'required',
-            'nik' => 'required',
-            'provinsi' => 'required',
-            'kabupaten' => 'required',
-            'kecamatan' => 'required',
-            'kalurahan' => 'required',
-            'kode_pos' => 'required',
-            'pendidikan' => 'required',
-            'nama_sekolah' => 'required',
-            'jenis_kelamin' => 'required',
-            'tempat_lahir' => 'required',
-            'tanggal_lahir' => 'required',
-            'warga_negara' => 'required',
-        ]);
-        $validate2 = $request->validate([
-            'jabatan' => 'nullable|string',
-            'nama_institusi' => 'nullable|string',
-            'alamat_kantor' => 'nullable|string',
-            'tlp_kantor' => 'nullable|string',
-            'kode_pos_kantor' => 'nullable|string',
-            'fax_kantor' => 'nullable|string',
-            'email_kantor' => 'nullable|string',
+        $userId = $request->user()->id;
 
-        ]);
-        $userData->update($validate);
-        $dataPekerjaan->update($validate2);
+        UserData::where('user_id', $userId)->firstOrFail()
+            ->update($request->pribadi());
+
+        DataPekerjaan::updateOrCreate(
+            ['user_id' => $userId],
+            $request->pekerjaan()
+        );
+
         return redirect('dashboard')->with('success', 'Data Anda berhasil di update');
     }
 
     public function buktiPersyaratan()
     {
-        $datas = BuktiPersyaratan::where('user_id', auth()->user()->id)->get();
+        // Dikunci per type agar view tidak bergantung pada urutan/jumlah baris
+        $datas = BuktiPersyaratan::where('user_id', auth()->user()->id)->get()->keyBy('type');
 
         $inputs = collect(
             [
@@ -159,79 +122,71 @@ class GuestController extends Controller
         }
     }
 
+    /**
+     * Jenis berkas persyaratan yang sah (sama dengan koleksi $inputs di buktiPersyaratan()).
+     */
+    private const TYPE_BUKTI_PERSYARATAN = ['ijazah', 'sk_kerja', 'ktp', 'foto', 'cv'];
+
     public function buktiPersyaratanStore(Request $request)
     {
-        $request->validate([
-            'type' => 'required|array',
-            'type.*' => 'required|string',
-            'file' => 'required|array',
-            'file.*' => 'mimes:pdf,jpg,png|max:1024',
-        ]);
+        $this->simpanBuktiPersyaratan($request);
 
-        $files = $request->file;
-        $types = $request->type;
-        // dd($files);
-        foreach ($types as $key => $type) {
-            // $files[$key]->storeAs('private/bukti_persyaratan', $files[$key]->getClientOriginalName());
-            if (isset($files[$key])) {
-                $file = $files[$key];
-                $fileName = Carbon::now()->format('YmdHis') . '_' . $files[$key]->getClientOriginalName();
-                $path = Storage::disk('private')->putFileAs('bukti_persyaratan/' . $type, $file, $fileName);
-                BuktiPersyaratan::create([
-                    'user_id' => auth()->user()->id,
-                    'path' => $path,
-                    'type' => $type,
-                ]);
-            } else {
-                BuktiPersyaratan::create([
-                    'user_id' => auth()->user()->id,
-                    'path' => null,
-                    'type' => $type,
-                ]);
-            }
-        }
         return redirect('dashboard')->with('success', 'Data Anda berhasil di simpan');
     }
 
     public function buktiPersyaratanUpdate(Request $request)
     {
-        $buktiPersyaratan = BuktiPersyaratan::where('user_id', auth()->user()->id)->get();
-        // dd($buktiPersyaratan);
+        $this->simpanBuktiPersyaratan($request);
+
+        return redirect('dashboard')->with('success', 'Data Anda berhasil di update');
+    }
+
+    /**
+     * Simpan/ganti berkas persyaratan milik user yang login (dipakai store & update).
+     *
+     * - 'type' wajib ada di whitelist (tidak pernah jadi nama folder dari input bebas).
+     * - satu record per (user_id, type) via firstOrNew; tidak ada pencocokan lewat indeks.
+     * - file disimpan lewat store() ke disk 'private' dengan nama acak (bukan nama asli klien).
+     * - file lama dihapus hanya setelah file baru berhasil tersimpan.
+     * - type tanpa file tetap dibuatkan record (path null) bila belum ada, sama seperti
+     *   perilaku lama, agar halaman edit tetap menampilkan seluruh jenis berkas.
+     */
+    private function simpanBuktiPersyaratan(Request $request): void
+    {
         $request->validate([
             'type' => 'required|array',
-            'type.*' => 'required|string',
+            'type.*' => ['required', 'string', 'distinct', Rule::in(self::TYPE_BUKTI_PERSYARATAN)],
             'file' => 'required|array',
-            'file.*' => 'mimes:pdf,jpg,png|max:1024',
+            'file.*' => 'nullable|file|mimes:pdf,jpg,png|max:1024',
         ]);
-        $files = $request->file;
-        $types = $request->type;
-        foreach ($types as $key => $type) {
-            if (isset($files[$key])) {
-                $file = $files[$key];
-                $fileExist = $buktiPersyaratan[$key]->path ?? 'null';
-                if (Storage::disk('private')->exists($fileExist)) {
-                    Storage::disk('private')->delete($buktiPersyaratan[$key]->path);
-                }
-                $fileName = Carbon::now()->format('YmdHis') . '_' . $files[$key]->getClientOriginalName();
-                $path = Storage::disk('private')->putFileAs('bukti_persyaratan/' . $type, $file, $fileName);
 
-                if ($buktiPersyaratan[$key]->path == null) {
-                    $path = Storage::disk('private')->putFileAs('bukti_persyaratan/' . $type, $file, $fileName);
-                    BuktiPersyaratan::where('user_id', auth()->user()->id)
-                        ->where('type', $type)
-                        ->update([
-                            'path' => $path,
-                        ]);
-                } else {
-                    BuktiPersyaratan::where('user_id', auth()->user()->id)
-                        ->where('type', $type)
-                        ->update([
-                            'path' => $path,
-                        ]);
+        $userId = $request->user()->id;
+
+        foreach ($request->input('type') as $i => $type) {
+            $record = BuktiPersyaratan::firstOrNew(['user_id' => $userId, 'type' => $type]);
+            $file = $request->file("file.$i");
+
+            if ($file) {
+                $pathBaru = $file->store('bukti_persyaratan/' . $type, 'private');
+
+                if ($pathBaru === false) {
+                    throw ValidationException::withMessages([
+                        "file.$i" => 'Berkas gagal disimpan, silakan coba lagi.',
+                    ]);
                 }
+
+                $pathLama = $record->path;
+                $record->path = $pathBaru;
+                $record->save();
+
+                if ($pathLama && $pathLama !== $pathBaru) {
+                    Storage::disk('private')->delete($pathLama);
+                }
+            } elseif (! $record->exists) {
+                $record->path = null;
+                $record->save();
             }
         }
-        return redirect('dashboard')->with('success', 'Data Anda berhasil di update');
     }
 
     public function allSertifikasi()
@@ -245,12 +200,12 @@ class GuestController extends Controller
         $data = DataSertifikasi::where('user_id', auth()->user()->id)->first();
         // dd($data);
         if ($data == null) {
-            $schemas = Schema::with('unitKompetensis')->where('id', $id)->first();
+            $schemas = Schema::with('unitKompetensis')->where('id', $id)->firstOrFail();
             return view('guest.show_sertifikasi', compact('schemas'));
         } else if ($data->status == 'daftar') {
             return redirect('dashboard')->with('success', 'anda sudah mendaftar sertifikasi tunggu konfirmasi dari admin');
         } else {
-            $schemas = Schema::with('unitKompetensis')->where('id', $id)->first();
+            $schemas = Schema::with('unitKompetensis')->where('id', $id)->firstOrFail();
             return view('guest.show_sertifikasi', compact('schemas'));
         }
     }
@@ -258,16 +213,20 @@ class GuestController extends Controller
     public function daftarSertifikasi(Request $request)
     {
         $sertifikasi = $request->validate([
-            'tujuan' => 'required',
+            'tujuan' => 'required|string|max:255',
+            'schema_id' => ['required', 'integer', Rule::exists('schemas', 'id')->whereNull('deleted_at')],
         ]);
 
-        $sertifikasi['user_id'] = auth()->user()->id;
-        $sertifikasi['schema_id'] = $request->schema_id;
-        $sertifikasi['status'] = 'daftar';
+        // Ambil schema sesuai id yang dipilih (bukan schema pertama di tabel)
+        $schema = Schema::findOrFail($sertifikasi['schema_id']);
 
-        $schema = Schema::findOrFail($request->schema_id)->first();
         // dd($sertifikasi);
-        DataSertifikasi::create($sertifikasi);
+        // Pemilik & status ditentukan server (bukan $fillable), jadi forceFill.
+        $dataSertifikasi = new DataSertifikasi($sertifikasi);
+        $dataSertifikasi->forceFill([
+            'user_id' => auth()->user()->id,
+            'status' => 'daftar',
+        ])->save();
         return redirect('dashboard')->with('success', 'berhasil mendaftar sertifikasi ' . $schema->judul);
     }
 

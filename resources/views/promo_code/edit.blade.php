@@ -77,7 +77,7 @@
                     <hr style="border: 2px solid #94bde9;">
                 </div>
                 <div class="card-body">
-                    <form action="{{ route('promo-code.update', $promoCode->id) }}" method="POST" id="promoForm">
+                    <form action="{{ route('admin.promo-code.update', $promoCode->id) }}" method="POST" id="promoForm">
                         @csrf
                         @method('PUT')
 
@@ -268,7 +268,7 @@
                             <button type="submit" class="btn btn-primary">
                                 <i class="bi bi-save"></i> Update
                             </button>
-                            <a href="{{ route('promo-code.index') }}" class="btn btn-secondary">
+                            <a href="{{ route('admin.promo-code.index') }}" class="btn btn-secondary">
                                 <i class="bi bi-arrow-left"></i> Kembali
                             </a>
                         </div>

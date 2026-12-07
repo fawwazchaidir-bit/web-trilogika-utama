@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 use Spatie\Permission\Models\Role;
@@ -15,11 +16,17 @@ class UserController extends Controller
     public function index()
     {
         if(request()->ajax()){
-            $users = User::with('roles')->orderBy('created_at','desc');
-            $number = 1;
-            return datatables()->of($users)
-            ->addColumn('DT_RowIndex', function() use (&$number) {
-                return $number++;
+            $users = User::with('roles')->select('users.*');
+            return datatables()->eloquent($users)
+            ->addIndexColumn()
+            // Whitelist (bukan blacklist): hanya kolom yang tampil yang boleh dicari, sehingga
+            // password/remember_token tidak bisa dijadikan oracle lewat nama berprefiks (users.password)
+            ->whitelist(['name', 'email'])
+            ->order(function ($q) {
+                DataTableOrder::apply($q, [
+                    'name' => 'users.name $1',
+                    'email' => 'users.email $1',
+                ], 'users.created_at desc, users.id desc');
             })
             ->addColumn('role', function ($row) {
                 $roles = $row->getRoleNames();
@@ -89,9 +96,7 @@ class UserController extends Controller
      */
     public function store(Request $request)
     {
-        if (!auth()->user()->hasRole('super-admin')) {
-            return redirect()->back()->with('error', 'Unauthorized');
-        }
+        $this->authorize('create', User::class);
 
         $request->validate([
             'name' => 'required|string|max:255',
@@ -108,7 +113,7 @@ class UserController extends Controller
 
         $user->assignRole($request->role);
 
-        return redirect()->route('user.index')->with('success', 'User berhasil ditambahkan');
+        return redirect()->route('admin.user.index')->with('success', 'User berhasil ditambahkan');
     }
 
     /**
@@ -125,6 +130,7 @@ class UserController extends Controller
     public function edit(string $id)
     {
         $user = User::findOrFail($id);
+        $this->authorize('update', $user);
         $role = $user->getRoleNames()->first() ?? '';
         return response()->json([
             'data' => [
@@ -142,13 +148,7 @@ class UserController extends Controller
     public function update(Request $request, string $id)
     {
         $user = User::findOrFail($id);
-        $isSuperAdmin = auth()->user()->hasRole('super-admin');
-        $isAdmin = auth()->user()->hasRole('admin');
-        
-        $currentRole = $user->getRoleNames()->first() ?? '';
-        if ($isAdmin && !$isSuperAdmin && $currentRole === 'super-admin') {
-            return redirect()->back()->with('error', 'Unauthorized');
-        }
+        $this->authorize('update', $user);
 
         $request->validate([
             'name' => 'required|string|max:255',
@@ -163,7 +163,7 @@ class UserController extends Controller
         }
         $user->save();
 
-        return redirect()->route('user.index')->with('success', 'Data user berhasil diperbarui');
+        return redirect()->route('admin.user.index')->with('success', 'Data user berhasil diperbarui');
     }
 
     /**
@@ -171,6 +171,7 @@ class UserController extends Controller
      */
     public function destroy(User $user)
     {
+        $this->authorize('delete', $user);
         $user->delete();
         return redirect()->back()->with('success', 'data berhasil di hapus');
     }
@@ -210,19 +211,25 @@ class UserController extends Controller
     public function getUsers(){
         if (request()->ajax()) {
             $role = Role::findById('2');
-            $users = User::role($role->name)->orderBy('created_at','desc')->get();
+            $users = User::role($role->name)->select('users.*');
 
-            $counter = 1;
-            return datatables()->of($users)
-                ->addColumn('DT_RowIndex',  function() use (&$counter){
-                    return $counter++;
+            return datatables()->eloquent($users)
+                ->addIndexColumn()
+                // Whitelist (bukan blacklist): hanya kolom yang tampil yang boleh dicari, sehingga
+            // password/remember_token tidak bisa dijadikan oracle lewat nama berprefiks (users.password)
+            ->whitelist(['name', 'email'])
+                ->order(function ($q) {
+                    DataTableOrder::apply($q, [
+                        'name' => 'users.name $1',
+                        'email' => 'users.email $1',
+                    ], 'users.created_at desc, users.id desc');
                 })
                 ->addColumn('action', function ($row) {
                     
                     $button ='
                     <a href="javascript:void(0)" id="btn-edit-post" class="btn icon btn-success btn-edit" data-id=' .$row->id.'><i class="bi bi-pencil"></i></a>
                     <a href="" class="btn icon btn-danger" onclick="deleteUser('.$row->id.')"><i class="bi bi-trash"></i></a>
-                    <a href="'.route('unit-kompetensi.index',$row->id).'" class="btn icon btn-primary">UK</a>
+                    <a href="'.route('admin.unit-kompetensi.index',$row->id).'" class="btn icon btn-primary">UK</a>
                     ';
                     return new HtmlString($button);
                 })

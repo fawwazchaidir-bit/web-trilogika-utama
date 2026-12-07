@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Article;
+use App\Support\ImageOptimizer;
 use App\Models\Tag;
+use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Yajra\DataTables\Facades\DataTables;
 use Illuminate\Support\HtmlString;
@@ -17,17 +19,20 @@ class ArticleController extends Controller
     public function index()
     {
         if (request()->ajax()) {
-            $articles = Article::orderBy('created_at','desc');
-            $counter = 1;
-            return datatables()->of($articles)
-                ->addColumn('DT_RowIndex',  function() use (&$counter){
-                    return $counter++;
+            $articles = Article::select('articles.*');
+            return datatables()->eloquent($articles)
+                ->addIndexColumn()
+                ->blacklist(['DT_RowIndex'])
+                ->order(function ($q) {
+                    DataTableOrder::apply($q, [
+                        'title' => 'articles.title $1',
+                    ], 'articles.created_at desc, articles.id desc'); // terbaru di atas
                 })
                 ->addColumn('image', function ($row) {
                     return '<img src="' . asset("image/article/" . $row->image) . '" alt="Image" width="100" height="100">';
                 })
                 ->addColumn('action', function ($row) {
-                    $button = '<a href="'.route('article.edit',$row->id).'" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>
+                    $button = '<a href="'.route('admin.article.edit',$row->id).'" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>
                     <a href="" class="btn btn-sm btn-danger" onclick="deletePost('.$row->id.')"><i class="bi bi-trash"></i></a>
                     ';
                     return new HtmlString($button);
@@ -59,22 +64,26 @@ class ArticleController extends Controller
             'title' => 'required',
             'content' => 'required',
             'image' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048',
+            'meta_title' => 'nullable|string|max:60',
+            'meta_description' => 'nullable|string|max:160',
+            'image_alt' => 'nullable|string|max:255',
         ]);
-
-        // $newFileName = $date . '_' . $request->file('image')->getClientOriginalName();
-        // $request->file('image')->storeAs('public/images/article', $newFileName);
 
         if ($request->hasFile('image')) {
             $file = $request->file('image');
-            $fileName = $date . '_' . $file->getClientOriginalName();
+            $fileName = $date . '_' . $file->hashName();
             $filePath = public_path() . '/image/article/'; 
             $file->move($filePath, $fileName);
+            ImageOptimizer::optimizeAfterResponse($filePath . $fileName);
         }
 
         $article = Article::create([
             'title' => $validatedData['title'],
             'content' => $validatedData['content'],
             'image' => $fileName,
+            'meta_title' => $validatedData['meta_title'] ?? null,
+            'meta_description' => $validatedData['meta_description'] ?? null,
+            'image_alt' => $validatedData['image_alt'] ?? null,
         ]);
 
         // tag article
@@ -96,7 +105,7 @@ class ArticleController extends Controller
             }
         }
        
-        return redirect()->route('article.index')->with('success', 'Program berhasil ditambahkan');
+        return redirect()->route('admin.article.index')->with('success', 'Program berhasil ditambahkan');
     }
 
     /**
@@ -142,16 +151,23 @@ class ArticleController extends Controller
             'content' => 'required',
             'created_at' => 'required',
             'image' => 'image|mimes:jpeg,png,jpg,gif|max:2048',
+            'meta_title' => 'nullable|string|max:60',
+            'meta_description' => 'nullable|string|max:160',
+            'image_alt' => 'nullable|string|max:255',
         ]);
 
 
         if ($request->hasFile('image')) {
-            $image = $request->file();
-            if (file_exists(public_path('image/article/' . $article->image))) {
+            $image = $request->file('image');
+            // Kolom image NOT NULL (bisa string kosong): tanpa cek ini path menunjuk
+            // ke folder, file_exists() true, lalu unlink() folder -> error 500.
+            if ($article->image && is_file(public_path('image/article/' . $article->image))) {
+                ImageOptimizer::forget(public_path('image/article/' . $article->image));
                 unlink(public_path('image/article/' . $article->image));
             }
-            $newImage = $date . '_' . $image->getClientOriginalName();
+            $newImage = $date . '_' . $image->hashName();
             $image->move(public_path('image/article'), $newImage);
+            ImageOptimizer::optimizeAfterResponse(public_path('image/article/' . $newImage));
             $validatedData['image'] = $newImage;
         } else {
             $validatedData['image'] = $article->image;
@@ -159,7 +175,7 @@ class ArticleController extends Controller
 
         $article->slug = null;
         $article->update($validatedData);
-        return redirect()->route('article.index')->with('success', 'Artikel berhasil diperbarui');
+        return redirect()->route('admin.article.index')->with('success', 'Artikel berhasil diperbarui');
     }
 
     /**
@@ -172,7 +188,8 @@ class ArticleController extends Controller
         //     Storage::disk('public')->delete('images/article/' . $article->image);
         // }
 
-        if (file_exists(public_path('image/article/' . $article->image))) {
+        if ($article->image && is_file(public_path('image/article/' . $article->image))) {
+            ImageOptimizer::forget(public_path('image/article/' . $article->image));
             unlink(public_path('image/article/' . $article->image));
         }
         $article->delete();

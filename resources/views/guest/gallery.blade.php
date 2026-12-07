@@ -15,6 +15,7 @@
             margin-bottom: 48px;
         }
 
+        .gallery-title h1,
         .gallery-title h2 {
             font-weight: 700;
         }
@@ -82,7 +83,7 @@
                 <p>Galery kegiatan trilogika edutama</p>
             </div> --}}
             <div class="gallery-title" data-aos="fade-up">
-                <h2>Galeri</h2>
+                <h1>Galeri</h1>
                 <p>Galeri portofolio kegiatan trilogika edutama</p>
                 <div class="gallery-divider"></div>
             </div>
@@ -112,7 +113,7 @@
                         <div class="col-lg-4 col-md-6 col-sm-6">
                             <div class="gallery-card">
                                 <div class="gallery-img">
-                                    <img src="{{ asset('image/portofolio/' . $item->image) }}" alt="{{ $item->title }}">
+                                    <img src="{{ img_url('image/portofolio/' . $item->image) }}" alt="{{ filled($item->image_alt) ? $item->image_alt : $item->title }}" loading="lazy" decoding="async">
                                 </div>
                                 <div class="gallery-caption">
                                     {{ $item->title }}

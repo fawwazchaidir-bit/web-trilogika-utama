@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
+use App\Support\ImageOptimizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\File;
@@ -30,13 +31,15 @@ class CategoryController extends Controller
             'name' => 'required|string|max:255',
             'parent_id' => 'nullable|exists:categories,id',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
+            'meta_title' => 'nullable|string|max:60',
+            'meta_description' => 'nullable|string|max:160',
         ]);
         $data['slug'] = Str::slug($data['name']);
 
         // Handle image upload
         if ($request->hasFile('image')) {
             $image = $request->file('image');
-            $imageName = time() . '_' . Str::slug($data['name']) . '.' . $image->getClientOriginalExtension();
+            $imageName = time() . '_' . Str::slug($data['name']) . '.' . $image->guessExtension();
             
             // Ensure directory exists
             $destinationPath = public_path('image/category');
@@ -45,6 +48,8 @@ class CategoryController extends Controller
             }
             
             $image->move($destinationPath, $imageName);
+            
+            ImageOptimizer::optimizeAfterResponse($destinationPath . '/' . $imageName);
             $data['image'] = $imageName;
         }
 
@@ -64,6 +69,8 @@ class CategoryController extends Controller
             'name' => 'required|string|max:255',
             'parent_id' => 'nullable|exists:categories,id',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
+            'meta_title' => 'nullable|string|max:60',
+            'meta_description' => 'nullable|string|max:160',
         ]);
         $data['slug'] = Str::slug($data['name']);
 
@@ -78,6 +85,7 @@ class CategoryController extends Controller
             if ($category->image) {
                 $oldImagePath = public_path('image/category/' . $category->image);
                 if (File::exists($oldImagePath)) {
+                    ImageOptimizer::forget($oldImagePath);
                     File::delete($oldImagePath);
                 }
             }
@@ -89,12 +97,13 @@ class CategoryController extends Controller
             if ($category->image) {
                 $oldImagePath = public_path('image/category/' . $category->image);
                 if (File::exists($oldImagePath)) {
+                    ImageOptimizer::forget($oldImagePath);
                     File::delete($oldImagePath);
                 }
             }
             
             $image = $request->file('image');
-            $imageName = time() . '_' . Str::slug($data['name']) . '.' . $image->getClientOriginalExtension();
+            $imageName = time() . '_' . Str::slug($data['name']) . '.' . $image->guessExtension();
             
             // Ensure directory exists
             $destinationPath = public_path('image/category');
@@ -103,6 +112,8 @@ class CategoryController extends Controller
             }
             
             $image->move($destinationPath, $imageName);
+            
+            ImageOptimizer::optimizeAfterResponse($destinationPath . '/' . $imageName);
             $data['image'] = $imageName;
         }
 
@@ -123,6 +134,7 @@ class CategoryController extends Controller
         if ($category->image) {
             $imagePath = public_path('image/category/' . $category->image);
             if (File::exists($imagePath)) {
+                ImageOptimizer::forget($imagePath);
                 File::delete($imagePath);
             }
         }

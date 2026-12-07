@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\PromoCode;
+use App\Models\User;
+use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -14,10 +16,27 @@ class PromoCodeController extends Controller
     public function index()
     {
         if (request()->ajax()) {
-            $data = PromoCode::with(['creator'])->orderBy('created_at', 'desc');
-            
+            // select('promo_codes.*'): hanya kolom tabel sendiri (join relasi tidak boleh membawa users.* / hash password)
+            $data = PromoCode::with(['creator'])->select('promo_codes.*');
+
             return DataTables::of($data)
                 ->addIndexColumn()
+                // Whitelist: hanya kolom yang tampil yang boleh dicari (hash password pembuat tidak boleh jadi oracle)
+                ->whitelist(['code', 'name', 'value', 'expired_at', 'used_count', 'is_active', 'creator.name'])
+                // Urutan lewat subquery (bukan join users), hanya kolom yang tampil
+                ->order(function ($q) {
+                    DataTableOrder::apply($q, [
+                        'code' => 'promo_codes.code $1',
+                        'name' => 'promo_codes.name $1',
+                        'value' => 'promo_codes.value $1',
+                        'expired_at' => 'promo_codes.expired_at $1',
+                        'used_count' => 'promo_codes.used_count $1',
+                        'is_active' => 'promo_codes.is_active $1',
+                        'creator.name' => function ($q, $dir) {
+                            $q->orderBy(User::select('name')->whereColumn('users.id', 'promo_codes.created_by')->limit(1), $dir);
+                        },
+                    ], 'promo_codes.created_at desc, promo_codes.id desc');
+                })
                 ->addColumn('value_formatted', function ($row) {
                     if ($row->is_percentage) {
                         return number_format($row->value, 0) . '%';
@@ -47,7 +66,7 @@ class PromoCodeController extends Controller
                     return $row->creator->name ?? '-';
                 })
                 ->addColumn('action', function ($row) {
-                    $editBtn = '<a href="' . route('promo-code.edit', $row->id) . '" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>';
+                    $editBtn = '<a href="' . route('admin.promo-code.edit', $row->id) . '" class="btn btn-sm btn-warning"><i class="bi bi-pencil"></i></a>';
                     $deleteBtn = '<button type="button" class="btn btn-sm btn-danger" onclick="deletePromo(' . $row->id . ')"><i class="bi bi-trash"></i></button>';
                     return '<div class="btn-group">' . $editBtn . $deleteBtn . '</div>';
                 })
@@ -101,7 +120,7 @@ class PromoCodeController extends Controller
             $promoCode->programs()->sync($request->programs);
         }
 
-        return redirect()->route('promo-code.index')
+        return redirect()->route('admin.promo-code.index')
             ->with('success', 'Kode promo berhasil dibuat');
     }
 
@@ -148,7 +167,7 @@ class PromoCodeController extends Controller
         // Sync programs
         $promoCode->programs()->sync($request->programs ?? []);
 
-        return redirect()->route('promo-code.index')
+        return redirect()->route('admin.promo-code.index')
             ->with('success', 'Kode promo berhasil diupdate');
     }
 
@@ -163,7 +182,7 @@ class PromoCodeController extends Controller
             return response()->json(['success' => 'Kode promo berhasil dihapus']);
         }
 
-        return redirect()->route('promo-code.index')
+        return redirect()->route('admin.promo-code.index')
             ->with('success', 'Kode promo berhasil dihapus');
     }
 

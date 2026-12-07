@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
+Route::middleware(['noindex', 'auth:sanctum'])->get('/user', function (Request $request) {
     return $request->user();
 });
 
@@ -42,10 +42,10 @@ Route::prefix('lms')->middleware(ValidateApiKey::class)->group(function () {
 });
 
 // Public endpoint - validate certificate by UUID (no auth required)
-Route::get('/lms/certificates/validate/{uuid}', [\App\Http\Controllers\API\LmsCertificateController::class, 'validateCertificate']);
+Route::get('/lms/certificates/validate/{uuid}', [\App\Http\Controllers\API\LmsCertificateController::class, 'validateCertificate'])->middleware('noindex');
 
 // LMS Webhook - receive course updates from LMS (secured by X-LMS-Signature header)
-Route::post('/webhooks/lms/course-update', [\App\Http\Controllers\Api\LmsWebhookController::class, 'handleCourseUpdate']);
+Route::post('/webhooks/lms/course-update', [\App\Http\Controllers\API\LmsWebhookController::class, 'handleCourseUpdate']);
 
 // Midtrans HTTP Notification (webhook). Diverifikasi dengan signature_key,
 // lalu status diambil ulang dari API Midtrans. Tanpa CSRF/session.

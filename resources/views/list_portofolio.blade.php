@@ -161,7 +161,7 @@
         <div class="row">
             <div class="col-lg-12">
                 <h6>&nbsp;</h6>
-                <h2>&nbsp;</h2>
+                <div class="h2">&nbsp;</div>
             </div>
         </div>
     </div>
@@ -174,7 +174,7 @@
             <div class="col-md-4">
                 <div class="tiles">
                     <a href="{{route('portofolio.slug',$porto->slug)}}" class="thumbnail tile">
-                        <img src="{{asset('image/portofolio/'.$porto->image)}}" style="height: 40vh; object-fit: cover;">
+                        <img src="{{ img_url('image/portofolio/'.$porto->image) }}" style="height: 40vh; object-fit: cover;" alt="{{ filled($porto->image_alt) ? $porto->image_alt : $porto->title }}" loading="lazy" decoding="async">
                         <div class="details">
                             <span class="title">{{$porto->title}}</span>
                             <span class="info">{!! strip_tags(Str::words($porto->content,'10','...')) !!}</span>

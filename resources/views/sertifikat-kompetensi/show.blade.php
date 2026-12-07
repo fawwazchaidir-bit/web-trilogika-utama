@@ -20,22 +20,24 @@
                     <h5 class="card-title">{{ $sertifikat->no_sertifikat }}</h5>
                     <div>
                             @if($sertifikat->status == 'published')
-                                <a href="{{ route('sertifikat-kompetensi.preview', $sertifikat->id) }}"
+                                <a href="{{ route('admin.sertifikat-kompetensi.preview', $sertifikat->id) }}"
                                    class="btn btn-success"
                                    target="_blank">
                                     <i class="bi bi-file-earmark-text"></i> Preview
                                 </a>
-                                <a href="{{ route('sertifikat-kompetensi.download', $sertifikat->id) }}"
+                                <a href="{{ route('admin.sertifikat-kompetensi.download', $sertifikat->id) }}"
                                    class="btn btn-primary">
                                     <i class="bi bi-download"></i> Download PDF
                                 </a>
                             @else
                                 <button class="btn btn-secondary" disabled>Draft (Belum Published)</button>
                             @endif
-                        <a href="{{ route('sertifikat-kompetensi.edit', $sertifikat->id) }}"
-                           class="btn btn-warning">
-                            <i class="bi bi-pencil"></i> Edit
-                        </a>
+                        @if($sertifikat->status != 'published' || auth()->user()->hasRole('super-admin'))
+                            <a href="{{ route('admin.sertifikat-kompetensi.edit', $sertifikat->id) }}"
+                               class="btn btn-warning">
+                                <i class="bi bi-pencil"></i> Edit
+                            </a>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -179,7 +181,7 @@
                 </div>
 
                 <div class="mt-4">
-                    <a href="{{ route('sertifikat-kompetensi.index') }}" class="btn btn-secondary">
+                    <a href="{{ route('admin.sertifikat-kompetensi.index') }}" class="btn btn-secondary">
                         <i class="bi bi-arrow-left"></i> Kembali
                     </a>
                 </div>

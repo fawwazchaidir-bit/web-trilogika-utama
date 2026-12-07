@@ -376,7 +376,7 @@
                       </div>
                     <div class="col-12 col-md-5 border">
                       <input type="radio" class="btn-check" name="harga" id="harga2" value="FULL" required>
-                      <label class="btn btn-outline-danger rounded" for="harga2">Rp {{ number_format($program->harga, 0, ',', '.') }} <br><small>FULL PAYMENT</small></label>
+                      <label class="btn btn-outline-danger rounded" for="harga2">{{ $program->harga_label }} <br><small>FULL PAYMENT</small></label>
                     </div>
                     
                   </div>
@@ -386,7 +386,7 @@
                 <div class="row g-2">
                   <div class="d-grid gap-2 col-12 col-md-5">
                     <input type="radio" class="btn-check" name="harga" id="harga2" value="FULL">
-                    <label class="btn btn-outline-danger" for="harga2">Rp {{ number_format($program->harga, 0, ',', '.') }} <br>FULL PAYMENT</label>
+                    <label class="btn btn-outline-danger" for="harga2">{{ $program->harga_label }} <br>FULL PAYMENT</label>
                   </div>
                   @if ($program->harga_dp > 100)
                   <div class="col-12 col-md-2 text-center my-auto pt-2 fw-bold text-danger">

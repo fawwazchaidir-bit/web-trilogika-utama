@@ -157,14 +157,17 @@ h6 {
 
 .header .logo img {
   max-height: 50px;
+  width: auto;
   margin-right: 8px;
 }
 
-.header .logo h1 {
+.header .logo h1,
+.header .logo .sitename {
   font-size: 24px;
   margin: 0;
   font-weight: 700;
   color: var(--heading-color);
+  font-family: var(--heading-font);
 }
 
 @media (max-width: 480px) {
@@ -172,7 +175,8 @@ h6 {
     max-height: 24px;
   }
 
-  .header .logo h1 {
+  .header .logo h1,
+  .header .logo .sitename {
     font-size: 16px;
   }
 }
@@ -822,6 +826,7 @@ section,
   position: relative;
 }
 
+.section-title h1,
 .section-title h2 {
   font-size: 32px;
   font-weight: 700;
@@ -830,6 +835,7 @@ section,
   position: relative;
 }
 
+.section-title h1:after,
 .section-title h2:after {
   content: "";
   position: absolute;

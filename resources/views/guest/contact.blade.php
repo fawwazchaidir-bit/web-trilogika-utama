@@ -1,12 +1,6 @@
 @extends('layouts.front.main')
-@php
-    // Meta Pixel: Contact event untuk halaman kontak/bantuan
-    $metaPixelEvent = 'Contact';
-    $metaPixelData = [
-        'page_type' => 'contact',
-        'page_title' => 'Kontak Kami',
-    ];
-@endphp
+{{-- Meta Pixel: halaman ini hanya mengirim PageView (otomatis). Event `Contact` dikirim dari JS saat pengunjung
+     menekan "Kirim via WhatsApp", bukan saat halaman dibuka dan bukan `Lead` (Lead khusus pendaftaran program). --}}
 @section('content')
     <main class="main">
         <!-- Page Title -->
@@ -27,7 +21,7 @@
         <section id="contact" class="contact section">
 
             <div class="container section-title" data-aos="fade-up">
-                    <h2 class="fw-bold">Hubungi Kami</h2>
+                    <h1 class="fw-bold">Hubungi Kami</h1>
                     <h5>Kami siap membantu Anda. Silakan hubungi kami melalui informasi kontak di bawah atau isi
                                 formulir untuk mengirimkan pesan langsung kepada kami.</h5>
             </div>
@@ -48,7 +42,7 @@
                             <i class="bi bi-telephone flex-shrink-0"></i>
                             <div>
                                 <h3>Hubungi Kami</h3>
-                                <p><a href="tel:+6285701246319">+62 857-0124-6319</a></p>
+                                <p><a href="tel:+{{ phone_number() }}">{{ phone_display() }}</a></p>
                             </div>
                         </div><!-- End Info Item -->
 
@@ -56,14 +50,16 @@
                             <i class="bi bi-envelope flex-shrink-0"></i>
                             <div>
                                 <h3>Email</h3>
-                                <p><a href="mailto:info@trilogikaedutama.id">info@trilogikaedutama.id</a></p>
+                                <p><a href="mailto:{{ config('contact.email') }}">{{ config('contact.email') }}</a></p>
                             </div>
                         </div><!-- End Info Item -->
                     </div>
 
                     <!-- Contact Form -->
                     <div class="col-lg-8">
-                        <form action="#" method="post" class="php-email-form" data-aos="fade-up" data-aos-delay="200">
+                        {{-- Formulir kontak: pesan diteruskan ke WhatsApp admisi (nomor di config/contact.php), sama dengan widget chat.
+                             Sebelumnya action="#" dan tidak ada yang menerima pesan, sehingga lead hilang. --}}
+                        <form id="contactForm" action="{{ wa_url() }}" method="get" target="_blank" data-aos="fade-up" data-aos-delay="200">
                             <div class="row gy-4">
                                 <div class="col-md-6">
                                     <input type="text" name="name" class="form-control" placeholder="Nama Anda"
@@ -82,10 +78,11 @@
                                         required></textarea>
                                 </div>
                                 <div class="col-md-12 text-center">
-                                    <div class="loading">Loading</div>
-                                    <div class="error-message"></div>
-                                    <div class="sent-message">Pesan Anda telah dikirim. Terima kasih!</div>
-                                    <button type="submit" class="btn btn-primary">Kirim Pesan</button>
+                                    <div id="contactSent" class="alert alert-success d-none" role="status">
+                                        WhatsApp dibuka dengan pesan Anda. Tekan <strong>Kirim</strong> di WhatsApp agar tim admisi menerimanya.
+                                        Jika tidak terbuka, <a id="contactSentLink" href="{{ wa_url() }}" target="_blank" rel="noopener">klik di sini</a>.
+                                    </div>
+                                    <button type="submit" class="btn btn-primary"><i class="bi bi-whatsapp me-1"></i> Kirim via WhatsApp</button>
                                 </div>
                             </div>
                         </form>
@@ -106,4 +103,45 @@
         </section><!-- End Maps Section -->
 
     </main>
+@endsection
+
+@section('script')
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var form = document.getElementById('contactForm');
+            if (!form) return;
+            var contactTracked = false;
+
+            form.addEventListener('submit', function (e) {
+                e.preventDefault();
+                if (!form.reportValidity()) return;
+
+                var data = new FormData(form);
+                var pesan = 'Halo Trilogika Edutama!\n\n'
+                    + '*Nama:* ' + data.get('name') + '\n'
+                    + '*Email:* ' + data.get('email') + '\n'
+                    + '*Subjek:* ' + data.get('subject') + '\n\n'
+                    + data.get('message');
+                var url = 'https://wa.me/{{ wa_number() }}?text=' + encodeURIComponent(pesan);
+
+                // Contact (niat menghubungi): yang terukur hanya klik tombol, pesan baru terkirim setelah pengunjung
+                // menekan Kirim di WhatsApp. Sengaja bukan `Lead` supaya optimasi iklan tidak belajar dari klik.
+                // Sekali per pemuatan halaman (klik berulang tidak menggandakan), tanpa data pribadi.
+                if (!contactTracked) {
+                    contactTracked = true;
+                    try {
+                        if (typeof fbq === 'function') {
+                            fbq('track', 'Contact', { content_name: 'Formulir Kontak', content_category: 'contact' },
+                                { eventID: 'Contact:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) });
+                        }
+                    } catch (err) {}
+                }
+
+                document.getElementById('contactSentLink').href = url;
+                document.getElementById('contactSent').classList.remove('d-none');
+                window.open(url, '_blank', 'noopener');
+                form.reset();
+            });
+        });
+    </script>
 @endsection

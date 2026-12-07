@@ -1,0 +1,31 @@
+# ---------------------------------------------------------------------------
+# Proteksi folder upload: file di folder ini hanya boleh disajikan sebagai
+# file statis, tidak pernah dieksekusi sebagai script.
+#
+# Dipakai di:
+#   - storage/app/public/.htaccess  (disalin manual saat deploy, karena
+#     folder storage/ tidak ikut Git; sumbernya file deploy/storage-htaccess)
+#   - public/image/.htaccess        (ikut Git, otomatis ter-deploy)
+#
+# Sengaja HANYA berisi direktif yang aman di shared hosting cPanel.
+# Jangan menambah "Options ..." atau "php_flag ...": banyak hosting menolak
+# direktif itu di .htaccess dan hasilnya error 500 untuk SEMUA gambar di
+# folder ini. Daftar isi folder (Indexes) sudah dimatikan oleh
+# public/.htaccess dan diwarisi folder ini.
+#
+# Setelah dipasang, cek: gambar tetap tampil, dan file uji .php di folder
+# ini mengembalikan 403. Jika gambar jadi error 500, hapus blok mod_mime di
+# bawah (hosting tidak mengizinkan RemoveHandler); blok FilesMatch sudah
+# cukup untuk memblokir akses ke script.
+# ---------------------------------------------------------------------------
+
+# Blokir akses langsung ke script & file konfigurasi
+<FilesMatch "(?i)\.(php[0-9]?|pht|phtml|phar|pl|py|cgi|sh|asp|aspx|jsp|htaccess|htpasswd|ini)$">
+    Require all denied
+</FilesMatch>
+
+# Cabut handler PHP di folder ini (pertahanan lapis kedua)
+<IfModule mod_mime.c>
+    RemoveHandler .php .php3 .php4 .php5 .php7 .php8 .pht .phtml .phar
+    RemoveType .php .php3 .php4 .php5 .php7 .php8 .pht .phtml .phar
+</IfModule>

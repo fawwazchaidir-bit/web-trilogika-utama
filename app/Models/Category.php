@@ -2,18 +2,21 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\TracksSlugHistory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Category extends Model
 {
-    use HasFactory;
+    use HasFactory, TracksSlugHistory;
 
     protected $fillable = [
         'name',
         'slug',
         'parent_id',
         'image',
+        'meta_title',
+        'meta_description',
     ];
 
     protected $appends = ['image_url'];
@@ -46,11 +49,11 @@ class Category extends Model
             
             // Check if file exists in category folder
             if (file_exists(public_path('image/category/' . $this->image))) {
-                return asset('image/category/' . $this->image);
+                return img_url('image/category/' . $this->image);
             }
         }
         
         // Fallback to default image
-        return asset('image/templageimgcategory.jpg');
+        return asset('image/templageimgcategory.webp');
     }
 }

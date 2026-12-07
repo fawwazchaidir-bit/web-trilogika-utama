@@ -26,39 +26,30 @@
                 <div class="search-card p-5">
                     <div class="text-center mb-4">
                         <h2 class="fw-bold">Cari E-Sertifikat</h2>
-                        <p class="text-muted">Masukkan informasi untuk mencari sertifikat Anda</p>
+                        <p class="text-muted">Masukkan nomor sertifikat atau NIK untuk mencari sertifikat Anda</p>
                     </div>
 
                     <form action="{{ route('sertifikat.search') }}" method="GET">
                         <input type="hidden" name="search" value="1">
 
                         <div class="row g-3 mb-4">
-                            <div class="col-md-4">
+                            <div class="col-md-6">
                                 <label for="no_sertifikat" class="form-label">No. Sertifikat</label>
                                 <input type="text"
                                        name="no_sertifikat"
                                        id="no_sertifikat"
                                        class="form-control"
                                        placeholder="SERTIF-2025-00001"
-                                       value="{{ request('no_sertifikat') }}">
+                                       value="{{ is_string(request('no_sertifikat')) ? request('no_sertifikat') : '' }}">
                             </div>
-                            <div class="col-md-4">
-                                <label for="nama_peserta" class="form-label">Nama Peserta</label>
-                                <input type="text"
-                                       name="nama_peserta"
-                                       id="nama_peserta"
-                                       class="form-control"
-                                       placeholder="Nama lengkap"
-                                       value="{{ request('nama_peserta') }}">
-                            </div>
-                            <div class="col-md-4">
+                            <div class="col-md-6">
                                 <label for="nik" class="form-label">NIK</label>
                                 <input type="text"
                                        name="nik"
                                        id="nik"
                                        class="form-control"
                                        placeholder="16 digit NIK"
-                                       value="{{ request('nik') }}">
+                                       value="{{ is_string(request('nik')) ? request('nik') : '' }}">
                             </div>
                         </div>
 
@@ -90,7 +81,7 @@
                                         @foreach($sertifikats as $sertifikat)
                                             <tr>
                                                 <td><strong>{{ $sertifikat->no_sertifikat }}</strong></td>
-                                                <td>{{ $sertifikat->peserta->nama }}</td>
+                                                <td>{{ $sertifikat->peserta->nama ?? '-' }}</td>
                                                 <td>{{ $sertifikat->program->title ?? ($sertifikat->program->nama ?? '-') }}</td>
                                                 <td>{{ $sertifikat->tanggal_terbit->format('d/m/Y') }}</td>
                                                 <td>
@@ -108,6 +99,11 @@
 
                             <div class="mt-3">
                                 {{ $sertifikats->appends(request()->query())->links() }}
+                            </div>
+                        @elseif(!empty($kriteriaKosong))
+                            <div class="alert alert-info">
+                                <i class="bi bi-info-circle"></i>
+                                Masukkan nomor sertifikat atau NIK untuk mencari sertifikat.
                             </div>
                         @else
                             <div class="alert alert-warning">

@@ -110,7 +110,7 @@
                     <hr style="border: 2px solid #94bde9;">
                 </div>
                 <div class="card-body">
-                    <form action="{{ route('referral-code.store') }}" method="POST" id="referralForm">
+                    <form action="{{ route('admin.referral-code.store') }}" method="POST" id="referralForm">
                         @csrf
 
                         @if ($errors->any())
@@ -346,7 +346,7 @@
                             <button type="submit" class="btn btn-primary">
                                 <i class="bi bi-save"></i> Simpan
                             </button>
-                            <a href="{{ route('referral-code.index') }}" class="btn btn-secondary">
+                            <a href="{{ route('admin.referral-code.index') }}" class="btn btn-secondary">
                                 <i class="bi bi-arrow-left"></i> Kembali
                             </a>
                         </div>
@@ -421,7 +421,14 @@
                     // Generate code preview
                     const code = generateCodeFromName(name);
                     $('#codePreview').text(code);
-                    $('#participantInfo').html(`<strong>${name}</strong><br>${email ? email : '-'}<br><small class="opacity-75">${infoText}</small>`);
+                    // Nama/email berasal dari data-* opsi alumni atau input admin: harus lewat .text(), bukan .html()
+                    $('#participantInfo').empty().append(
+                        $('<strong>').text(name),
+                        '<br>',
+                        document.createTextNode(email ? email : '-'),
+                        '<br>',
+                        $('<small class="opacity-75">').text(infoText)
+                    );
                     $('#previewBox').removeClass('d-none');
                 } else {
                     $('#previewBox').addClass('d-none');

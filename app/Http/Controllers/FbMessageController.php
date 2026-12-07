@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\FbAds;
 use App\Models\FbMessage;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -15,12 +16,26 @@ class FbMessageController extends Controller
     public function index()
     {
         if(request()->ajax()){
-            $this->index = 0;
-            // $data = FbMessage::orderBy("created_at","desc")->get();
-            $data = FbMessage::with("fbads")->orderBy("created_at","desc")->get();
-            return datatables()->of($data)
-            ->addColumn("DT_RowIndex", function ($data) {
-                return ++$this->index;
+            // Paging/pencarian/sorting di SQL; tanpa order dari DataTables, terbaru di atas
+            $query = FbMessage::with("fbads")->select('fb_messages.*');
+            if (! request()->has('order')) {
+                $query->orderBy('fb_messages.created_at', 'desc')->orderBy('fb_messages.id', 'desc');
+            }
+
+            return datatables()->eloquent($query)
+            ->addIndexColumn()
+            // Kolom turunan/aksi bukan kolom tabel: jangan dicari/diurutkan di SQL
+            ->blacklist(['DT_RowIndex', 'updated_at', 'action'])
+            // Kolom No. mengikuti urutan bawaan (terbaru di atas), seperti sebelumnya
+            ->orderColumn('DT_RowIndex', 'fb_messages.created_at desc, fb_messages.id desc')
+            ->orderColumn('name', 'fb_messages.name $1, fb_messages.id desc')
+            ->orderColumn('created_at', 'fb_messages.created_at $1, fb_messages.id desc')
+            ->orderColumn('fbads.title', function ($q, $dir) {
+                // Subquery (bukan join) agar tidak bentrok nama kolom
+                $q->orderBy(
+                    FbAds::select('title')->whereColumn('fb_ads.id', 'fb_messages.fbads_id')->limit(1),
+                    $dir
+                )->orderBy('fb_messages.id', 'desc');
             })
                 ->addColumn('created_at', function ($data) {
                 return Carbon::parse($data->created_at)->toDateTimeString()." WIB";
@@ -36,7 +51,7 @@ class FbMessageController extends Controller
             ->addColumn('action', function ($row) {
                 $button = '
                 <div class="btn-group">
-                <a href="https://wa.me/'.$row->no_tlp.'?text=' . urlencode("Halo, Selamat Pagi Bapak/Ibu " . $row->name . ", perkenalkan saya <<Nama CS>> , apakah ada yang bisa kami bantu untuk informasi program " . $row->fbads->title) . '" target="_blank" class="btn icon btn-success" target="_blank"><i class="bi bi-whatsapp"></i></a>';
+                <a href="https://wa.me/'.preg_replace('/\D+/', '', (string) $row->no_tlp).'?text=' . urlencode("Halo, Selamat Pagi Bapak/Ibu " . $row->name . ", perkenalkan saya <<Nama CS>> , apakah ada yang bisa kami bantu untuk informasi program " . $row->fbads?->title) . '" target="_blank" class="btn icon btn-success" target="_blank"><i class="bi bi-whatsapp"></i></a>';
                 if ($row->status == 'uncheck') {
                     $button .= '<a href="#" class="btn icon btn-secondary btn-status" data-id=' . $row->id . '><i class="bi bi-x-circle"></i></a>';
                 } else {
@@ -73,8 +88,9 @@ class FbMessageController extends Controller
      */
     public function show(FbMessage $fbMessage)
     {
-        $data = FbMessage::with("fbads")->get();
-        dd($data);
+        // Tidak ada halaman detail (index memakai DataTables). Sebelumnya method ini
+        // men-dump seluruh tabel lead ke browser; sekarang selalu 404.
+        abort(404);
     }
 
     /**
@@ -106,17 +122,17 @@ class FbMessageController extends Controller
         $fbMessage = FbMessage::find($id);
         // dd($data);
         if ($fbMessage->status == "check") {
-            $fbMessage->update([
+            $fbMessage->forceFill([
                 "status" => "uncheck"
-            ]);
+            ])->save();
             return response()->json([
                 'success' => true,
                 'message' => 'Pesan berhasil di update'
             ]);
         }else{
-            $fbMessage->update([
+            $fbMessage->forceFill([
                 "status" => "check"
-            ]);
+            ])->save();
             return response()->json([
                 'success' => true,
                 'message' => 'Pesan berhasil di update'

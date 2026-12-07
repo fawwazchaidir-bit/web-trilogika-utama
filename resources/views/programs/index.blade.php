@@ -152,6 +152,7 @@
         
         dataTable = $('#dataTable').DataTable({
             processing: true,
+            serverSide: true, // paging, pencarian, dan sorting dikerjakan di SQL
             language: {
                 processing: '<div class="spinner-border spinner-border-sm text-primary" role="status"><span class="visually-hidden">Loading...</span></div> Memuat...',
                 search: 'Cari:',

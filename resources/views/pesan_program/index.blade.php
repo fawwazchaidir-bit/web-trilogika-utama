@@ -74,7 +74,7 @@
     <div class="modal fade text-left" id="default" tabindex="-1" role="dialog" aria-labelledby="myModalLabel1"
         aria-hidden="true">
         <div class="modal-dialog modal-dialog-scrollable" role="document">
-            <form action="{{ route('pesan.program.export') }}" method="POST">
+            <form action="{{ route('admin.pesan-program.export') }}" method="POST">
                 @csrf
                 <div class="modal-content">
                     <div class="modal-header">
@@ -86,11 +86,11 @@
                     <div class="modal-body">
                         <div class="form-group">
                             <label for="start_date">Start Date</label>
-                            <input type="date" name="start_date" class="form-control" id="start_date">
+                            <input type="date" name="start_date" class="form-control" id="start_date" required>
                         </div>
                         <div class="form-group">
                             <label for="end_date">End Date</label>
-                            <input type="date" name="end_date" class="form-control" id="end_date">
+                            <input type="date" name="end_date" class="form-control" id="end_date" required>
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -187,6 +187,7 @@
         $(document).ready(function () {
             var table = $('#tbl_list').DataTable({
                 processing: true,
+                serverSide: true, // paging, pencarian, dan sorting dikerjakan di SQL
                 ordering: true,
                 ajax: {
                     url: '{{ url()->current() }}',
@@ -197,7 +198,9 @@
                 pageLength: 10,
 
                 columns: [{
-                    data: "DT_RowIndex"
+                    data: "DT_RowIndex",
+                    orderable: false,
+                    searchable: false
                 },
                 {
                     data: 'nama'
@@ -224,7 +227,9 @@
                     }
                 },
                 {
-                    data: 'action'
+                    data: 'action',
+                    orderable: false,
+                    searchable: false
                 },
                 ],
 
@@ -243,7 +248,7 @@
                 if (!confirm('Export data pendaftar ini ke tabel peserta?')) return;
 
                 $.ajax({
-                    url: '{{ route("pesan-program.export-to-peserta", [":id"]) }}'.replace(':id', id),
+                    url: '{{ route("admin.pesan-program.export-to-peserta", [":id"]) }}'.replace(':id', id),
                     type: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
@@ -271,7 +276,7 @@
                 if (!confirm('Jadikan peserta ini sebagai Alumni? Akun user akan dibuat/diaktifkan.')) return;
 
                 $.ajax({
-                    url: '{{ route("pesan-program.promote-to-alumni", [":id"]) }}'.replace(':id', id),
+                    url: '{{ route("admin.pesan-program.promote-to-alumni", [":id"]) }}'.replace(':id', id),
                     type: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
@@ -303,42 +308,6 @@
             $(document).on('click', '.btn-konfirmasi', function (event) {
                 event.preventDefault(); // Prevent default action if necessary
                 $(this).toggleClass('active');
-            });
-
-            // Event listener dengan delegasi untuk tombol updateStatusBtn
-            $('#tbl_list tbody').on('click', '.updateStatusBtn', function (event) {
-                event.preventDefault(); // Mencegah tindakan default dari link
-                var id = $(this).data('id');
-
-                // Kirim permintaan AJAX untuk memperbarui status
-                $.ajax({
-                    url: '{{ route("pesan-program.update-status", ":id") }}'.replace(':id', id),
-                    type: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                    },
-                    data: {
-                        _method: 'PATCH' // Menggunakan metode PUT
-                    },
-                    success: function (response) {
-                        // Toggle kelas-kelas untuk tombol
-                        $(this).toggleClass('btn-success btn-secondary');
-                        // Toggle ikon tombol
-                        $(this).find('i').toggleClass('bi-check-square bi-square');
-                        $(this)
-                            .closest('tr')
-                            .find('.status-column')
-                            .text(function (i, text) {
-                                return text === 'paid' ? 'unpaid' : 'paid'
-                            });
-
-                        // Tampilkan pesan sukses atau perbarui tampilan jika perlu
-
-                    }.bind(this), // Mengikat konteks klik tombol
-                    error: function (xhr, status, error) {
-                        console.error('There has been a problem with your AJAX request:', error);
-                    }
-                });
             });
 
         });

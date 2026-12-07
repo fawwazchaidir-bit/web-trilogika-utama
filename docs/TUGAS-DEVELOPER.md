@@ -13,8 +13,8 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 | Fase | Isi | Estimasi | Status |
 |---|---|---|---|
 | **0** | Deploy perbaikan pembayaran otomatis (C1) & kuota promo (C2) | 0,5 hari | ✅ Kode sudah jadi, tinggal deploy & konfigurasi |
-| **1** | Celah kritis sisa: C3, C4, C5, bug namespace LMS, perbaikan test | 2–3 hari | ⏳ Belum |
-| **2** | Hardening (Warning W1–W10) | 4–5 hari | ⏳ Belum |
+| **1** | Celah kritis sisa: C3, C4, C5, bug namespace LMS, perbaikan test | 2–3 hari | ✅ Kode sudah jadi (lihat *Status Fase 1*), tinggal deploy + sisi LMS + rotasi secret |
+| **2** | Hardening (Warning W1–W10) | 4–5 hari | ✅ Kode sudah jadi & teruji (lihat *Status Fase 2*); tinggal deploy + langkah di [`CHECKLIST-TIM.md`](./CHECKLIST-TIM.md) |
 | **3** | Refactor & maintainability (Suggestion S1–S6) | 1–2 minggu | ⏳ Backlog |
 
 ### Keputusan bisnis yang sudah ditetapkan
@@ -132,7 +132,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
      php artisan config:cache
      php artisan view:clear
      ```
-     > `route:cache` baru bisa dijalankan setelah TUGAS 1.4 selesai.
+     > `route:cache` aman dijalankan setelah TUGAS 1.4 (sudah selesai).
   4. **Cron di cPanel** → *Cron Jobs* → tambah (Every Minute):
      ```
      * * * * * cd /home/<user>/<folder-aplikasi> && /usr/local/bin/php artisan schedule:run >> /dev/null 2>&1
@@ -174,6 +174,26 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 ---
 
 ## FASE 1 — Celah Kritis Sisa
+
+### Status Fase 1 (3 Des 2026)
+
+| Tugas | Status | Catatan |
+|---|---|---|
+| 1.1 IDOR APL-01 | ✅ Kode + test | `PATCH /form-app` tanpa ID, `FormAppRequest`, `updateOrCreate` data pekerjaan. Tidak ada fitur admin-edit data peserta saat ini (`UserDataController` kosong & tidak di-route), jadi `UserDataPolicy` belum dibuat. |
+| 1.2 Secret & HMAC LMS | ✅ Kode + test (sisi web utama) | ⏳ Sisi LMS: ikuti [`LMS-WEBHOOK-HMAC.md`](./LMS-WEBHOOK-HMAC.md). ⏳ Rotasi `PESERTA_API_KEY` & `LMS_API_KEY` (manual, di server). |
+| 1.3 Upload & storage | ✅ Kode + test (`.htaccess` perlu dicek di hosting nyata: gambar tampil, `.php` → 403) | Semua upload pakai nama dari server (`hashName()`/`store()`). `public/image/.htaccess` ikut Git; `storage/app/public/.htaccess` disalin dari `deploy/storage-htaccess` saat deploy. Bonus: route `DELETE /admin/program/delete-content-image` sebelumnya tertangkap `destroy` resource → dipindah ke atas. |
+| 1.4 Namespace LMS | ✅ | `route:list` & `route:cache` jalan. |
+| 1.5 Fondasi test & CI | ✅ 69/69 test hijau | `doctrine/dbal` dev, `UserFactory` hash runtime, `.github/workflows/tests.yml`. Test lama yang usang diselaraskan: `RegistrationTest` (role `guest` dibuat di test), `ProgramManagementTest` (nama route `admin.program.*`, jadwal kini dikelola UI terpisah & soft delete). Pint di CI wajib untuk file PHP **baru**; file lama dirapikan di Fase 3 (S4/S5). |
+
+**`.env` production wajib berisi** (hanya `MIDTRANS_SERVER_KEY` yang membuat aplikasi menolak boot jika kosong; sisanya kosong = endpoint terkait 401 + warning log):
+```dotenv
+MIDTRANS_SERVER_KEY=...
+PESERTA_API_KEY=...        # baru, hasil rotasi. Update juga di aplikasi APL & LMS (header X-API-Key)
+LMS_WEBHOOK_SECRET=...     # baru, sama dengan WEB_UTAMA_WEBHOOK_SECRET di LMS
+LMS_API_URL=https://<lms>/api/v1
+LMS_API_KEY=...            # hasil rotasi
+```
+> Isi `.env` **sebelum** `composer install` / `php artisan ...` di production. Jika `MIDTRANS_SERVER_KEY` kosong, semua perintah artisan dan website error `Config midtrans.server_key wajib diisi` (disengaja: pembayaran tidak boleh jalan setengah). `PESERTA_API_KEY` / `LMS_WEBHOOK_SECRET` kosong **tidak** mematikan website; request ke endpoint APL/LMS ditolak 401 dan `laravel.log` memuat warning *belum dikonfigurasi*.
 
 ### TUGAS 1.1 — C3: IDOR pada form APL-01 (`PATCH /form-app/{userData}`)
 - **Prioritas:** 🔴 Critical · **Estimasi:** 2–3 jam
@@ -254,10 +274,10 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
        Agar timestamp ikut terlindungi, tanda tangani `"{$timestamp}.{$body}"` di kedua sisi.
   4. Ganti semua `env('LMS_*')` di `LmsService` dan `ProgramController` menjadi `config('services.lms.*')`.
   5. Generate secret baru (`php -r "echo bin2hex(random_bytes(32));"`), simpan di `.env` kedua aplikasi. **Rotasi** `PESERTA_API_KEY` dan `LMS_API_KEY` yang lama, karena nilai default-nya sempat ada di repository.
-  6. Fail-fast di production, di `AppServiceProvider::boot()`:
+  6. Fail-fast di production, di `AppServiceProvider::boot()`, **hanya untuk `midtrans.server_key`** (keputusan review PR #1: secret integrasi yang kosong cukup membuat endpoint-nya 401 + warning log, jangan mematikan seluruh website):
      ```php
      if ($this->app->isProduction()) {
-         foreach (['midtrans.server_key', 'services.apl.api_key', 'services.lms.webhook_secret'] as $key) {
+         foreach (['midtrans.server_key'] as $key) {
              throw_if(blank(config($key)), \RuntimeException::class, "Config {$key} wajib diisi");
          }
      }
@@ -294,10 +314,12 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
      <FilesMatch "\.(php[0-9]?|phtml|phar|pl|py|cgi|sh)$">
          Require all denied
      </FilesMatch>
-     Options -ExecCGI -Indexes
-     RemoveHandler .php .phtml .phar
-     RemoveType .php .phtml .phar
+     <IfModule mod_mime.c>
+         RemoveHandler .php .phtml .phar
+         RemoveType .php .phtml .phar
+     </IfModule>
      ```
+     > Jangan menambah `Options ...` atau `php_flag ...`: banyak shared hosting menolak direktif itu di `.htaccess` dan seluruh folder jadi error 500 (gambar hilang). `-Indexes` sudah diwarisi dari `public/.htaccess`. Isi final ada di `deploy/storage-htaccess`.
      Karena `storage/` ada di `.gitignore`, file ini **tidak ikut di Git**. Simpan template-nya di `deploy/storage-htaccess` dan salin saat deploy (masukkan ke checklist deploy).
   5. Terapkan pola yang sama di semua upload lain yang masih memakai `getClientOriginalName()`/`getClientOriginalExtension()`:
      ```bash
@@ -346,6 +368,37 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 
 Detail masalah & contoh kode Before/After ada di laporan audit, bagian W1–W10.
 
+### Status Fase 2 (3 Des 2026)
+
+Dikerjakan 6 kelompok paralel, tiap kelompok direview 2 reviewer independen (regresi vs keamanan/DoD) lalu diperbaiki. Hasil gabungan: **272 test lulus**, `route:cache`/`config:cache` aman, tidak ada `env()` di luar `config/`, tidak ada `dd()`/`getClientOriginal`.
+**Semua langkah manual untuk tim (Fase 0+1+2, urut deploy) ada di [`CHECKLIST-TIM.md`](./CHECKLIST-TIM.md).**
+
+| Tugas | Status | Catatan penting |
+|---|---|---|
+| 2.1 Rate limit | ✅ | Form publik 60/menit & 500/jam per IP (awalnya 5/menit & 60/jam; dinaikkan karena peserta seminar/WiFi venue dan kantor klien berbagi satu IP, review PR #2). Pesan 429 kini berbahasa Indonesia, promo 10/menit, sertifikat 30/menit. Validasi kode: tidak ditemukan → generik "Kode tidak valid"; ditemukan → alasan spesifik (kuota penuh/kedaluwarsa/tidak berlaku untuk program/tidak aktif), tetap di bawah throttle 10/menit (review PR #2). **Wajib tentukan `TRUSTED_PROXIES`** (lihat bagian *Syarat Deploy: Reverse Proxy*), dan `CACHE_DRIVER` bukan `array`. |
+| 2.2 Otorisasi | ✅ | Route `/programs/{id}/edit` & `/cek-imagick` dihapus (404). Grup alumni `role:alumni` (admin biasa kini 403 di `/alumni/*`). `UserPolicy` + `authorize` di `UserController` store/edit/update/destroy. |
+| 2.3 Sanitasi HTML | ✅ | `mews/purifier`, sanitasi saat simpan (Program, Article, Portofolio, Surat). Data lama baru bersih setelah `php artisan content:sanitize --force`. Partner.content tidak ikut (bukan WYSIWYG) — lihat risiko di checklist. |
+| 2.4 Pencarian sertifikat | ✅ | Wajib nomor sertifikat (exact) atau NIK, hanya `published`. Kolom pencarian "Nama Peserta" dihapus dari form. **Migrasi `2026_12_03_100000_publish_legacy_issued_e_sertifs`** memulihkan sertifikat lama yang ikut berstatus `draft` saat kolom `status` ditambahkan (hanya yang sudah punya nomor + UUID + tanggal terbit; draft sungguhan tidak tersentuh). |
+| 2.5 Upload berkas | ✅ | `type` whitelist (cocok dengan kenyataan), nama file acak, `firstOrNew` per type, file lama dihapus setelah file baru aman tersimpan. View `bukti_persyaratan_edit` ikut diperbaiki (indeks posisi → per type). |
+| 2.6 DataTables | ✅ | 8 endpoint server-side. Ukur 50.000 baris: halaman admin 17,7 dtk & ±1,6 GB → ~0,06 dtk. **Browser perlu `serverSide: true`** (ditambahkan di 4 view). Belum diuji di MySQL — uji di staging. |
+| 2.7 Sisa `env()` | ✅ | Sudah bersih sejak Fase 1; `config:cache` terverifikasi. |
+| 2.8 Socialite | ✅ | Hanya `google` (tombol GitHub dihapus), state OAuth aktif, tidak ada auto-link ke akun admin, pre-hijacking ditutup (akun lokal belum-terverifikasi yang di-link: password lokal dicabut; pemilik diberi pemberitahuan setelah login Google dan arahan di halaman login; Lupa Password teruji untuk akun ber-password null). |
+| 2.9 Bug kecil | ✅ | `articleSlug`→404, schema sertifikasi per id, `dd()` dibuang, method mati dihapus, `status` & tanggal export divalidasi, redirect destroy valid. |
+| 2.10 Mass assignment | ✅ | `$fillable` eksplisit di 5 model. **Kolom sensitif kini diabaikan diam-diam di production** bila ditulis lewat `create()/update()` — kode di luar repo (seeder, tinker, job) harus pakai `forceFill()`. Guard otomatis aktif di test. |
+
+**Ditemukan reviewer & sudah diperbaiki (jangan sampai hilang saat refactor):**
+- DataTables: blacklist yajra bawaan tertimpa → hash `password` bisa ditebak lewat parameter pencarian. Sekarang pakai `->whitelist([...])` (UserController, DataSertifikasiController).
+- `fb_messages.no_tlp` dirender mentah di atribut `href` → stored XSS dari form publik `/meta/sukses`. Sekarang dinormalkan jadi angka + validasi regex di `metaStore`.
+- Socialite pre-hijacking (lihat 2.8).
+- `daftarSertifikasi`: input array → 500.
+
+**Bug lama yang ditemukan, belum diperbaiki (butuh keputusan, tidak ditebak):**
+- `routes/web.php`: `PesanProgramController@updateStatus` **tidak ada** padahal dipanggil JS di halaman `pesan_program/index` & `webinar_index` (ubah status inline).
+- `routes/web.php`: `/admin/getDataSertifikasi` menunjuk ke `getDataSertifikasi` (yang ada `getDataSertifikasis`).
+- `FbAdsController::update`: `$fileName` tidak terdefinisi saat tidak ada gambar baru; pola `file_exists` yang sama dengan bug artikel.
+- `GET /sertifikat/validasi/{uuid}` tidak memfilter `published` (risiko kecil: UUID acak).
+- Registrasi lokal tidak memverifikasi email (akar masalah pre-hijacking).
+
 | ID | Tugas | File utama | Estimasi | Selesai jika |
 |---|---|---|---|---|
 | 2.1 | **W2 Rate limit** form publik: `pesan-program/store`, `meta/sukses`, `api/promo-code/validate`, `sertifikat/search`. Samakan pesan error promo ("Kode tidak valid"). | `routes/web.php`, `RouteServiceProvider` | 2 jam | Request ke-6/menit dari IP sama → 429 |
@@ -384,11 +437,22 @@ composer install --no-dev --optimize-autoloader
 php artisan migrate --force
 php artisan config:cache
 php artisan view:cache
-php artisan route:cache        # hanya setelah TUGAS 1.4 selesai
-# 3. Salin deploy/storage-htaccess -> storage/app/public/.htaccess  (setelah TUGAS 1.3)
+php artisan route:cache        # aman sejak TUGAS 1.4
+# 3. cp deploy/storage-htaccess storage/app/public/.htaccess
+#    Cek: gambar di /storage/... & /image/... tetap tampil; file uji .php di folder itu -> 403
 # 4. Pastikan cron cPanel "schedule:run" aktif
 # 5. Smoke test: daftar program murah -> bayar -> status otomatis lunas
 ```
+
+## Syarat Deploy: Reverse Proxy & Rate Limit (Fase 2.1)
+
+Semua rate limit (`public-form`, `promo-check`, `sertifikat-search`, login) memakai `$request->ip()` sebagai kunci. Jika produksi berada di belakang reverse proxy (Cloudflare, load balancer, nginx di host lain), IP yang terlihat aplikasi adalah IP proxy, sehingga **semua pengunjung berbagi satu counter** dan pendaftaran sah bisa kena 429.
+
+Sebelum rilis, tim **wajib memastikan topologi produksi**:
+
+- **Tanpa proxy** (cPanel diakses langsung): jangan isi apa pun. `TRUSTED_PROXIES` kosong = header `X-Forwarded-For` dari klien diabaikan.
+- **Di belakang proxy**: isi `.env` dengan IP/CIDR proxy yang dipercaya, dipisah koma, mis. `TRUSTED_PROXIES=173.245.48.0/20,103.21.244.0/22` (daftar resmi Cloudflare: https://www.cloudflare.com/ips/). Jangan pakai `*` kecuali proxy dijamin menimpa `X-Forwarded-For`, karena penyerang bisa memalsukan header untuk menghindari limit.
+- Setelah deploy, cek dari dua jaringan berbeda bahwa limit dihitung per pengunjung (bukan satu counter global). Test: `tests/Feature/Security/TrustedProxiesTest.php`.
 
 ## Aturan Kerja untuk Developer
 
