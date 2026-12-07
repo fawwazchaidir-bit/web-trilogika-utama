@@ -36,26 +36,26 @@
                 
                 <div class="mb-3">
                     <label for="current_password" class="form-label">Password Saat Ini</label>
-                    <input type="password" class="form-control @error('current_password') is-invalid @enderror" 
-                           id="current_password" name="current_password" required>
+                    <x-password-input variant="bootstrap" :class="$errors->has('current_password') ? 'is-invalid' : ''"
+                           id="current_password" name="current_password" autocomplete="current-password" required />
                     @error('current_password')
-                        <div class="invalid-feedback">{{ $message }}</div>
+                        <div class="invalid-feedback d-block">{{ $message }}</div>
                     @enderror
                 </div>
                 
                 <div class="mb-3">
                     <label for="password" class="form-label">Password Baru</label>
-                    <input type="password" class="form-control @error('password') is-invalid @enderror" 
-                           id="password" name="password" required>
+                    <x-password-input variant="bootstrap" :class="$errors->has('password') ? 'is-invalid' : ''"
+                           id="password" name="password" autocomplete="new-password" required />
                     @error('password')
-                        <div class="invalid-feedback">{{ $message }}</div>
+                        <div class="invalid-feedback d-block">{{ $message }}</div>
                     @enderror
                 </div>
                 
                 <div class="mb-3">
                     <label for="password_confirmation" class="form-label">Konfirmasi Password Baru</label>
-                    <input type="password" class="form-control" 
-                           id="password_confirmation" name="password_confirmation" required>
+                    <x-password-input variant="bootstrap"
+                           id="password_confirmation" name="password_confirmation" autocomplete="new-password" required />
                 </div>
                 
                 <button type="submit" class="btn btn-primary">
