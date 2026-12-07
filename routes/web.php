@@ -247,6 +247,7 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'role:adm
         Route::post('sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
         Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->name('surat.publish');
         Route::patch('user/{id}/update-role', [UserController::class, 'updateRole'])->name('user.update-role');
+        Route::post('dashboard/tandai-batal-menggantung', [DashboardController::class, 'tandaiBatalMenggantung'])->name('dashboard.tandai-batal-menggantung');
     });
 });
 
