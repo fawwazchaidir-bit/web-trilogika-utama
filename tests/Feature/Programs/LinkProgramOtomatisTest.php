@@ -130,6 +130,19 @@ test('T2: link kosong atau berspasi lewat model (seeder, command) tetap diisi da
         ->and($tanpaKunci->fresh()->link)->toBe('program-tanpa-kunci');
 });
 
+test('T2: impor seeder (updateOrCreate dengan link kosong) mengisi link dari slug dan tidak bentrok antar program', function () {
+    // ProgramSeeder memakai updateOrCreate dengan 'link' => '' bila data impor tidak punya link; dua program
+    // berlink '' sebelumnya melanggar unique atau menghasilkan link kosong.
+    foreach (['impor-satu', 'impor-dua'] as $slug) {
+        Program::updateOrCreate(
+            ['slug' => $slug],
+            ['title' => ucfirst($slug), 'content' => 'x', 'status' => 'active', 'harga' => 1, 'link' => ''],
+        );
+    }
+
+    expect(Program::orderBy('id')->pluck('link')->all())->toBe(['impor-satu', 'impor-dua']);
+});
+
 test('T2: link dari slug yang sudah dipakai program lain (termasuk yang dihapus) diberi akhiran', function () {
     $buat = fn (string $judul, string $slug, ?string $link = null) => Program::create(array_filter([
         'title' => $judul, 'slug' => $slug, 'link' => $link, 'harga' => 1, 'content' => 'x', 'status' => 'active',
