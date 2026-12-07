@@ -32,6 +32,23 @@ final class LeakedDefaultPasswords
         'trilogika123', 'trilogika1', 'trilogikaedutama', 'trilogikaedutama1', 'edutama123', 'superadmin1',
     ];
 
+    /**
+     * Kata dasar yang pertama dicoba penebak. Password yang hanya berupa salah satu kata ini ditambah angka/simbol
+     * di belakang (Trilogika2026, Qwerty12345, P@ssw0rd!) ikut ditolak, karena daftar COMMON di atas tidak mungkin
+     * mencakup semua kombinasi tahun/angka. Hanya cocok bila SELURUH password = kata dasar + ekor angka/simbol,
+     * jadi frasa panjang yang kebetulan memuat kata ini (Kopi-Admin-Susu-77x) tetap lolos.
+     * Ditulis huruf kecil, tanpa pemisah, dan tanpa leetspeak (lihat kataDasar()).
+     *
+     * @var array<int, string>
+     */
+    private const COMMON_BASES = [
+        'password', 'passwd', 'pass', 'qwerty', 'qwertyuiop', 'asdfgh', 'asdfghjkl', 'zxcvbn', 'zxcvbnm',
+        'admin', 'administrator', 'superadmin', 'root', 'user', 'test', 'login', 'welcome', 'letmein', 'iloveyou',
+        'monkey', 'dragon', 'master', 'secret', 'abc', 'abcd', 'abcde', 'abcdef',
+        'rahasia', 'indonesia', 'bismillah', 'sayang',
+        'trilogika', 'trilogikaedutama', 'edutama',
+    ];
+
     /** Email akun yang dulu dibuat oleh UserSeeder. */
     public const SEEDED_EMAILS = [
         'superadmin@trilogika.id',
@@ -40,8 +57,8 @@ final class LeakedDefaultPasswords
     ];
 
     /**
-     * True bila password (teks asli) ada di daftar bawaan lama atau daftar umum.
-     * Dipakai saat validasi password baru, sebelum di-hash.
+     * True bila password (teks asli) ada di daftar bawaan lama atau daftar umum, atau berpola
+     * kata dasar umum + angka/simbol (lihat COMMON_BASES). Dipakai saat validasi password baru, sebelum di-hash.
      */
     public static function isLeaked(?string $plain): bool
     {
@@ -57,7 +74,20 @@ final class LeakedDefaultPasswords
             }
         }
 
-        return false;
+        return in_array(self::kataDasar($kecil), self::COMMON_BASES, true);
+    }
+
+    /**
+     * Buang ekor angka/simbol, ganti leetspeak yang umum (@ 0 $ 3), lalu buang pemisah (spasi . _ -):
+     * "P@ssw0rd2026!" -> "password", "Trilogika-Edutama-2026" -> "trilogikaedutama".
+     * Hanya ekor yang dibuang; angka di tengah dipertahankan supaya "Pass2026word" tidak ikut tertolak.
+     */
+    private static function kataDasar(string $kecil): string
+    {
+        $tanpaEkor = (string) preg_replace('/[^\p{L}]+$/u', '', $kecil);
+        $tanpaLeet = strtr($tanpaEkor, ['@' => 'a', '0' => 'o', '$' => 's', '3' => 'e']);
+
+        return (string) preg_replace('/[\s._-]+/u', '', $tanpaLeet);
     }
 
     public static function matches(?string $hash): bool
