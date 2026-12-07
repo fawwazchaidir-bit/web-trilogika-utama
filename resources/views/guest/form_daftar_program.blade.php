@@ -197,19 +197,20 @@
                                         <div class="row g-3">
                                             <div class="col-md-6">
                                                 <label class="form-label">Nama Lengkap *</label>
-                                                <input type="text" name="nama" class="form-control"
+                                                <input type="text" name="nama" class="form-control" maxlength="255"
                                                     placeholder="Contoh: Budi Santoso" required>
                                             </div>
 
                                             <div class="col-md-6">
                                                 <label class="form-label">Tempat Lahir *</label>
-                                                <input type="text" name="tempat_lahir" class="form-control"
+                                                <input type="text" name="tempat_lahir" class="form-control" maxlength="255"
                                                     placeholder="Contoh: Jakarta">
                                             </div>
 
                                             <div class="col-md-6">
                                                 <label class="form-label">Tanggal Lahir *</label>
-                                                <input type="date" name="tgl_lahir" class="form-control">
+                                                <input type="date" name="tgl_lahir" class="form-control" min="1940-01-02"
+                                                    max="{{ now()->subDay()->toDateString() }}">
                                             </div>
 
                                             <div class="col-md-6">
@@ -235,7 +236,7 @@
                                         <div class="row g-3">
                                             <div class="col-md-6">
                                                 <label class="form-label">Email *</label>
-                                                <input type="email" name="email" class="form-control"
+                                                <input type="email" name="email" class="form-control" maxlength="255"
                                                     pattern="[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$"
                                                     title="Masukkan email yang valid, contoh: nama@email.com"
                                                     placeholder="Contoh: nama@email.com" required>
@@ -252,7 +253,7 @@
 
                                             <div class="col-12">
                                                 <label class="form-label">Alamat KTP *</label>
-                                                <textarea name="alamat_ktp" class="form-control" rows="2"
+                                                <textarea name="alamat_ktp" class="form-control" rows="2" maxlength="255"
                                                     placeholder="Alamat lengkap (Desa, Kecamatan, Kota/Kab, Prov)"
                                                     required></textarea>
                                             </div>
@@ -268,7 +269,7 @@
                                                         </label>
                                                     </div>
                                                 </div>
-                                                <textarea name="alamat_domisili" class="form-control" rows="2"
+                                                <textarea name="alamat_domisili" class="form-control" rows="2" maxlength="255"
                                                     placeholder="Alamat lengkap (RT/RW, Desa, Kec, Kab, Prov) dan Kode Pos"
                                                     required></textarea>
                                                 <div id="alamatDomisiliHelp" class="form-text">
@@ -302,19 +303,19 @@
 
                                             <div class="col-md-6">
                                                 <label class="form-label">Sekolah / Universitas *</label>
-                                                <input type="text" name="nama_sekolah" class="form-control"
+                                                <input type="text" name="nama_sekolah" class="form-control" maxlength="255"
                                                     placeholder="Contoh: Universitas Gadjah Mada" required>
                                             </div>
 
                                             <div class="col-md-6">
                                                 <label class="form-label">Profesi / Jabatan *</label>
-                                                <input type="text" name="profesi" class="form-control"
+                                                <input type="text" name="profesi" class="form-control" maxlength="255"
                                                     placeholder="Contoh: Manager Operasional / Mahasiswa" required>
                                             </div>
 
                                             <div class="col-md-6">
                                                 <label class="form-label">Perusahaan / Organisasi *</label>
-                                                <input type="text" name="instansi" class="form-control"
+                                                <input type="text" name="instansi" class="form-control" maxlength="255"
                                                     placeholder="Contoh: PT. Maju Bersama / Instansi Pemerintahan" required>
                                             </div>
                                         </div>

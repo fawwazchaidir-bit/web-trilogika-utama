@@ -25,18 +25,22 @@ class StoreRegistrationRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'nama' => 'required',
-            'email' => 'required|email:rfc,dns',
-            'no_hp' => 'required',
-            'tempat_lahir' => 'required',
-            'tgl_lahir' => 'required',
-            'jenis_kelamin' => 'required',
-            'profesi' => 'required',
-            'instansi' => 'required',
-            'alamat_ktp' => 'required',
-            'alamat_domisili' => 'required',
-            'pendidikan' => 'required',
-            'nama_sekolah' => 'required',
+            // Kolom di database varchar(255): isian lebih panjang harus ditolak di sini, bukan
+            // dibiarkan memicu error MySQL "Data too long" (500) yang menghilangkan pendaftaran.
+            'nama' => 'required|string|max:255',
+            'email' => 'required|email:rfc,dns|max:255',
+            'no_hp' => 'required|string|max:255',
+            'tempat_lahir' => 'required|string|max:255',
+            // Tahun salah ketik (mis. 20255) atau tanggal tak masuk akal ditolak. date_format wajib:
+            // rule `date` memakai strtotime(), yang membaca "20255-01-01" sebagai 20:25 tahun 2005 (lolos).
+            'tgl_lahir' => 'required|date_format:Y-m-d|before:today|after:1940-01-01',
+            'jenis_kelamin' => 'required|string|max:255',
+            'profesi' => 'required|string|max:255',
+            'instansi' => 'required|string|max:255',
+            'alamat_ktp' => 'required|string|max:255',
+            'alamat_domisili' => 'required|string|max:255',
+            'pendidikan' => 'required|string|max:255',
+            'nama_sekolah' => 'required|string|max:255',
             'id_program' => 'required|exists:programs,id',
             'program_schedule_id' => 'required|exists:program_schedules,id',
             'harga' => 'required|in:DP,FULL',

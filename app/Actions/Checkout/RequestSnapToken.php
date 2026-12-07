@@ -85,6 +85,20 @@ class RequestSnapToken
             ],
             // Lock payment method to user's selection
             'enabled_payments' => $channelConfig['enabled_payments'],
+            // Jendela bayar sama dengan masa reservasi kuota promo/referral (ReservesUsageQuota):
+            // VA yang dibayar setelah slot kuota dilepas tidak boleh lagi diterima Midtrans.
+            'expiry' => [
+                'unit' => 'hour',
+                'duration' => $this->paymentWindowHours(),
+            ],
         ];
+    }
+
+    /** Masa berlaku pembayaran (jam). Nilai config <= 0 berarti reservasi dimatikan: pakai bawaan Midtrans 24 jam. */
+    private function paymentWindowHours(): int
+    {
+        $hours = (int) config('payment.promo_reservation_hours', 24);
+
+        return $hours > 0 ? $hours : 24;
     }
 }
