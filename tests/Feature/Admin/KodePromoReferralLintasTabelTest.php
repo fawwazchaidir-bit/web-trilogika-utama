@@ -370,3 +370,30 @@ test('R5: laporan cashback lama (satu baris per pesanan) memuat status lama dan 
         ->and($lencana['Dua'])->toContain('DP')
         ->and($lencana['Empat'])->toContain('DP');    // status lama 'dp'
 });
+
+test('R5: dashboard alumni menghitung order berstatus lama full/dp dan lencananya benar', function () {
+    $alumni = User::factory()->create();
+    $alumni->assignRole('alumni');
+    $kode = pr5Referral(['code' => 'ALUMDASH', 'user_id' => $alumni->id]);
+    pr5PesananCashback($kode, 'Satu', 'paid_full');
+    pr5PesananCashback($kode, 'Dua', 'paid_dp');
+    pr5PesananCashback($kode, 'Tiga', 'full');
+    pr5PesananCashback($kode, 'Empat', 'dp', 50000, true);
+    pr5PesananCashback($kode, 'Lima', 'process_full');
+    pr5PesananCashback($kode, 'Enam', 'canceled');
+
+    $res = $this->actingAs($alumni)->get(route('alumni.dashboard'))->assertOk();
+
+    // Angka dashboard alumni sama dengan laporan admin (4 order lunas/DP, termasuk status lama)
+    expect((float) $res->viewData('totalCashback'))->toBe(200000.0)
+        ->and($res->viewData('totalUsage'))->toBe(4)
+        ->and($res->viewData('recentTransactions'))->toHaveCount(4);
+
+    // Status lama 'full' tampil sebagai Lunas, 'dp' tetap DP
+    $res->assertSee('Lunas', false);
+    $barisLunas = $res->viewData('recentTransactions')
+        ->filter(fn ($tx) => in_array($tx->status, ['paid_full', 'full'], true))->count();
+    expect($barisLunas)->toBe(2)
+        ->and(substr_count($res->getContent(), '<span class="badge bg-success">Lunas</span>'))->toBe(2)
+        ->and(substr_count($res->getContent(), '<span class="badge bg-info">DP</span>'))->toBe(2);
+});

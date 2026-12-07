@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Hash;
 use App\Models\PesanProgram;
 use App\Models\ReferralCode;
 use App\Models\Program;
+use App\Services\Payment\MidtransPaymentService;
 
 class AlumniController extends Controller
 {
@@ -32,7 +33,7 @@ class AlumniController extends Controller
             
             // Base query for transactions using this referral code
             $baseQuery = PesanProgram::where('referral_code_id', $referralCode->id)
-                ->whereIn('status', ['paid_full', 'paid_dp']);
+                ->whereIn('status', MidtransPaymentService::PAID_STATUSES);
                 
             // Update total usage if db count is higher
             $totalTransactions = $baseQuery->count();
