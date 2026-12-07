@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Security;
 
+use App\Models\FbAds;
 use App\Models\FbMessage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -16,9 +17,14 @@ class MetaLeadInstansiTest extends TestCase
 
     private function payload(array $extra = []): array
     {
+        // fbads_id harus iklan yang ada (R16: exists:fb_ads,id).
+        $iklan = FbAds::first() ?? FbAds::create([
+            'title' => 'Iklan Uji', 'price' => 1000, 'image' => 'x.jpg', 'pixels' => '123', 'link' => 'iklan-uji',
+        ]);
+
         return array_merge([
             'phone' => '+628123456789',
-            'fbads_id' => 1,
+            'fbads_id' => $iklan->id,
             'name' => 'Lead Uji',
         ], $extra);
     }

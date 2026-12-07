@@ -61,7 +61,7 @@ class PortofolioController extends Controller
         $date = str_replace([' ', '-', ':'], '', date('Y-m-d', time()));
 // dd($request->all());
         $validatedData = $request->validate([
-            'title' => 'required',
+            'title' => 'required|string|max:255',
             'content' => 'required',
             'image' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048',
             'meta_title' => 'nullable|string|max:60',
@@ -115,7 +115,7 @@ class PortofolioController extends Controller
     {
         $date = str_replace([' ', '-', ':'], '', date('Y-m-d', time()));
         $validatedData = $request->validate([
-            'title' => 'required',
+            'title' => 'required|string|max:255',
             'content' => 'required',
             'image' => 'image|mimes:jpeg,png,jpg,gif|max:2048',
             'meta_title' => 'nullable|string|max:60',

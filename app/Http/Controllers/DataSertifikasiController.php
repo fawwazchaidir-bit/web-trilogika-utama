@@ -89,7 +89,11 @@ class DataSertifikasiController extends Controller
     {
         // $data = DataSertifikasi::find($id);
         if (request()->ajax()) {
-            $data = DataSertifikasi::find($request->id);
+            // Status yang sah: daftar (awal), diterima, tidak diterima.
+            $request->validate([
+                'status' => ['required', 'string', 'in:daftar,diterima,tidak diterima'],
+            ]);
+            $data = DataSertifikasi::findOrFail($request->id);
             $data->status = $request->status;
             $data->save();
             return response()->json(['success' => true]);

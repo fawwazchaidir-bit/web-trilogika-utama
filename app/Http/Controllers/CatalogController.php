@@ -152,25 +152,26 @@ class CatalogController extends Controller
             $query->where('harga', '<=', $request->input('price_max'));
         }
 
-        // Sorting
+        // Sorting. `id` sebagai tiebreaker: harga/tanggal/judul yang sama membuat urutan antar-halaman
+        // tidak pasti, sehingga program bisa muncul dobel atau hilang saat pindah halaman.
         switch ($sort) {
             case 'oldest':
-                $query->orderBy('created_at', 'asc');
+                $query->orderBy('created_at', 'asc')->orderBy('id', 'asc');
                 break;
             case 'price_low':
-                $query->orderBy('harga', 'asc');
+                $query->orderBy('harga', 'asc')->orderBy('id', 'asc');
                 break;
             case 'price_high':
-                $query->orderBy('harga', 'desc');
+                $query->orderBy('harga', 'desc')->orderBy('id', 'desc');
                 break;
             case 'title_az':
-                $query->orderBy('title', 'asc');
+                $query->orderBy('title', 'asc')->orderBy('id', 'asc');
                 break;
             case 'title_za':
-                $query->orderBy('title', 'desc');
+                $query->orderBy('title', 'desc')->orderBy('id', 'desc');
                 break;
             default:
-                $query->orderBy('created_at', 'desc');
+                $query->orderBy('created_at', 'desc')->orderBy('id', 'desc');
         }
 
         return $query;
