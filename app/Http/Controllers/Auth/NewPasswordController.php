@@ -22,9 +22,15 @@ class NewPasswordController extends Controller
      */
     public function create(Request $request): View
     {
+        $invite = $request->boolean('invite');
+
         return view('auth.reset-password', [
             'request' => $request,
-            'invite' => $request->boolean('invite'),
+            'invite' => $invite,
+            // Undangan yang sudah mati (dipakai, kedaluwarsa, dicabut, akun sudah aktif/ter-suspend) tidak diberi
+            // form. Semua penyebab tampil sama, jadi halaman ini tidak membuka status akun kepada pemegang link lama.
+            'undanganTidakBerlaku' => $invite
+                && ! AdminInvitations::isUsable((string) $request->query('email'), (string) $request->route('token')),
         ]);
     }
 
@@ -41,11 +47,13 @@ class NewPasswordController extends Controller
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
 
-        // Akun ter-suspend tidak boleh mengatur password lewat token apa pun. Balasan sengaja sama
-        // dengan token tidak valid supaya status suspend tidak terbuka kepada pemegang link lama.
+        // Akun ter-suspend tidak boleh mengatur password lewat token apa pun. Link undangan juga hanya untuk akun
+        // yang BELUM mengatur password: bila password_set_at sudah terisi, undangan yang tersisa tidak boleh
+        // menimpa password pemiliknya (lapis kedua; lapis pertama: token dicabut oleh hook model User).
+        // Balasan sengaja sama dengan token tidak valid supaya status akun tidak terbuka kepada pemegang link lama.
         $akun = User::where('email', $request->email)->first();
-        if ($akun && $akun->isSuspended()) {
-            return back()->withInput($request->only('email'))
+        if ($akun && ($akun->isSuspended() || ($request->boolean('invite') && ! AdminInvitations::isRedeemable($akun)))) {
+            return back()->withInput($request->only('email', 'invite'))
                 ->withErrors(['email' => __(Password::INVALID_TOKEN)]);
         }
 

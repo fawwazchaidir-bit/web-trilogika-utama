@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\AuditsChanges;
+use App\Support\AdminInvitations;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -55,6 +56,38 @@ class User extends Authenticatable
         'password_set_at' => 'datetime',
         'suspended_at' => 'datetime',
     ];
+
+    /**
+     * Pencabutan link atur-password dipasang di sini (bukan di tiap controller) supaya berlaku untuk SEMUA jalur
+     * yang menyentuh akun: link undangan, Lupa Password, halaman profil, link reset dari super-admin, tinker,
+     * command, dan kode yang kelak ditambahkan. Update lewat query builder / SQL mentah tidak memicu event model;
+     * untuk kasus itu NewPasswordController tetap menolak undangan pada akun yang password_set_at-nya terisi.
+     */
+    protected static function booted(): void
+    {
+        // Sebelum UPDATE: password pada akun yang sudah ada berubah menjadi nilai nyata berarti password
+        // ditetapkan. Ditandai di UPDATE yang sama (tanpa save kedua). Tidak berlaku saat create (password acak
+        // akun undangan tidak boleh dianggap aktivasi), dan tidak untuk password dikosongkan (cabang Google).
+        static::saving(function (self $user) {
+            if ($user->exists && $user->isDirty('password') && $user->password !== null && $user->password_set_at === null) {
+                $user->password_set_at = now();
+            }
+        });
+
+        // Setelah UPDATE berhasil: link yang beredar tidak boleh bertahan bila password berganti, email berganti
+        // (token terikat ke alamat email), atau akun baru saja di-suspend.
+        static::updated(function (self $user) {
+            $suspendBaru = $user->wasChanged('suspended_at') && $user->isSuspended();
+
+            if ($user->wasChanged('password') || $user->wasChanged('email') || $suspendBaru) {
+                AdminInvitations::revokeAll((string) $user->getOriginal('email'), (string) $user->email);
+            }
+        });
+
+        static::deleted(function (self $user) {
+            AdminInvitations::revokeAll((string) $user->email);
+        });
+    }
 
     /** Role yang dianggap staf (diundang lewat email, bukan mendaftar sendiri). */
     public const STAFF_ROLES = ['admin', 'super-admin'];

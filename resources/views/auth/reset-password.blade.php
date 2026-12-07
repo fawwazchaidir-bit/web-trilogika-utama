@@ -1,4 +1,18 @@
 <x-guest-layout>
+    @if (! empty($undanganTidakBerlaku))
+        {{-- Tanpa form: undangan ini sudah mati. Teks sengaja umum (tidak menyebut penyebabnya). --}}
+        <div class="mb-4 text-sm text-gray-600">
+            <p class="font-semibold text-gray-800">{{ __('Link undangan ini sudah tidak berlaku.') }}</p>
+            <p class="mt-2">
+                {{ __('Link bisa sudah dipakai, kedaluwarsa, atau diganti dengan undangan yang lebih baru.') }}
+            </p>
+            <ul class="mt-2 list-disc ps-5">
+                <li>{{ __('Jika Anda sudah mengatur password, silakan') }} <a class="underline" href="{{ route('login') }}">{{ __('masuk') }}</a>.</li>
+                <li>{{ __('Jika lupa password, gunakan') }} <a class="underline" href="{{ route('password.request') }}">{{ __('Lupa Password') }}</a>.</li>
+                <li>{{ __('Jika belum pernah mengatur password, minta super-admin mengirim ulang undangan.') }}</li>
+            </ul>
+        </div>
+    @else
     <form method="POST" action="{{ route('password.store') }}">
         @csrf
 
@@ -42,4 +56,5 @@
             </x-primary-button>
         </div>
     </form>
+    @endif
 </x-guest-layout>
