@@ -273,6 +273,7 @@ SELECT COUNT(*) AS transaksi, SUM(harga) AS omzet
 FROM pesan_programs
 WHERE status IN ('paid_full','paid_dp','full','dp')
   AND (payment_type IS NULL OR payment_type <> 'free')
+  AND deleted_at IS NULL
   AND paid_at >= DATE_FORMAT(NOW(), '%Y-%m-01');
 ```
 Bandingkan juga dengan laporan settlement di dashboard Midtrans untuk bulan yang sama (selisih yang wajar hanya dari transaksi manual/transfer langsung).
