@@ -26,6 +26,7 @@ class ActivityLogController extends Controller
         'undangan_dikirim', 'undangan_gagal_dikirim', 'undangan_link_disalin', 'undangan_diterima',
         'akun_disuspend', 'akun_diaktifkan',
         'sertifikat_dipublish', 'surat_dipublish', 'export_data',
+        'reset_password_dikirim', 'reset_password_gagal_dikirim', 'reset_password_link_disalin',
         'reset_password_alumni', 'reset_password_lms',
     ];
 

@@ -4,12 +4,16 @@ namespace App\Providers;
 
 use App\Models\PesanProgram;
 use App\Observers\PesanProgramObserver;
+use App\Rules\NotLeakedPassword;
 use App\Services\Payment\MidtransPaymentService;
 use App\View\Composers\SidebarComposer;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -45,6 +49,28 @@ class AppServiceProvider extends ServiceProvider
         Model::preventLazyLoading(! $this->app->isProduction());
 
         Paginator::useBootstrapFive();
+
+        // Aturan password tunggal untuk daftar, reset, dan ganti password: minimal 8 karakter,
+        // mengandung huruf dan angka, dan bukan password bocor/umum (password123, password bawaan lama, dll.).
+        Password::defaults(fn () => Password::min(8)->letters()->numbers()->rules([new NotLeakedPassword]));
+
+        // Email reset password berbahasa Indonesia (logo di header: resources/views/vendor/mail/html/header.blade.php).
+        ResetPassword::toMailUsing(function ($notifiable, string $token) {
+            $url = url(route('password.reset', [
+                'token' => $token,
+                'email' => $notifiable->getEmailForPasswordReset(),
+            ], false));
+            $menit = (int) config('auth.passwords.'.config('auth.defaults.passwords').'.expire');
+
+            return (new MailMessage)
+                ->subject('Reset Password Trilogika Edutama')
+                ->greeting('Halo, '.($notifiable->name ?? '').'!')
+                ->line('Kami menerima permintaan untuk mengatur ulang password akun Anda.')
+                ->action('Reset Password', $url)
+                ->line('Link ini berlaku '.$menit.' menit dan hanya bisa dipakai sekali.')
+                ->line('Jika Anda tidak merasa meminta reset password, abaikan email ini. Password Anda tidak berubah.')
+                ->salutation('Salam, Trilogika Edutama');
+        });
 
         View::composer('layouts.admin.sidebar', SidebarComposer::class);
 

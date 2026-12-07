@@ -12,10 +12,9 @@ use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 use App\Support\AuditLog;
+use App\Support\PasswordResetLinks;
 
 class ReferralCodeController extends Controller
 {
@@ -274,35 +273,34 @@ class ReferralCodeController extends Controller
     }
 
     /**
-     * Reset alumni password and return new password to admin
+     * Reset password alumni: mengirim LINK reset ke email alumni (berlaku 60 menit).
+     * Admin tidak membuat dan tidak melihat password; respons tidak memuat password.
      */
     public function resetAlumniPassword(Request $request, $userId)
     {
         $user = User::findOrFail($userId);
-        
+
         // Verify user has alumni role
-        if (!$user->hasRole('alumni')) {
+        if (! $user->hasRole('alumni')) {
             return response()->json([
                 'success' => false,
-                'message' => 'User bukan alumni'
+                'message' => 'User bukan alumni',
             ], 400);
         }
-        
-        // Generate new password
-        $newPassword = Str::random(8);
-        
-        $user->update([
-            'password' => Hash::make($newPassword),
-        ]);
 
-        // Password baru TIDAK dicatat; hanya fakta bahwa reset dilakukan.
-        AuditLog::record('reset_password_alumni', $user, ['email' => $user->email]);
+        $this->authorize('resetPassword', $user);
+
+        // Aksi yang sama dengan tombol "Kirim link reset password" di daftar user.
+        $galat = PasswordResetLinks::kirim($user);
+
+        if ($galat !== null) {
+            return response()->json(['success' => false, 'message' => $galat], 422);
+        }
 
         return response()->json([
             'success' => true,
-            'message' => 'Password berhasil direset',
+            'message' => 'Link reset password dikirim ke '.$user->email.'.',
             'email' => $user->email,
-            'password' => $newPassword,
         ]);
     }
 }

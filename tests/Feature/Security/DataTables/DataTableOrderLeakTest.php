@@ -526,14 +526,18 @@ class DataTableOrderLeakTest extends TestCase
         $this->assertStringContainsString('.text(name)', $sumber);
     }
 
-    public function test_modal_reset_password_tidak_menyisipkan_email_ke_string_html(): void
+    public function test_reset_password_alumni_tidak_lagi_membuat_modal_atau_menampilkan_password(): void
     {
         $sumber = file_get_contents(resource_path('views/referral_code/index.blade.php'));
 
+        // Dulu modal berisi email + password baru yang disisipkan ke HTML; kini hanya toast berisi pesan server
+        // (Toastify 1.12 meng-escape teks secara bawaan, selama escapeMarkup tidak dimatikan).
+        $this->assertStringNotContainsString('credentialsModal', $sumber);
+        $this->assertStringNotContainsString('pwdToCopy', $sumber);
+        $this->assertStringNotContainsString('data.password', $sumber);
         $this->assertStringNotContainsString('value="${data.email}"', $sumber);
-        $this->assertStringNotContainsString('value="${data.password}"', $sumber);
-        $this->assertStringContainsString("$('#emailToCopy').val(data.email)", $sumber);
-        $this->assertStringContainsString("$('#pwdToCopy').val(data.password)", $sumber);
+        $this->assertStringNotContainsString('escapeMarkup: false', $sumber);
+        $this->assertStringContainsString('showToast(data.message', $sumber);
     }
 
     public function test_tombol_aksi_peserta_meng_escape_nama_di_atribut_data(): void

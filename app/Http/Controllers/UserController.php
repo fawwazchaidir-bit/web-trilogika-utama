@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Support\AdminInvitations;
 use App\Support\AuditLog;
 use App\Support\DataTableOrder;
+use App\Support\PasswordResetLinks;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -77,6 +78,13 @@ class UserController extends Controller
                 // Edit nama/email: super-admin semua; admin biasa hanya akun non-staf.
                 if ($isSuperAdmin || ($isAdmin && ! $targetIsStaff)) {
                     $button .= '<a href="javascript:void(0)" id="btn-edit-post" class="btn icon btn-primary btn-edit" data-id=' .$row->id.' title="Edit User"><i class="bi bi-pencil"></i></a>';
+                }
+
+                // Kirim link reset: super-admin untuk semua, admin biasa hanya akun non-staf.
+                // Akun ter-suspend atau belum aktivasi tidak ditawari (ada tombol lain untuk itu).
+                if (($isSuperAdmin || ($isAdmin && ! $targetIsStaff)) && ! $row->isSuspended() && ! $row->isAwaitingActivation()) {
+                    $button .= ' <a href="javascript:void(0)" class="btn icon btn-outline-primary btn-send-reset" data-id="'.$row->id.'" data-name="'.$nama.'" title="Kirim Link Reset Password"><i class="bi bi-key"></i></a>';
+                    $button .= ' <a href="javascript:void(0)" class="btn icon btn-outline-secondary btn-reset-link" data-id="'.$row->id.'" data-name="'.$nama.'" title="Salin Link Reset"><i class="bi bi-link-45deg"></i></a>';
                 }
 
                 // Selebihnya hanya super-admin; tidak pernah untuk akun sendiri.
@@ -386,6 +394,36 @@ class UserController extends Controller
             'success' => true,
             'url' => $url,
             'expires_in_minutes' => AdminInvitations::expireMinutes(),
+        ]);
+    }
+
+    /** Kirim link reset password ke email pemilik akun (broker `users`, 60 menit). Tanpa password. */
+    public function sendResetLink(Request $request, User $user): JsonResponse
+    {
+        $this->authorize('resetPassword', $user);
+
+        $galat = PasswordResetLinks::kirim($user);
+
+        return $this->balasan($galat, 'Link reset password dikirim ke '.$user->email.'.');
+    }
+
+    /**
+     * Fallback bila email gagal: link reset tampil SEKALI (berlaku 60 menit). Token baru mencabut yang lama.
+     */
+    public function copyResetLink(Request $request, User $user): JsonResponse
+    {
+        $this->authorize('resetPassword', $user);
+
+        $hasil = PasswordResetLinks::salin($user);
+
+        if (isset($hasil['error'])) {
+            return $this->balasan($hasil['error'], '');
+        }
+
+        return response()->json([
+            'success' => true,
+            'url' => $hasil['url'],
+            'expires_in_minutes' => PasswordResetLinks::expireMinutes(),
         ]);
     }
 

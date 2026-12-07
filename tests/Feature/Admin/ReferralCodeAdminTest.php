@@ -334,21 +334,22 @@ class ReferralCodeAdminTest extends TestCase
     // Reset password alumni
     // ------------------------------------------------------------------
 
-    public function test_reset_password_alumni(): void
+    public function test_reset_password_alumni_mengirim_link_tanpa_password(): void
     {
+        \Illuminate\Support\Facades\Notification::fake();
         $alumni = $this->alumni();
         $lama = $alumni->password;
 
         $res = $this->actingAs($this->admin)->postJson(route('admin.alumni.reset-password', $alumni->id))
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('message', 'Password berhasil direset')
+            ->assertJsonPath('message', 'Link reset password dikirim ke budi@example.com.')
             ->assertJsonPath('email', 'budi@example.com');
 
-        $baru = $res->json('password');
-        $this->assertMatchesRegularExpression('/^\w{8}$/', $baru);
-        $this->assertTrue(Hash::check($baru, $alumni->fresh()->password));
-        $this->assertNotSame($lama, $alumni->fresh()->password);
+        // Tidak ada password di respons, dan password alumni tidak berubah sampai ia mengaturnya sendiri.
+        $this->assertArrayNotHasKey('password', $res->json());
+        $this->assertSame($lama, $alumni->fresh()->password);
+        \Illuminate\Support\Facades\Notification::assertSentTo($alumni, \Illuminate\Auth\Notifications\ResetPassword::class);
     }
 
     public function test_reset_password_ditolak_untuk_bukan_alumni_dan_404_bila_tidak_ada(): void

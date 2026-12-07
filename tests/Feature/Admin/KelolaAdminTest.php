@@ -573,15 +573,19 @@ test('tabel user: badge status dan tombol sesuai peran pengguna', function () {
     }
 });
 
-test('halaman user tidak lagi punya field password dan super-admin melihat modal undangan', function () {
+test('halaman user tidak lagi punya field password dan super-admin melihat modal tambah undangan', function () {
     $html = $this->actingAs($this->super)->get(route('admin.user.index'))->assertOk()->getContent();
 
     expect($html)->not->toContain('name="password"')
-        ->and($html)->toContain('modal-invite-link')
+        ->and($html)->toContain('modal-action-link')
         ->and($html)->toContain('Simpan &amp; Kirim Undangan');
 
+    // Admin biasa: tanpa form tambah user dan tanpa handler undangan/suspend/hapus
     $htmlAdmin = $this->actingAs($this->admin)->get(route('admin.user.index'))->assertOk()->getContent();
-    expect($htmlAdmin)->not->toContain('modal-invite-link')->not->toContain('Tambah User');
+    expect($htmlAdmin)->not->toContain('Tambah User')
+        ->and($htmlAdmin)->not->toContain('btn-suspend-user')
+        ->and($htmlAdmin)->not->toContain('/resend-invitation')
+        ->and($htmlAdmin)->not->toContain('window.deleteUser');
 });
 
 test('get-user hanya mengembalikan user ber-role admin', function () {
