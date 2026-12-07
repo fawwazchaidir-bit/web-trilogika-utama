@@ -28,13 +28,14 @@
             </p>
 
             <div class="mt-6">
-                <x-input-label for="password" value="{{ __('Password') }}" class="sr-only" />
+                <x-input-label for="delete_user_password" value="{{ __('Password') }}" class="sr-only" />
 
                 <x-password-input
-                    id="password"
+                    id="delete_user_password"
                     name="password"
                     class="block w-full"
                     wrapper-class="mt-1 w-3/4"
+                    autocomplete="current-password"
                     placeholder="{{ __('Password') }}"
                 />
 
