@@ -189,7 +189,6 @@ return [
         Spatie\Permission\PermissionServiceProvider::class,
         Spatie\Analytics\AnalyticsServiceProvider::class,
         Spatie\Html\HtmlServiceProvider::class,
-        Barryvdh\Debugbar\ServiceProvider::class,
         Maatwebsite\Excel\ExcelServiceProvider::class,
     ])->toArray(),
 

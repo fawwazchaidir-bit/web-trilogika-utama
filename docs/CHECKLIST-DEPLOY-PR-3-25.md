@@ -125,6 +125,7 @@ Bila migrasi 3 gagal di tengah, tabel bisa tertinggal tanpa FK. Jalankan `SHOW C
 - [ ] Query kurikulum di bagian 2 sekarang menghasilkan **0**.
 - [ ] Halaman detail satu program yang punya kurikulum menampilkan daftar bagian dengan benar.
 - [ ] `SHOW CREATE TABLE e_sertifs` dan `sertifikat_kompetensis` menampilkan `ON DELETE RESTRICT` untuk `program_id` dan `schema_id`.
+  Di **MariaDB** klausa itu tidak ditulis (RESTRICT adalah default): yang benar adalah constraint `program_id`/`schema_id` **tanpa** `ON DELETE CASCADE`. Diuji di MariaDB 10.11 pada 2026-12-07: migrasi lolos dan hapus program bersertifikat ditolak.
 - [ ] `storage/logs/laravel.log` bersih dari error baru. Warning *belum dikonfigurasi* berarti `PESERTA_API_KEY` atau `LMS_WEBHOOK_SECRET` masih kosong.
 
 ---
