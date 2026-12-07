@@ -570,6 +570,27 @@ test('D6: jadwal open dan closed minggu ini tampil dengan badge dan jumlah peser
         ->assertSee('(+1 gratis)', false);
 });
 
+test('D6: kolom Jadwal memakai bulan berbahasa Indonesia, sama dengan label grafik', function () {
+    // Locale aplikasi sengaja Inggris: format tanggal harus tetap Indonesia karena memakai locale('id') eksplisit
+    app()->setLocale('en');
+    Carbon::setLocale('en');
+
+    $program = dbmProgram('Kelas Bulan Indonesia');
+    ProgramSchedule::create([
+        'program_id' => $program->id, 'status' => 'open', 'quota' => 20,
+        'start_time' => '2026-12-16 09:00:00', 'end_time' => '2026-12-17 16:00:00',
+    ]);
+
+    $html = dbmDashboard($this->adminBiasa)->assertOk()->getContent();
+
+    // Kolom Jadwal: "16 Des - 17 Des", bukan "16 Dec - 17 Dec"
+    expect(preg_replace('/\s+/', ' ', strip_tags($html)))->toContain('16 Des - 17 Des')->not->toContain('16 Dec');
+
+    // Label grafik 30 hari (berakhir 15 Des) memakai cara format yang sama ("15 Des")
+    $labels = dbmDashboard($this->adminBiasa, ['periode' => '30-hari'])->viewData('chartDates');
+    expect($labels)->toContain('15 Des')->not->toContain('15 Dec');
+});
+
 // ---------------------------------------------------------------------
 // D7: FB Ads lead 30 hari
 // ---------------------------------------------------------------------

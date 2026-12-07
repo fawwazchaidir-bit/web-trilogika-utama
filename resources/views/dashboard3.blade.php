@@ -332,9 +332,10 @@
                                                             <td>{{ Str::limit($schedule->program->title ?? '-', 20) }}</td>
                                                             <td>
                                                                 <small class="text-info">
-                                                                    {{ $schedule->start_time ? $schedule->start_time->format('d M') : '-' }}
+                                                                    {{-- translatedFormat + locale id, sama dengan label grafik ("07 Des"); format('d M') selalu Inggris --}}
+                                                                    {{ $schedule->start_time ? $schedule->start_time->copy()->locale('id')->translatedFormat('d M') : '-' }}
                                                                     @if($schedule->end_time)
-                                                                        - {{ $schedule->end_time->format('d M') }}
+                                                                        - {{ $schedule->end_time->copy()->locale('id')->translatedFormat('d M') }}
                                                                     @endif
                                                                 </small>
                                                             </td>
