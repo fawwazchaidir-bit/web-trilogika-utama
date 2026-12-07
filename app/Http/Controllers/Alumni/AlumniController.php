@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Hash;
 use App\Models\PesanProgram;
 use App\Models\ReferralCode;
 use App\Models\Program;
+use App\Support\GantiPasswordAktif;
 
 class AlumniController extends Controller
 {
@@ -87,10 +88,10 @@ class AlumniController extends Controller
             return back()->withErrors(['current_password' => 'Password saat ini salah']);
         }
         
-        $user->update([
-            'password' => Hash::make($request->password),
-        ]);
-        
+        // Cara yang sama dengan halaman profil: sesi ini tetap hidup, cookie remember perangkat ini
+        // dibuat ulang, perangkat lain terputus (lihat GantiPasswordAktif).
+        GantiPasswordAktif::terapkan($request, $request->password);
+
         return back()->with('success', 'Password berhasil diubah!');
     }
 }

@@ -3,11 +3,9 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Support\GantiPasswordAktif;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 
 class PasswordController extends Controller
@@ -22,16 +20,9 @@ class PasswordController extends Controller
             'password' => ['required', Password::defaults(), 'confirmed'],
         ]);
 
-        // Mengganti password harus memutus sesi lain (perangkat yang mungkin dipakai orang lain):
-        // simpan password baru + rotasi remember_token, lalu logoutOtherDevices me-rehash password agar
-        // sesi lain (yang menyimpan hash lama, lihat middleware auth.session) ditolak pada request berikutnya.
-        // Sesi ini tetap hidup karena hash-nya diperbarui oleh auth.session setelah respons.
-        $request->user()->forceFill([
-            'password' => Hash::make($validated['password']),
-            'password_set_at' => now(),
-            'remember_token' => Str::random(60),
-        ])->save();
-        Auth::logoutOtherDevices($validated['password']);
+        // Perangkat ini tetap masuk, perangkat lain terputus. Alasan tidak memanggil logoutOtherDevices()
+        // langsung (dan mengandalkan auth.session memperbarui hash sesi): lihat GantiPasswordAktif.
+        GantiPasswordAktif::terapkan($request, $validated['password']);
 
         return back()->with('status', 'password-updated');
     }

@@ -38,7 +38,9 @@ Route::middleware('guest')->group(function () {
         ->name('password.store');
 });
 
-Route::middleware('auth')->group(function () {
+// auth.session: sesi yang dibuat dengan password lama (perangkat lain) ditolak juga di sini, bukan hanya di area
+// admin/alumni. Tanpa itu sesi basi masih bisa mengganti password (PUT /password) bila tahu password barunya.
+Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::get('verify-email', EmailVerificationPromptController::class)
         ->name('verification.notice');
 
