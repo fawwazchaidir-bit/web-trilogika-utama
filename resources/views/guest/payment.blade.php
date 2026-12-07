@@ -217,18 +217,14 @@
                         </div>
                     </div>
                     <div class="modal-footer d-flex flex-column align-items-stretch border-top-0 pt-0 pb-4 px-4">
-                        <div class="form-check mb-3 mx-auto">
-                            <input class="form-check-input" type="checkbox" value="" id="agreeTerms"
-                                style="width: 1.25rem; height: 1.25rem; cursor: pointer; border-color: #adb5bd;">
-                            <label class="form-check-label ms-2 pt-1 text-dark" for="agreeTerms"
-                                style="cursor: pointer; user-select: none;">
-                                Saya menyetujui syarat dan ketentuan yang berlaku.
-                            </label>
-                        </div>
-                        <button type="button" class="btn fw-bold py-2 shadow-sm text-white" id="confirm-pay-button" disabled
-                            style="background-color: #793a39ff;">
-                            Lanjutkan Pembayaran <i class="bi bi-arrow-right-circle ms-1"></i>
+                        <button type="button" class="btn fw-bold py-2 shadow-sm text-white" id="confirm-pay-button"
+                            style="background-color: #198754;">
+                            <i class="bi bi-check2-circle me-1"></i>Saya menyetujui syarat dan ketentuan yang berlaku - Lanjutkan Pembayaran
+                            <i class="bi bi-arrow-right-circle ms-1"></i>
                         </button>
+                        <p class="small text-secondary text-center mb-0" id="terms-clickwrap-note">
+                            Dengan menekan tombol di atas, Anda menyatakan telah membaca dan menyetujui Syarat dan Ketentuan di atas.
+                        </p>
                     </div>
                 </div>
             </div>
@@ -270,22 +266,19 @@
         }
 
 
-        document.getElementById('agreeTerms').addEventListener('change', function () {
-            var btn = document.getElementById('confirm-pay-button');
-            if (this.checked) {
-                btn.disabled = false;
-                btn.classList.add('btn-success');
-                btn.classList.remove('btn-primary');
-                btn.style.backgroundColor = '#198754';
-            } else {
-                btn.disabled = true;
-                btn.classList.remove('btn-success');
-                btn.classList.add('btn-primary');
-                btn.style.backgroundColor = '#793a39ff';
+        // Tombol konfirmasi dikunci selama popup Snap terbuka (cegah klik ganda), lalu dibuka lagi bila pembayaran
+        // belum selesai (popup ditutup, pending, error) supaya peserta bisa mencoba lagi dari modal yang sama.
+        var sudahBayar = false;
+        function bukaKembaliTombolKonfirmasi() {
+            var tombol = document.getElementById('confirm-pay-button');
+            if (tombol && !sudahBayar) {
+                tombol.disabled = false;
             }
-        });
+        }
 
         document.getElementById('confirm-pay-button').onclick = function () {
+            this.disabled = true; // cegah klik ganda; dibuka lagi lewat bukaKembaliTombolKonfirmasi()
+
             // Tutup modal
             var termsModalEl = document.getElementById('termsModal');
             if (termsModalEl) {
@@ -293,6 +286,22 @@
                 if (termsModal) {
                     termsModal.hide();
                 }
+            }
+
+            // Skrip Snap gagal dimuat (diblokir peramban/jaringan): beri tahu peserta, jangan biarkan tombol terkunci.
+            if (typeof snap === 'undefined') {
+                bukaKembaliTombolKonfirmasi();
+                Swal.fire({
+                    title: 'Gagal',
+                    text: 'Halaman pembayaran belum termuat. Silahkan muat ulang halaman ini.',
+                    icon: 'error',
+                    confirmButtonText: 'OK',
+                    customClass: {
+                        confirmButton: 'btn btn-danger',
+                    },
+                    buttonsStyling: false,
+                });
+                return;
             }
 
             // SnapToken acquired from previous step
@@ -308,6 +317,7 @@
                     try { window.metaTrack && window.metaTrack(@json($metaPurchase, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)); } catch (e) {}
                     @endif
                     // Pembayaran sudah selesai: matikan tombol bayar supaya tidak dibayar/dihitung dua kali.
+                    sudahBayar = true;
                     try {
                         document.querySelectorAll('#confirm-pay-button, [data-bs-target="#termsModal"]').forEach(function (b) { b.disabled = true; });
                     } catch (e) {}
@@ -364,7 +374,7 @@
                         },
                         buttonsStyling: false,
                     });
-
+                    bukaKembaliTombolKonfirmasi();
 
 
                 },
@@ -382,8 +392,11 @@
                         },
                         buttonsStyling: false,
                     });
-
-
+                    bukaKembaliTombolKonfirmasi();
+                },
+                // Popup ditutup peserta sebelum pembayaran selesai
+                onClose: function () {
+                    bukaKembaliTombolKonfirmasi();
                 }
             });
         };
