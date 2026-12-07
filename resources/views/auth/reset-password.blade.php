@@ -4,6 +4,12 @@
 
         <!-- Password Reset Token -->
         <input type="hidden" name="token" value="{{ $request->route('token') }}">
+        @if (! empty($invite))
+            <input type="hidden" name="invite" value="1">
+            <div class="mb-4 text-sm text-gray-600">
+                {{ __('Selamat datang! Atur password Anda untuk mengaktifkan akun.') }}
+            </div>
+        @endif
 
         <!-- Email Address -->
         <div>

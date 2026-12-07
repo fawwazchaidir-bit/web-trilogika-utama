@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Support\AdminInvitations;
+use App\Support\AuditLog;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,7 +22,10 @@ class NewPasswordController extends Controller
      */
     public function create(Request $request): View
     {
-        return view('auth.reset-password', ['request' => $request]);
+        return view('auth.reset-password', [
+            'request' => $request,
+            'invite' => $request->boolean('invite'),
+        ]);
     }
 
     /**
@@ -35,16 +41,35 @@ class NewPasswordController extends Controller
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
 
+        // Akun ter-suspend tidak boleh mengatur password lewat token apa pun. Balasan sengaja sama
+        // dengan token tidak valid supaya status suspend tidak terbuka kepada pemegang link lama.
+        $akun = User::where('email', $request->email)->first();
+        if ($akun && $akun->isSuspended()) {
+            return back()->withInput($request->only('email'))
+                ->withErrors(['email' => __(Password::INVALID_TOKEN)]);
+        }
+
+        // Link undangan memakai broker `invites` (24 jam, tabel token terpisah); link lupa password
+        // memakai broker `users` (60 menit). Flag `invite` hanya MEMILIH tabel; token palsu tetap ditolak,
+        // dan flag tidak bisa memperpanjang umur token reset karena tabelnya berbeda.
+        $broker = $request->boolean('invite') ? AdminInvitations::BROKER : null;
+
         // Here we will attempt to reset the user's password. If it is successful we
         // will update the password on an actual user model and persist it to the
         // database. Otherwise we will parse the error and return the response.
-        $status = Password::reset(
+        $status = Password::broker($broker)->reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function ($user) use ($request) {
                 $user->forceFill([
                     'password' => Hash::make($request->password),
+                    'password_set_at' => now(),
                     'remember_token' => Str::random(60),
                 ])->save();
+
+                if ($request->boolean('invite')) {
+                    // Pemilik akun menerima undangan dan memasang password sendiri.
+                    AuditLog::record('undangan_diterima', $user, [], 'auth', $user);
+                }
 
                 event(new PasswordReset($user));
             }
@@ -55,7 +80,7 @@ class NewPasswordController extends Controller
         // redirect them back to where they came from with their error message.
         return $status == Password::PASSWORD_RESET
                     ? redirect()->route('login')->with('status', __($status))
-                    : back()->withInput($request->only('email'))
+                    : back()->withInput($request->only('email', 'invite'))
                             ->withErrors(['email' => __($status)]);
     }
 }

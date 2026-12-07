@@ -51,6 +51,10 @@ class SocialiteController extends Controller
             return $this->gagal('Login dengan Google tidak dapat digunakan untuk akun ini. Silakan login dengan email dan password.');
         }
 
+        if ($authUser->isSuspended()) {
+            return $this->gagal(\App\Http\Middleware\EnsureUserIsActive::PESAN);
+        }
+
         auth()->login($authUser);
         $request->session()->regenerate();
 

@@ -2,10 +2,13 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Http\Middleware\EnsureUserIsActive;
 use App\Models\User;
+use App\Support\AuditLog;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -41,6 +44,19 @@ class LoginRequest extends FormRequest
     public function authenticate(): void
     {
         $this->ensureIsNotRateLimited();
+
+        // Akun ter-suspend: tolak SETELAH kredensial terbukti benar, supaya pesan "dinonaktifkan"
+        // tidak membocorkan status akun kepada penebak password. Tidak ada sesi yang dibuat.
+        $suspended = User::where('email', $this->input('email'))->first();
+        if ($suspended && $suspended->isSuspended() && filled($suspended->password)
+            && Hash::check((string) $this->input('password'), $suspended->password)) {
+            RateLimiter::hit($this->throttleKey());
+            AuditLog::record('login_ditolak_suspend', $suspended, ['email' => $suspended->email], 'auth', $suspended);
+
+            throw ValidationException::withMessages([
+                'email' => EnsureUserIsActive::PESAN,
+            ]);
+        }
 
         if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());

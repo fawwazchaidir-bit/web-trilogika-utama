@@ -34,3 +34,52 @@ Migrasi PR-A **aditif** (tabel baru), jadi menjalankannya lebih dulu aman untuk 
 
 Rollback kode aman. Tabel `activity_log` boleh dibiarkan (data audit). Hanya bila benar-benar perlu:
 `php artisan migrate:rollback --step=4`.
+
+---
+
+## PR-B: Super-admin kelola admin (undangan, suspend, pengaman)
+
+PR ini ditumpuk di atas PR-A (butuh `AuditLog`). Setelah PR-A merge, ganti base PR-B ke `main` sebelum merge.
+
+### B.0 SMTP produksi WAJIB jalan SEBELUM PR-B live
+
+Menambah user kini **tidak lagi memakai password yang diketik**: sistem mengirim email undangan. Tanpa SMTP yang berfungsi, user baru
+tidak bisa mengaktifkan akunnya. Sebelum deploy:
+
+1. Isi `MAIL_*` di `.env` produksi (akun email cPanel, mis. `noreply@trilogikaedutama.id`, port 465/SSL atau 587/TLS) dan `MAIL_FROM_ADDRESS`.
+2. Uji kirim: `php artisan tinker` → `Mail::raw('uji', fn ($m) => $m->to('email-anda@...')->subject('Uji SMTP'));` dan pastikan masuk **Inbox**, bukan Spam.
+3. Pasang **SPF** dan **DKIM** untuk domain pengirim di cPanel (Email Deliverability). Tanpa itu email undangan sering masuk Spam.
+4. Fallback bila email tetap bermasalah: tombol **Salin Link Undangan** di daftar user (tampil sekali, berlaku 24 jam).
+
+### B.1 Migrasi (aditif; jalankan SEBELUM kode baru aktif)
+
+| Migrasi | Isi |
+|---|---|
+| `2026_12_07_170000_add_suspend_and_password_set_to_users_table` | kolom `users.password_set_at`, `suspended_at`, `suspended_by` (FK `users.id`, `nullOnDelete`) + indeks `suspended_at`; **backfill** `password_set_at = COALESCE(updated_at, created_at)` untuk user yang sudah punya password |
+| `2026_12_07_170100_create_admin_invitation_tokens_table` | tabel token undangan (terpisah dari `password_reset_tokens`) |
+
+Urutan: backup DB → `php artisan migrate --pretend` (pastikan hanya dua migrasi ini yang pending) → unggah dua berkas migrasi →
+`php artisan migrate --force` → baru unggah sisa kode → `php artisan config:clear && php artisan route:clear && php artisan view:clear`
+(broker `invites` baru di `config/auth.php`, route baru).
+
+Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa itu semua admin lama tampil "Belum aktivasi".
+
+### B.2 Verifikasi setelah deploy
+
+- `/admin/user` sebagai super-admin: muncul kolom **Status** (Aktif / Belum aktivasi / Ter-suspend). Admin lama harus berstatus **Aktif**.
+- Tambah user uji (role `admin`, email Anda sendiri): email "Undangan Admin Trilogika Edutama" tiba, tombol **Atur Password** membuka halaman set password, setelah itu bisa login. Hapus akun uji sesudahnya.
+- Suspend akun uji lain: login ditolak dengan pesan "Akun Anda dinonaktifkan. Hubungi super-admin."; sesi yang sedang terbuka terlempar pada klik berikutnya.
+- Login sebagai admin biasa: tombol Tambah User, Role, Suspend, Hapus, dan undangan **tidak tampil**; tombol Edit hanya untuk akun alumni/guest.
+
+### B.3 Perubahan perilaku yang perlu diketahui tim
+
+- Form **Tambah User** tidak punya field password lagi (semua role, termasuk alumni/guest, menerima undangan). Form **Edit User** juga tidak lagi bisa mengganti password; reset ada di PR-C.
+- **Hapus permanen** hanya super-admin dan hanya untuk akun yang tidak punya data: promo/referral/surat buatannya, pendaftaran alumni, data sertifikasi, atau aktivitas non-login di log. FK `created_by` bersifat `cascade`, jadi menghapus pembuat akan ikut menghapus promo/referral/surat miliknya. Untuk akun seperti itu gunakan **Suspend**.
+- Admin biasa tidak bisa lagi menghapus user atau menyunting admin/super-admin lain (sebelumnya policy mengizinkan; tombolnya memang sudah disembunyikan).
+- Akun ter-suspend dicek di setiap request web (middleware `EnsureUserIsActive` di grup `web`): berlaku untuk admin, alumni, login Google, dan "ingat saya". Token API (Sanctum) dicabut saat suspend.
+
+### B.4 Rollback
+
+Rollback kode aman. Kolom/tabel baru boleh dibiarkan. Jika harus kembali: `php artisan migrate:rollback --step=2` (hanya bila PR-C belum
+dipasang). Ingat: setelah rollback, akun ter-suspend bisa login lagi; aktifkan kembali lewat database bila perlu
+(`UPDATE users SET suspended_at = NULL`).

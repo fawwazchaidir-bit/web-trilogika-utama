@@ -242,12 +242,16 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'role:adm
     Route::get('surat/{id}/preview', [SuratController::class, 'preview'])->name('surat.preview');
     Route::get('surat/{id}/download', [SuratController::class, 'download'])->name('surat.download');
 
-    // Super Admin Only - ACC/Publish Sertifikat, publish surat, kelola role user
+    // Super Admin Only - ACC/Publish Sertifikat, publish surat, kelola role/suspend/undangan user
     Route::middleware('role:super-admin')->group(function () {
         Route::post('esertif/{id}/publish', [ESertifController::class, 'publish'])->name('esertif.publish');
         Route::post('sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
         Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->name('surat.publish');
         Route::patch('user/{id}/update-role', [UserController::class, 'updateRole'])->name('user.update-role');
+        Route::post('user/{user}/suspend', [UserController::class, 'suspend'])->name('user.suspend');
+        Route::post('user/{user}/activate', [UserController::class, 'activate'])->name('user.activate');
+        Route::post('user/{user}/resend-invitation', [UserController::class, 'resendInvitation'])->middleware('throttle:6,1')->name('user.resend-invitation');
+        Route::post('user/{user}/invitation-link', [UserController::class, 'invitationLink'])->middleware('throttle:6,1')->name('user.invitation-link');
 
         // Log aktivitas (hanya-baca, super-admin)
         Route::get('activity-log', [ActivityLogController::class, 'index'])->name('activity-log.index');

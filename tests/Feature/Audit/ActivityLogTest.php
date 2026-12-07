@@ -108,19 +108,21 @@ test('perubahan harga program tercatat dengan nilai lama dan baru', function () 
         ->and($log->ip_address)->not->toBeNull();
 });
 
-test('ubah password user tidak memunculkan password di properties mana pun', function () {
+test('form edit user tidak bisa lagi mengganti password dan tidak ada password di log', function () {
+    $hashLama = $this->alumni->password;
+
     $this->actingAs($this->superAdmin)->put(route('admin.user.update', $this->alumni->id), [
         'name' => 'Alumni Baru', 'email' => $this->alumni->email,
         'password' => 'PasswordBaruRahasia9', 'password_confirmation' => 'PasswordBaruRahasia9',
     ])->assertRedirect();
 
     $semuaProperties = DB::table('activity_log')->pluck('properties')->implode(' ');
-    $hashBaru = $this->alumni->fresh()->password;
 
-    expect($semuaProperties)->not->toContain('password')
+    expect($this->alumni->fresh()->password)->toBe($hashLama)
+        ->and($semuaProperties)->not->toContain('password')
         ->and($semuaProperties)->not->toContain('PasswordBaruRahasia9')
-        ->and($semuaProperties)->not->toContain($hashBaru)
-        ->and(Activity::where('event', 'password_diganti_admin')->where('subject_id', $this->alumni->id)->exists())->toBeTrue();
+        ->and($semuaProperties)->not->toContain($hashLama)
+        ->and(Activity::where('event', 'updated')->where('subject_id', $this->alumni->id)->exists())->toBeTrue();
 });
 
 test('setting berkunci rahasia tidak menyimpan nilainya di log', function () {

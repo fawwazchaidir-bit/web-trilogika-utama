@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Models\Concerns\AuditsChanges;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -50,8 +52,84 @@ class User extends Authenticatable
     protected $casts = [
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
+        'password_set_at' => 'datetime',
+        'suspended_at' => 'datetime',
     ];
-    
+
+    /** Role yang dianggap staf (diundang lewat email, bukan mendaftar sendiri). */
+    public const STAFF_ROLES = ['admin', 'super-admin'];
+
+    /**
+     * suspended_at / suspended_by / password_set_at sengaja TIDAK masuk $fillable:
+     * hanya diubah lewat forceFill dari alur suspend/undangan, bukan dari request.
+     */
+    public function suspendedBy(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'suspended_by');
+    }
+
+    public function isSuspended(): bool
+    {
+        return $this->suspended_at !== null;
+    }
+
+    /** Staf yang diundang tetapi belum pernah memasang password sendiri. */
+    public function isAwaitingActivation(): bool
+    {
+        return $this->password_set_at === null && $this->hasAnyRole(self::STAFF_ROLES);
+    }
+
+    /** Jumlah super-admin yang masih aktif (tidak ter-suspend), opsional tanpa satu akun. */
+    public static function activeSuperAdminCount(?int $exceptId = null): int
+    {
+        return static::role('super-admin')
+            ->whereNull('users.suspended_at')
+            ->when($exceptId !== null, fn ($q) => $q->where('users.id', '!=', $exceptId))
+            ->count();
+    }
+
+    /** True bila akun ini satu-satunya super-admin aktif (aksi yang menghilangkannya harus ditolak). */
+    public function isLastActiveSuperAdmin(): bool
+    {
+        return $this->hasRole('super-admin')
+            && ! $this->isSuspended()
+            && static::activeSuperAdminCount($this->id) === 0;
+    }
+
+    /**
+     * Akun yang sudah dipakai sebagai pembuat/pemilik data tidak boleh dihapus permanen:
+     * FK created_by bersifat cascade, jadi menghapus user ikut menghapus promo, referral, dan surat
+     * miliknya. Aktivitas non-auth di log aktivitas juga dihitung (jejak audit yang tidak boleh yatim).
+     * Untuk akun seperti ini gunakan Suspend.
+     */
+    public function hasTransactionalData(): bool
+    {
+        $id = $this->getKey();
+
+        $tabel = [
+            ['referral_codes', 'created_by'],
+            ['referral_codes', 'user_id'],
+            ['promo_codes', 'created_by'],
+            ['surats', 'created_by'],
+            ['pesan_programs', 'alumni_user_id'],
+            ['data_sertifikasis', 'user_id'],
+        ];
+
+        foreach ($tabel as [$nama, $kolom]) {
+            if (DB::table($nama)->where($kolom, $id)->exists()) {
+                return true;
+            }
+        }
+
+        return DB::table(config('activitylog.table_name', 'activity_log'))
+            ->where('causer_type', $this->getMorphClass())
+            ->where('causer_id', $id)
+            ->where(function ($q) {
+                $q->whereNull('log_name')->orWhere('log_name', '!=', 'auth');
+            })
+            ->exists();
+    }
+
 
     public function socialAccounts(){
         return $this->hasMany(SocialAccount::class);

@@ -40,6 +40,7 @@
                                 <th>Nama</th>
                                 <th>Email</th>
                                 <th>Role</th>
+                                <th>Status</th>
                                 <th>Aksi</th>
                             </tr>
                         </thead>
@@ -76,21 +77,16 @@
                                     <input type="email" name="email" class="form-control" required>
                                 </div>
                                 <div class="form-group mb-3">
-                                    <label for="password">Password</label>
-                                    <input type="password" name="password" class="form-control" required minlength="8">
-                                </div>
-                                <div class="form-group mb-3">
-                                    <label for="password_confirmation">Konfirmasi Password</label>
-                                    <input type="password" name="password_confirmation" class="form-control" required
-                                        minlength="8">
-                                </div>
-                                <div class="form-group mb-3">
                                     <label for="role">Role</label>
                                     <select name="role" class="form-control" required>
                                         @foreach($roles as $role)
                                             <option value="{{ $role->name }}">{{ ucfirst($role->name) }}</option>
                                         @endforeach
                                     </select>
+                                </div>
+                                <div class="alert alert-light-info mb-0">
+                                    Password tidak diketik di sini. Sistem mengirim <strong>email undangan</strong>
+                                    berisi link untuk mengatur password sendiri (berlaku 24 jam).
                                 </div>
                             </div>
                             <div class="modal-footer">
@@ -100,7 +96,7 @@
                                 </button>
                                 <button type="submit" class="btn btn-primary ms-1">
                                     <i class="bx bx-check d-block d-sm-none"></i>
-                                    <span class="d-none d-sm-block">Simpan</span>
+                                    <span class="d-none d-sm-block">Simpan &amp; Kirim Undangan</span>
                                 </button>
                             </div>
                         </div>
@@ -135,15 +131,9 @@
                                     <label for="edit_email">Email</label>
                                     <input type="email" name="email" class="form-control" id="edit_email" required>
                                 </div>
-                                <div class="form-group mb-3">
-                                    <label for="edit_password">Password (Opsional)</label>
-                                    <input type="password" name="password" class="form-control" id="edit_password" minlength="8"
-                                        placeholder="Kosongkan bila tak ingin mengubah">
-                                </div>
-                                <div class="form-group mb-3">
-                                    <label for="edit_password_confirmation">Konfirmasi Password</label>
-                                    <input type="password" name="password_confirmation" class="form-control"
-                                        id="edit_password_confirmation" minlength="8">
+                                <div class="alert alert-light-secondary mb-0">
+                                    Password tidak diubah dari sini. Untuk mengatur ulang password gunakan tombol
+                                    reset khusus (tersedia di pembaruan berikutnya).
                                 </div>
                             </div>
                             <div class="modal-footer">
@@ -197,6 +187,30 @@
                             <span class="spinner-border spinner-border-sm d-none" id="role-spinner"></span>
                             Simpan Role
                         </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    @if($isSuperAdmin)
+        {{-- Modal Link Undangan (fallback bila email gagal) --}}
+        <div class="modal fade" id="modal-invite-link" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Link Undangan <span id="invite-link-name"></span></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="mb-2">Kirim link ini lewat kanal pribadi yang aman. Link hanya tampil <strong>sekali</strong>,
+                            berlaku <span id="invite-link-expire">24 jam</span>, dan hanya untuk mengatur password
+                            (bukan password itu sendiri). Membuat link baru mencabut link sebelumnya.</p>
+                        <input type="text" id="invite-link-url" class="form-control" readonly>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-light-secondary" data-bs-dismiss="modal">Tutup</button>
+                        <button type="button" class="btn btn-primary" id="btn-copy-invite-link">Salin Link</button>
                     </div>
                 </div>
             </div>
@@ -262,7 +276,14 @@
                     searchable: false
                 },
                 {
-                    data: 'action'
+                    data: 'status',
+                    orderable: false,
+                    searchable: false
+                },
+                {
+                    data: 'action',
+                    orderable: false,
+                    searchable: false
                 },
                 ]
             });
@@ -330,6 +351,78 @@
                     });
                 });
             @endif
+
+            @if($isSuperAdmin)
+                var csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+
+                function toast(text, ok) {
+                    Toastify({
+                        text: text, duration: 4000, close: true, gravity: "top", position: "right",
+                        style: { background: ok ? "linear-gradient(to right, #00b09b, #96c93d)" : "linear-gradient(to right, #e74c3c, #c0392b)" }
+                    }).showToast();
+                }
+
+                // POST JSON ke aksi user; menampilkan pesan dari server dan memuat ulang tabel.
+                function aksiUser(url, method) {
+                    return fetch(url, {
+                        method: method || 'POST',
+                        headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    }).then(function (res) {
+                        return res.json().catch(function () { return {}; }).then(function (body) {
+                            return { ok: res.ok, body: body };
+                        });
+                    });
+                }
+
+                function jalankan(url, konfirmasi) {
+                    if (konfirmasi && !confirm(konfirmasi)) { return; }
+                    aksiUser(url).then(function (r) {
+                        toast(r.body.message || r.body.error || (r.ok ? 'Berhasil.' : 'Terjadi kesalahan.'), r.ok);
+                        table.ajax.reload(null, false);
+                    }).catch(function () { toast('Terjadi kesalahan jaringan.', false); });
+                }
+
+                $('body').on('click', '.btn-suspend-user', function () {
+                    var id = $(this).data('id'), nama = $(this).data('name');
+                    jalankan('/admin/user/' + id + '/suspend',
+                        'Suspend akun ' + nama + '? Ia tidak bisa login dan sesinya langsung terputus. Data tetap tersimpan.');
+                });
+                $('body').on('click', '.btn-activate-user', function () {
+                    var id = $(this).data('id'), nama = $(this).data('name');
+                    jalankan('/admin/user/' + id + '/activate', 'Aktifkan kembali akun ' + nama + '?');
+                });
+                $('body').on('click', '.btn-resend-invitation', function () {
+                    var id = $(this).data('id'), nama = $(this).data('name');
+                    jalankan('/admin/user/' + id + '/resend-invitation', 'Kirim ulang undangan ke ' + nama + '? Link undangan sebelumnya tidak berlaku lagi.');
+                });
+                $('body').on('click', '.btn-invitation-link', function () {
+                    var id = $(this).data('id'), nama = $(this).data('name');
+                    if (!confirm('Buat link undangan untuk ' + nama + '? Link sebelumnya tidak berlaku lagi dan hanya tampil sekali.')) { return; }
+                    aksiUser('/admin/user/' + id + '/invitation-link').then(function (r) {
+                        if (!r.ok) { toast(r.body.message || r.body.error || 'Gagal membuat link.', false); return; }
+                        $('#invite-link-name').text('— ' + nama);
+                        $('#invite-link-expire').text(Math.round((r.body.expires_in_minutes || 1440) / 60) + ' jam');
+                        $('#invite-link-url').val(r.body.url);
+                        $('#modal-invite-link').modal('show');
+                    }).catch(function () { toast('Terjadi kesalahan jaringan.', false); });
+                });
+                $('#btn-copy-invite-link').on('click', function () {
+                    var el = document.getElementById('invite-link-url');
+                    el.select();
+                    (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.resolve(document.execCommand('copy')))
+                        .then(function () { toast('Link disalin.', true); });
+                });
+                // Link tidak tersisa di DOM setelah modal ditutup.
+                $('#modal-invite-link').on('hidden.bs.modal', function () { $('#invite-link-url').val(''); });
+
+                window.deleteUser = function (id) {
+                    if (!confirm('Hapus permanen user ini? Hanya akun tanpa riwayat data yang bisa dihapus; selain itu gunakan Suspend.')) { return; }
+                    aksiUser('/admin/user/' + id, 'DELETE').then(function (r) {
+                        toast(r.body.message || r.body.error || (r.ok ? 'Berhasil dihapus.' : 'Gagal menghapus.'), r.ok);
+                        table.ajax.reload(null, false);
+                    }).catch(function () { toast('Terjadi kesalahan jaringan.', false); });
+                };
+            @endif
                                     });
 
 
@@ -348,8 +441,6 @@
                     $('#formEdit').attr('action', `/admin/user/${response.data.id}`)
                     $('#edit_name').val(response.data.name);
                     $('#edit_email').val(response.data.email);
-                    $('#edit_password').val('');
-                    $('#edit_password_confirmation').val('');
 
                     //open modal
                     $('#modal-edit').modal('show');
@@ -392,28 +483,5 @@
             @endif
                                     });
 
-        function deleteUser(id) {
-            var data = {};
-            if (confirm('Apakah Anda yakin ingin menghapus user ini?')) {
-                fetch('/admin/user/' + id, {
-                    method: 'DELETE',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
-                    },
-                })
-                    .then(response => {
-                        if (response.ok) {
-                            console.log(response);
-
-                        } else {
-                            console.error('Terjadi kesalahan:', response.statusText);
-                        }
-                    })
-                    .catch(error => {
-                        console.error(error);
-                    });
-            }
-            location.reload();
-        }
     </script>
 @endsection
