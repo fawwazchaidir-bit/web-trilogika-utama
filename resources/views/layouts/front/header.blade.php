@@ -59,7 +59,7 @@
 
     <!-- Meta Pixel Tracking -->
     @include('components.tracking.meta-pixel', [
-        'program' => $seoProgram,
+        'program' => $program ?? null,
         'metaPixelEvent' => $metaPixelEvent ?? null,
         'metaPixelData' => $metaPixelData ?? [],
     ])
