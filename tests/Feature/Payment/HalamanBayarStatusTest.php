@@ -115,6 +115,12 @@ test('R1: jendela bayar dapat diatur lewat config payment.payment_window_hours',
     expect(r1AdaTombolBayar($lewat))->toBeFalse();
 });
 
+test('R1: config bawaan jendela bayar adalah 24 jam', function () {
+    // Dibaca dari berkas config (beforeEach menimpa nilainya saat runtime) dan harus ada di .env.example.
+    expect((require config_path('payment.php'))['payment_window_hours'])->toBe(24)
+        ->and(file_get_contents(base_path('.env.example')))->toContain("PAYMENT_WINDOW_HOURS=24\n");
+});
+
 test('R1: jam di hitung mundur tidak dimodulo hari agar jendela 24 jam tampil benar', function () {
     $html = r1Halaman(r1Pesanan('process_full'));
 
