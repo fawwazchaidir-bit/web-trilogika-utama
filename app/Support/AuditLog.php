@@ -89,6 +89,27 @@ final class AuditLog
         return $clean;
     }
 
+    /**
+     * Samarkan nilai pada kunci sensitif secara rekursif (sisi baca: untuk baris lama atau kekeliruan di masa depan).
+     * Kuncinya dipertahankan supaya auditor tahu ada data yang disembunyikan; baris di database tidak diubah.
+     */
+    public static function mask(array $data): array
+    {
+        $masked = [];
+
+        foreach ($data as $key => $value) {
+            if (self::isSensitiveKey($key)) {
+                $masked[$key] = self::HIDDEN;
+
+                continue;
+            }
+
+            $masked[$key] = is_array($value) ? self::mask($value) : $value;
+        }
+
+        return $masked;
+    }
+
     public static function isSensitiveKey(int|string $key): bool
     {
         return is_string($key) && preg_match(self::SENSITIVE_KEY_PATTERN, $key) === 1;

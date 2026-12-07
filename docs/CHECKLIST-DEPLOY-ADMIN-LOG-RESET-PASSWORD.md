@@ -27,6 +27,10 @@ Migrasi PR-A **aditif** (tabel baru), jadi menjalankannya lebih dulu aman untuk 
 - Login sebagai admin biasa: menu itu tidak tampil dan `/admin/activity-log` menjawab 403.
 - **Cek IP (`TRUSTED_PROXIES`):** bila situs di belakang proxy/Cloudflare, `request()->ip()` berisi IP proxy. Lihat kolom IP di
   halaman log sehari setelah deploy; bila semua baris berisi IP yang sama, isi `TRUSTED_PROXIES` di `.env` sesuai dokumentasi hosting.
+- **Cek kebocoran (sekali):** buka halaman Log Aktivitas dengan DevTools > Network, lalu lihat respons `activity-log?...`. Tiap baris
+  hanya boleh berisi kunci `created_at`, `pelaku`, `jenis`, `event`, `objek`, `ip_address`, `detail`, `DT_RowIndex`; tidak boleh ada
+  `subject`, `causer`, atau `properties` di luar `detail`. Pastikan juga `APP_DEBUG=false` di `.env` produksi. Nilai Setting yang
+  kuncinya sensitif (mis. `midtrans_server_key`) tampil `[disembunyikan]` di kolom Detail.
 - Retensi berjalan otomatis lewat cron yang sudah ada: log otentikasi 180 hari (`audit:prune-auth`), semua log 365 hari
   (`activitylog:clean`). Cek sekali: `php artisan schedule:list`.
 
