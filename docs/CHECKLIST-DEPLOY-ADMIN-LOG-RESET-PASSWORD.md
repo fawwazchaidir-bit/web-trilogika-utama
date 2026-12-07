@@ -68,6 +68,11 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
 
 - `/admin/user` sebagai super-admin: muncul kolom **Status** (Aktif / Belum aktivasi / Ter-suspend). Admin lama harus berstatus **Aktif**.
 - Tambah user uji (role `admin`, email Anda sendiri): email "Undangan Admin Trilogika Edutama" tiba, tombol **Atur Password** membuka halaman set password, setelah itu bisa login. Hapus akun uji sesudahnya.
+- **Link undangan mati setelah password diatur (uji sekali):** undang akun uji (email Anda sendiri), JANGAN klik tombol di email. Buka
+  "Lupa Password" untuk email itu dan selesaikan reset dari email kedua. Lalu buka lagi link dari email pertama: harus tampil
+  "Link undangan ini sudah tidak berlaku" tanpa form. Hapus akun uji sesudahnya.
+- Cek jadwal: `php artisan schedule:list` memuat `auth:clear-resets invites` (harian 02:30, membersihkan token undangan kedaluwarsa;
+  butuh cron `schedule:run` yang sudah ada).
 - Suspend akun uji lain: login ditolak dengan pesan "Akun Anda dinonaktifkan. Hubungi super-admin."; sesi yang sedang terbuka terlempar pada klik berikutnya.
 - Login sebagai admin biasa: tombol Tambah User, Role, Suspend, Hapus, dan undangan **tidak tampil**; tombol Edit hanya untuk akun alumni/guest.
 
@@ -76,6 +81,14 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
 - Form **Tambah User** tidak punya field password lagi (semua role, termasuk alumni/guest, menerima undangan). Form **Edit User** juga tidak lagi bisa mengganti password; reset ada di PR-C.
 - **Hapus permanen** hanya super-admin dan hanya untuk akun yang tidak punya data: promo/referral/surat buatannya, pendaftaran alumni, data sertifikasi, atau aktivitas non-login di log. FK `created_by` bersifat `cascade`, jadi menghapus pembuat akan ikut menghapus promo/referral/surat miliknya. Untuk akun seperti itu gunakan **Suspend**.
 - Admin biasa tidak bisa lagi menghapus user atau menyunting admin/super-admin lain (sebelumnya policy mengizinkan; tombolnya memang sudah disembunyikan).
+- **Link undangan hanya hidup sampai password akun ditetapkan, lewat jalur apa pun** (link undangan itu sendiri, Lupa Password, ganti password di
+  profil, link reset dari super-admin, tinker/command). Pencabutan dipasang di model `User` (event `updated`), jadi berlaku untuk semua jalur.
+  Token undangan dan token Lupa Password atas email itu juga dicabut saat **email diganti**, akun **di-suspend**, atau akun **dihapus**.
+  Konsekuensi: setelah akun yang belum aktivasi di-suspend lalu diaktifkan kembali, super-admin harus memakai **Kirim Ulang Undangan**.
+- Form undangan menolak akun yang `password_set_at`-nya sudah terisi (balasan sama dengan token tidak valid), dan halaman link undangan yang
+  sudah mati tidak menampilkan form. Ini lapis kedua untuk perubahan yang melewati event model.
+- **Catatan operasional:** mengubah password lewat SQL mentah / query builder (`UPDATE users SET password = ...`) TIDAK memicu event model. Bila
+  terpaksa, isi juga `password_set_at` dan hapus barisnya: `DELETE FROM admin_invitation_tokens WHERE email = '...'` (juga `password_reset_tokens`).
 - Akun ter-suspend dicek di setiap request web (middleware `EnsureUserIsActive` di grup `web`): berlaku untuk admin, alumni, login Google, dan "ingat saya". Token API (Sanctum) dicabut saat suspend.
 
 ### B.4 Rollback
