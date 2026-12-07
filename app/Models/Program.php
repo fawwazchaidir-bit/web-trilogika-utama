@@ -96,6 +96,9 @@ class Program extends Model
         return [
             'slug' => [
                 'source' => 'title',
+                // Kolom slug unique mencakup baris yang sudah dihapus lunak: tanpa ini judul yang sama dengan
+                // program terhapus menghasilkan slug kembar dan simpan gagal 500 (S11).
+                'includeTrashed' => true,
             ],
         ];
     }

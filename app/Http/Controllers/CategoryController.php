@@ -7,6 +7,7 @@ use App\Support\ImageOptimizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\Rule;
 
 class CategoryController extends Controller
 {
@@ -29,12 +30,12 @@ class CategoryController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:255',
-            'parent_id' => 'nullable|exists:categories,id',
+            'parent_id' => $this->aturanParent(),
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
             'meta_title' => 'nullable|string|max:60',
             'meta_description' => 'nullable|string|max:160',
-        ]);
-        $data['slug'] = Str::slug($data['name']);
+        ], $this->pesanParent());
+        $data['slug'] = $this->slugUnik($data['name']);
 
         // Handle image upload
         if ($request->hasFile('image')) {
@@ -67,16 +68,22 @@ class CategoryController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:255',
-            'parent_id' => 'nullable|exists:categories,id',
+            'parent_id' => $this->aturanParent(),
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
             'meta_title' => 'nullable|string|max:60',
             'meta_description' => 'nullable|string|max:160',
-        ]);
-        $data['slug'] = Str::slug($data['name']);
+        ], $this->pesanParent());
+        $data['slug'] = $this->slugUnik($data['name'], $category->id, $category->slug);
 
         // prevent setting itself as parent
         if(isset($data['parent_id']) && $data['parent_id'] == $category->id){
             return back()->withErrors(['parent_id' => 'Tidak boleh memilih diri sendiri sebagai parent']);
+        }
+
+        // Hanya dua level (induk > sub): kategori yang sudah punya sub-kategori tidak boleh dipindah ke bawah
+        // kategori lain, kalau tidak program pada sub-kategorinya hilang dari katalog (level ketiga).
+        if (! empty($data['parent_id']) && $category->children()->exists()) {
+            return back()->withInput()->withErrors(['parent_id' => 'Kategori ini punya sub-kategori sehingga tidak bisa dijadikan sub-kategori. Pindahkan atau hapus sub-kategorinya terlebih dahulu.']);
         }
 
         // Handle image removal
@@ -141,6 +148,45 @@ class CategoryController extends Controller
         
         $category->delete();
         return redirect()->route('admin.categories.index')->with('success','Kategori dihapus');
+    }
+
+    /**
+     * parent_id harus kategori level atas (parent_id-nya kosong): katalog hanya mengenal induk > sub-kategori.
+     *
+     * @return array<int, mixed>
+     */
+    private function aturanParent(): array
+    {
+        return ['nullable', Rule::exists('categories', 'id')->whereNull('parent_id')];
+    }
+
+    /** @return array<string, string> */
+    private function pesanParent(): array
+    {
+        return ['parent_id.exists' => 'Kategori induk harus kategori level atas (bukan sub-kategori).'];
+    }
+
+    /**
+     * Slug unik dari nama: bila sudah dipakai kategori lain diberi akhiran -2, -3, dst. (kolom slug unique,
+     * jadi nama kembar atau yang menghasilkan slug sama sebelumnya error 500). Saat ubah, kategori sendiri
+     * dikecualikan dan slug sekarang dipertahankan selama masih turunan nama yang sama (URL tidak berubah).
+     */
+    private function slugUnik(string $nama, ?int $abaikanId = null, ?string $slugSekarang = null): string
+    {
+        $dasar = mb_substr(Str::slug($nama) ?: 'kategori', 0, 240);
+
+        if ($slugSekarang !== null && preg_match('/^'.preg_quote($dasar, '/').'(-\d+)?$/', $slugSekarang)) {
+            return $slugSekarang;
+        }
+
+        $slug = $dasar;
+        $urutan = 2;
+
+        while (Category::where('slug', $slug)->when($abaikanId, fn ($q) => $q->where('id', '!=', $abaikanId))->exists()) {
+            $slug = $dasar.'-'.$urutan++;
+        }
+
+        return $slug;
     }
 }
 
