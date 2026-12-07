@@ -221,9 +221,14 @@ class LmsCertificateController extends Controller
             }
         }
 
+        // Slug diisi eksplisit dari link unik: Sluggable mengabaikan program terhapus sehingga slug
+        // dari judul bisa sama dengan slug program yang di-soft-delete dan melanggar kolom unik.
+        $link = $this->linkUnik($judul);
+
         return Program::create([
             'title' => $judul,
-            'link' => $this->linkUnik($judul),
+            'link' => $link,
+            'slug' => $link,
             'content' => 'Course from LMS: ' . $judul,
             'status' => 'publish',
             'lms_course_id' => $courseId,

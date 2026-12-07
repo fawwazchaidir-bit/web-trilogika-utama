@@ -197,6 +197,20 @@ test('S2: course_id yang belum punya program membuat program dengan lms_course_i
         ->and(Program::count())->toBe(2);
 });
 
+test('S2: program baru tidak bentrok slug dengan program terhapus yang judulnya sudah berbeda', function () {
+    $terhapus = s12Program(['title' => 'Judul Lain', 'lms_course_id' => null]);
+    $terhapus->delete();
+
+    $res = s12Kirim(['course_title' => 'Kursus Dasar'])->assertStatus(201)->assertJson(['success' => true]);
+
+    $baru = Program::find($res->json('data.program.id'));
+    expect($baru->id)->not->toBe($terhapus->id)
+        ->and($baru->link)->toBe('kursus-dasar-2')
+        ->and($baru->slug)->toBe('kursus-dasar-2')
+        ->and(Program::withTrashed()->count())->toBe(2)
+        ->and(Program::withTrashed()->find($terhapus->id)->trashed())->toBeTrue();
+});
+
 test('S2: program yang dihapus admin tidak dibuat ulang: sertifikat ditolak 422 tanpa 500 dan tanpa data baru', function () {
     $program = s12Program();
     $program->delete();
