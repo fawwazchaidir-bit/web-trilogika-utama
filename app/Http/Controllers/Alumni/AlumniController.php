@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Alumni;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rules\Password;
 use App\Models\PesanProgram;
 use App\Models\ReferralCode;
 use App\Models\Program;
@@ -72,22 +72,15 @@ class AlumniController extends Controller
      */
     public function updatePassword(Request $request)
     {
+        // Aturan kekuatan password SAMA dengan form lain (Password::defaults(), dipasang di AppServiceProvider),
+        // jangan menulis aturan sendiri di sini: dulu 'min:8' saja meloloskan "password123". Pesan galat datang
+        // dari lang/id/validation.php. Password saat ini diperiksa dengan aturan bawaan 'current_password'
+        // (guard web), jadi akun tanpa password (login Google) otomatis ditolak tanpa error server.
         $request->validate([
-            'current_password' => 'required',
-            'password' => 'required|min:8|confirmed',
-        ], [
-            'current_password.required' => 'Password saat ini wajib diisi',
-            'password.required' => 'Password baru wajib diisi',
-            'password.min' => 'Password minimal 8 karakter',
-            'password.confirmed' => 'Konfirmasi password tidak cocok',
+            'current_password' => ['required', 'current_password'],
+            'password' => ['required', Password::defaults(), 'confirmed'],
         ]);
-        
-        $user = Auth::user();
-        
-        if (!Hash::check($request->current_password, $user->password)) {
-            return back()->withErrors(['current_password' => 'Password saat ini salah']);
-        }
-        
+
         // Cara yang sama dengan halaman profil: sesi ini tetap hidup, cookie remember perangkat ini
         // dibuat ulang, perangkat lain terputus (lihat GantiPasswordAktif).
         GantiPasswordAktif::terapkan($request, $request->password);
