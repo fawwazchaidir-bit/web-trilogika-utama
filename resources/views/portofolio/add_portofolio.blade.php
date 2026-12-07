@@ -56,6 +56,7 @@
                             <textarea name="content" id="summernote"></textarea>
                         </div>
                     </div>
+                    @include('partials.seo-fields', ['model' => null, 'altField' => true, 'seoPrefix' => 'portofolio'])
                 </div>
                 <div class="row">
                     <div class="d-flex justify-content-end">

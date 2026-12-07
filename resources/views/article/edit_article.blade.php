@@ -59,6 +59,7 @@
                             <textarea name="tags" id="tags" class="form-control">{{ $tags }}</textarea>
                         </div>
                     </div>
+                    @include('partials.seo-fields', ['model' => $article, 'altField' => true, 'seoPrefix' => 'article'])
                 </div>
                 <div class="row">
                     <div class="d-flex justify-content-end">

@@ -3,7 +3,7 @@
     <div class="container footer-top">
         <div class="row gy-4">
             <div class="col-lg-4 col-md-6 footer-about">
-                <a href="index.html" class="logo d-flex align-items-center">
+                <a href="{{ route('page.home') }}" class="logo d-flex align-items-center">
                     <span class="sitename">Trilogika Edutama</span>
                 </a>
                 <div class="footer-contact pt-3">
@@ -11,15 +11,15 @@
                         <span>
                             Jl. Kabupaten, Jambon 01/21, Trihanggo, Gamping, Sleman, Yogyakarta 55291
                         </span></p>
-                    <p><strong>Telepon:</strong> <span>+62 857 0124 6319</span></p>
-                    <p><strong>Email:</strong> <span>info@trilogikaedutama.id</span></p>
+                    <p><strong>Telepon:</strong> <span><a href="tel:+{{ phone_number() }}">{{ phone_display() }}</a></span></p>
+                    <p><strong>Email:</strong> <span><a href="mailto:{{ config('contact.email') }}">{{ config('contact.email') }}</a></span></p>
                 </div>
                 <div class="social-links d-flex mt-4">
                     <a href="https://www.facebook.com/trilogikaedutama?locale=id_ID"><i class="bi bi-facebook"></i></a>
                     <a href="https://www.instagram.com/trilogikaedutama"><i class="bi bi-instagram"></i></a>
                     <a href="https://www.tiktok.com/@trilogikaedutama"><i class="bi bi-tiktok"></i></a>
                     {{-- <a href="https://www.youtube.com/@TrilogikaEdutama"><i class="bi bi-youtube"></i></a> --}}
-                    <a href="https://wa.me/6285701246319" target="_blank"><i class="bi bi-whatsapp"></i></a>
+                    <a href="{{ wa_url() }}" target="_blank" rel="noopener" aria-label="WhatsApp Trilogika Edutama"><i class="bi bi-whatsapp"></i></a>
                 </div>
             </div>
 
@@ -38,8 +38,8 @@
             <div class="col-lg-2 col-md-3 footer-links">
                 <h4>Program Populer</h4>
                 <ul>
-                    <li><a href="{{ route('page.category.program', 'pelatihan_berbasis_kompetensi') }}">Pelatihan Berbasis Kompetensi</a></li>
-                    <li><a href="{{ route('page.category.program', 'seminar') }}">Seminar</a></li>
+                    <li><a href="{{ route('page.category.program', 'pelatihan-berbasis-kompetensi') }}">Pelatihan Berbasis Kompetensi</a></li>
+                    <li><a href="{{ route('page.category.program', 'webinar') }}">Seminar</a></li>
                     <li><a href="{{ route('page.kerja-sama') }}">Kerjasama</a></li>
                     <li><a href="{{ route('page.kelas-alumni') }}">Alumni</a></li>
                 </ul>
@@ -51,59 +51,59 @@
                 <div class="row row-cols-5 gap-3">
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-mandiri.png" class="img-fluid"
-                            alt="">
+                            alt="Bank Mandiri" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-bni.png" class="img-fluid"
-                            alt="">
+                            alt="Bank BNI" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-bri.webp" class="img-fluid"
-                            alt="">
+                            alt="Bank BRI" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-bca.webp" class="img-fluid"
-                            alt="">
+                            alt="Bank BCA" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-bsi.webp" class="img-fluid"
-                            alt="">
+                            alt="Bank BSI" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-permata.png" class="img-fluid"
-                            alt="">
+                            alt="Bank Permata" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-cimb.webp" class="img-fluid"
-                            alt="">
+                            alt="CIMB Niaga" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-atmbersama.webp" class="img-fluid"
-                            alt="">
+                            alt="ATM Bersama" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-qris.png" class="img-fluid"
-                            alt="">
+                            alt="QRIS" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-gopay.webp" class="img-fluid"
-                            alt="">
+                            alt="GoPay" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-shopeepay.webp" class="img-fluid"
-                            alt="">
+                            alt="ShopeePay" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-dana.webp" class="img-fluid"
-                            alt="">
+                            alt="DANA" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-jenius.webp" class="img-fluid"
-                            alt="">
+                            alt="Jenius" loading="lazy" decoding="async">
                     </div>
                     <div class="col">
                         <img src="{{ asset('newfront') }}/assets/img/bank/logo-ovo.webp" class="img-fluid"
-                            alt="">
+                            alt="OVO" loading="lazy" decoding="async">
                     </div>
                     <!-- <div class="col">
           <img src="{{ asset('newfront') }}/assets/img/bank/logo-linkaja.png" class="img-fluid" alt="">
@@ -141,7 +141,7 @@
         <!-- Header -->
         <div class="wa-popup-header">
             <div class="wa-header-avatar">
-                <img src="{{ asset('newfront/assets/img/logo.png') }}" alt="Trilogika">
+                <img src="{{ asset('newfront/assets/img/logo.webp') }}" alt="Trilogika Edutama" width="200" height="200" loading="lazy" decoding="async">
             </div>
             <div class="wa-header-info">
                 <div class="wa-header-title">Info Trilogika Edutama</div>
@@ -496,7 +496,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (pesan) message += `*Pertanyaan:* ${pesan}`;
         
         // Encode and open WhatsApp
-        const waUrl = `https://wa.me/6285711196319?text=${encodeURIComponent(message)}`;
+        const waUrl = `https://wa.me/{{ wa_number() }}?text=${encodeURIComponent(message)}`;
         window.open(waUrl, '_blank');
         
         closePopup();

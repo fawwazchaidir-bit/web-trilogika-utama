@@ -26,7 +26,7 @@
             <div class="container-fluid">
                 <div class="row px-4 gap-3 justify-content-center">
                     <div class="col-12 col-lg-4 text-lg-end text-sm-center">
-                        <img src="{{ asset('image/program/' . $program->image) }}" alt="" class="img-fluid rounded"
+                        <img src="{{ img_url('image/program/' . $program->image) }}" alt="{{ $program->title }}" class="img-fluid rounded"
                             style="max-width: 400px">
                         {{-- <div class="card-body">
                             <div class="d-flex flex-column gap-2 justify-content-between">
@@ -44,7 +44,7 @@
                     <div class="col-12 col-lg-7">
                         <div class="card border-0">
                             <div class="card-header text-bg-primary-2 rounded p-4">
-                                <h2 class="card-title fw-bold">Payment</h2>
+                                <h1 class="h2 card-title fw-bold">Payment</h1>
                                 <div class="border-bottom border-2 my-2"></div>
                                 <div class="d-flex justify-content-start gap-4">
                                     <h6 class="text-light">Nama:</h6>

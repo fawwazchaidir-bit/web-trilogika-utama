@@ -45,6 +45,7 @@
                             <textarea name="tags" class="form-control" ></textarea>
                         </div>
                     </div>
+                    @include('partials.seo-fields', ['model' => null, 'altField' => true, 'seoPrefix' => 'article'])
 
                 </div>
                 <div class="row">

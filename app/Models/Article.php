@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\TracksSlugHistory;
 use App\Support\HtmlSanitizer;
 use Cviebrock\EloquentSluggable\Sluggable;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -10,9 +11,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class Article extends Model
 {
-    use HasFactory, Sluggable;
+    use HasFactory, Sluggable, TracksSlugHistory;
 
-    protected $fillable = ['title', 'content', 'image', 'slug', 'created_at'];
+    protected $fillable = ['title', 'content', 'image', 'image_alt', 'slug', 'meta_title', 'meta_description', 'created_at'];
 
     /**
      * Accessor: safe image URL with encoding & fallback
@@ -28,7 +29,8 @@ class Article extends Model
         $encoded = rawurlencode($file);
         $fullPath = public_path('image/article/' . $file);
         if (file_exists($fullPath)) {
-            return asset('image/article/' . $encoded);
+            // Salinan WebP (foto.jpg.webp) dipakai bila ada: lihat ImageOptimizer / images:webp.
+            return asset('image/article/' . $encoded . (is_file($fullPath . '.webp') ? '.webp' : ''));
         }
         return 'https://via.placeholder.com/600x400?text=No+Image';
     }

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Helpers\MetaPixelHelper;
 use App\Models\Category;
 use App\Models\Program;
+use App\Models\SlugRedirect;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -21,54 +22,68 @@ class CatalogController extends Controller
 
         $programs = $query->paginate(9)->appends($request->query());
 
+        seo()->paginate($programs);
+
         return view('guest.category_program', array_merge($this->viewData($request, $sort), [
             'programs' => $programs,
         ]));
     }
 
-    /** /category-program/{category}: slug induk, subkategori, atau tidak dikenal (semua program). */
+    /**
+     * /category-program/{category}: slug induk atau subkategori.
+     *
+     * Slug yang tidak dikenal 404 (dulu menampilkan semua program di URL apa pun, sehingga
+     * satu halaman punya ratusan URL kembar). Varian penulisan (underscore, huruf besar) dan
+     * slug lama dialihkan 301 ke slug kategori yang sekarang.
+     */
     public function category(Request $request, $slug)
     {
-        // Normalize route segment: accept underscores and spaces, convert to hyphen slug
-        $normalized = str($slug)->replace('_', '-')->slug();
+        $normalized = str($slug)->replace('_', '-')->slug()->toString();
+
+        $category = Category::with('parent')->where('slug', $normalized)->first();
+
+        if (! $category) {
+            $moved = SlugRedirect::resolve(Category::class, $normalized);
+            abort_if(! $moved, 404);
+
+            return $this->redirectToCategory($request, $moved);
+        }
+
+        if ($slug !== $category->slug) {
+            return $this->redirectToCategory($request, $category);
+        }
 
         $sort = $request->input('sort', 'newest');
         $query = $this->query($request, $sort);
         $viewData = $this->viewData($request, $sort);
 
-        // Determine if slug refers to a parent category or a subcategory
-        $parent = Category::whereNull('parent_id')->where('slug', $normalized)->first();
-        if ($parent) {
-            $childIds = $parent->children()->pluck('id');
-            $programs = (clone $query)->whereIn('category_id', $childIds)->paginate(9)->appends($request->query());
-            $subcategories = $parent->children()->orderBy('name')->get();
+        if ($category->parent_id === null) {
+            // Kategori induk: program semua subkategorinya + program yang langsung ditaruh di induk
+            // (mis. "webinar" tanpa subkategori; sebelumnya halamannya kosong walau programnya ada).
+            $categoryIds = $category->children()->pluck('id')->push($category->id);
+            $programs = (clone $query)->whereIn('category_id', $categoryIds)->paginate(9)->appends($request->query());
+            $subcategories = $category->children()->orderBy('name')->get();
+
+            seo()->forCategory($category)->paginate($programs);
 
             return view('guest.category_program', array_merge($viewData, [
                 'programs' => $programs,
                 'subcategories' => $subcategories,
-                'parent' => $parent,
+                'parent' => $category,
             ]));
         }
 
-        $child = Category::whereNotNull('parent_id')->where('slug', $normalized)->first();
-        if ($child) {
-            $programs = (clone $query)->where('category_id', $child->id)->paginate(9)->appends($request->query());
-            $parent = $child->parent;
-            $subcategories = $parent ? $parent->children()->orderBy('name')->get() : collect();
+        $programs = (clone $query)->where('category_id', $category->id)->paginate(9)->appends($request->query());
+        $parent = $category->parent;
+        $subcategories = $parent ? $parent->children()->orderBy('name')->get() : collect();
 
-            return view('guest.category_program', array_merge($viewData, [
-                'programs' => $programs,
-                'subcategories' => $subcategories,
-                'parent' => $parent,
-                'child' => $child,
-            ]));
-        }
-
-        // Fallback: no category match, show latest programs
-        $programs = $query->paginate(9)->appends($request->query());
+        seo()->forCategory($category, $parent)->paginate($programs);
 
         return view('guest.category_program', array_merge($viewData, [
             'programs' => $programs,
+            'subcategories' => $subcategories,
+            'parent' => $parent,
+            'child' => $category,
         ]));
     }
 
@@ -85,7 +100,15 @@ class CatalogController extends Controller
             ])
             ->first();
         if (! $program) {
-            abort(404);
+            // Slug lama (judul/slug pernah diubah) -> 301 ke URL sekarang, bukan 404.
+            $moved = SlugRedirect::resolve(Program::class, $slug);
+            abort_if(! $moved, 404);
+
+            return redirect()->route('program.slug', $moved->slug, 301);
+        }
+        // Huruf besar/kecil beda (MySQL tidak membedakan): satukan ke slug asli.
+        if ($program->slug !== $slug) {
+            return redirect()->route('program.slug', $program->slug, 301);
         }
         $nextSchedule = $program->activeSchedules->first();
 
@@ -93,7 +116,18 @@ class CatalogController extends Controller
         $metaPixelEvent = 'ViewContent';
         $metaPixelData = MetaPixelHelper::programViewContent($program);
 
+        seo()->forProgram($program);
+
         return view('guest.show_program', compact('program', 'nextSchedule', 'metaPixelEvent', 'metaPixelData'));
+    }
+
+    private function redirectToCategory(Request $request, Category $category)
+    {
+        return redirect()->route(
+            'page.category.program',
+            array_merge(['category' => $category->slug], $request->query()),
+            301,
+        );
     }
 
     /** Program aktif, difilter (q, price_min, price_max) dan diurutkan (sort). */

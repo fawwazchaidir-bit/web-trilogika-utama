@@ -70,6 +70,7 @@ abstract class ProgramRequest extends FormRequest
             'meta_title' => 'nullable|string|max:60',
             'meta_description' => 'nullable|string|max:160',
             'meta_keywords' => 'nullable|string|max:255',
+            'image_alt' => 'nullable|string|max:255',
             'meta_pixel_id' => 'bail|nullable|string|digits_between:5,20',
         ];
     }
@@ -159,6 +160,7 @@ abstract class ProgramRequest extends FormRequest
             'meta_title' => $data['meta_title'] ?? null,
             'meta_description' => $data['meta_description'] ?? null,
             'meta_keywords' => $data['meta_keywords'] ?? null,
+            'image_alt' => $data['image_alt'] ?? null,
             'meta_pixel_id' => $data['meta_pixel_id'] ?? null,
             'lms_course_id' => $data['lms_course_id'] ?? null,
         ];

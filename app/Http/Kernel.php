@@ -2,10 +2,22 @@
 
 namespace App\Http;
 
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Foundation\Http\Kernel as HttpKernel;
+use Illuminate\Routing\Router;
 
 class Kernel extends HttpKernel
 {
+    public function __construct(Application $app, Router $router)
+    {
+        parent::__construct($app, $router);
+
+        // NoIndex harus membungkus Authenticate, ThrottleRequests, SubstituteBindings dan VerifyCsrfToken
+        // (yang oleh $middlewarePriority bawaan dijalankan lebih dulu). Tanpa ini redirect ke login, 401,
+        // 404 route-model-binding, 419 dan 429 pada halaman noindex tidak membawa X-Robots-Tag.
+        $this->prependToMiddlewarePriority(\App\Http\Middleware\NoIndex::class);
+    }
+
     /**
      * The application's global HTTP middleware stack.
      *
@@ -64,6 +76,7 @@ class Kernel extends HttpKernel
         'signed' => \App\Http\Middleware\ValidateSignature::class,
         'throttle' => \Illuminate\Routing\Middleware\ThrottleRequests::class,
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
+        'noindex' => \App\Http\Middleware\NoIndex::class,
         'role' => \Spatie\Permission\Middleware\RoleMiddleware::class,
         'permission' => \Spatie\Permission\Middleware\PermissionMiddleware::class,
         'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,

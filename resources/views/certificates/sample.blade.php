@@ -2,6 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
+    <meta name="robots" content="noindex, nofollow">
     <title>Sertifikat Pelatihan</title>
     <style>
         @page { size: A4; margin: 0; }

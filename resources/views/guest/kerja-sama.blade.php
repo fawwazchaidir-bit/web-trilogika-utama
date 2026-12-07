@@ -372,8 +372,8 @@
                     <div class="cta-section mt-5" data-aos="zoom-in">
                         <h3>Tertarik Untuk Bermitra?</h3>
                         <p>Hubungi kami sekarang untuk konsultasi dan informasi lebih lanjut tentang program kerja sama.</p>
-                        <a href="https://wa.me/6285701246319?text=Halo,%20saya%20tertarik%20untuk%20kerja%20sama%20dengan%20Trilogika%20Edutama" 
-                        target="_blank" 
+                        <a href="{{ wa_url('Halo, saya tertarik untuk kerja sama dengan Trilogika Edutama') }}" 
+                        target="_blank" rel="noopener" 
                         class="btn-cta">
                             <i class="bi bi-whatsapp"></i>
                             Hubungi via WhatsApp

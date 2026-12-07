@@ -61,6 +61,9 @@
             </div>
           </div>
         </div>
+        <div class="row mb-3">
+          @include('partials.seo-fields', ['model' => $category, 'altField' => false, 'seoPrefix' => 'category'])
+        </div>
         <button type="submit" class="btn btn-primary">Simpan</button>
       </form>
     </div>

@@ -43,6 +43,10 @@
         <label class="form-label mt-3" for="meta_keywords">Meta Keywords</label>
         <input type="text" name="meta_keywords" id="meta_keywords" class="form-control" maxlength="255"
             value="{{ old('meta_keywords', $program->meta_keywords ?? '') }}" placeholder="Pisahkan dengan koma, mis. k3, bnsp, pelatihan">
+        <label class="form-label mt-3" for="image_alt">Teks Alt Gambar Sampul</label>
+        <input type="text" name="image_alt" id="image_alt" class="form-control" maxlength="255"
+            value="{{ old('image_alt', $program->image_alt ?? '') }}" placeholder="Jelaskan isi gambar singkat. Kosong = memakai judul program">
+        @error('image_alt')<small class="text-danger d-block">{{ $message }}</small>@enderror
         @error('meta_title')<small class="text-danger d-block">{{ $message }}</small>@enderror
         @error('meta_description')<small class="text-danger d-block">{{ $message }}</small>@enderror
         @error('meta_keywords')<small class="text-danger d-block">{{ $message }}</small>@enderror

@@ -85,7 +85,7 @@
         <div class="container">
             
             <div class="section-title text-center mb-5" data-aos="fade-up">
-                <h2 class="fw-bold">Pimpinan Perusahaan</h2>
+                <h1 class="fw-bold">Pimpinan Perusahaan</h1>
                 <p class="text-muted mt-2">Profil para pemimpin yang berperan dalam mengarahkan visi dan misi perusahaan.</p>
             </div>
 
@@ -96,7 +96,7 @@
                     <div class="leader-item">
                         
                         <div class="leader-photo">
-                            <img src="{{ asset('newfront') }}/assets/img/Hazwan.png" alt="">
+                            <img src="{{ asset('newfront') }}/assets/img/Hazwan.webp" alt="Hazwan Iskandar Jaya, Founder Trilogika Edutama" width="900" height="900" decoding="async">
                         </div>
 
                         <div class="leader-info">
@@ -120,7 +120,7 @@
                     <div class="leader-item">
 
                         <div class="leader-photo">
-                            <img src="{{ asset('newfront') }}/assets/img/fix-1.png" alt="">
+                            <img src="{{ asset('newfront') }}/assets/img/fix-1.webp" alt="Fawwaz Chaidir, Co-Founder dan CEO Trilogika Edutama" width="381" height="321" loading="lazy" decoding="async">
                         </div>
 
                         <div class="leader-info">

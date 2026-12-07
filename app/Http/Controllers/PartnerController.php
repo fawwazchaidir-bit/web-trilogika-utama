@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Partner;
+use App\Support\ImageOptimizer;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
@@ -66,6 +67,7 @@ class PartnerController extends Controller
             mkdir($destination, 0755, true);
         }
         $image->move($destination, $imageName);
+        ImageOptimizer::optimizeAfterResponse($destination . '/' . $imageName, 640);
 
         Partner::create([
             'title'   => $request->title,
@@ -97,6 +99,7 @@ class PartnerController extends Controller
 
         if ($request->hasFile('image')) {
             if ($partner->image) {
+                ImageOptimizer::forget(public_path('image/partner/' . $partner->image));
                 @unlink(public_path('image/partner/' . $partner->image));
             }
             $image = $request->file('image');
@@ -106,6 +109,7 @@ class PartnerController extends Controller
                 mkdir($destination, 0755, true);
             }
             $image->move($destination, $imageName);
+            ImageOptimizer::optimizeAfterResponse($destination . '/' . $imageName, 640);
             $partner->image = $imageName;
         }
 
@@ -124,6 +128,7 @@ class PartnerController extends Controller
     public function destroy(Partner $partner): RedirectResponse
     {
         if ($partner->image) {
+            ImageOptimizer::forget(public_path('image/partner/' . $partner->image));
             @unlink(public_path('image/partner/' . $partner->image));
         }
 

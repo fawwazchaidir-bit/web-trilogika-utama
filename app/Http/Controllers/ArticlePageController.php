@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Article;
 use App\Models\Portofolio;
+use App\Models\SlugRedirect;
 use App\Models\Tag;
 use Illuminate\Http\Request;
 
@@ -39,6 +40,8 @@ class ArticlePageController extends Controller
 
         $articles = $query->paginate(9)->appends($request->query());
 
+        seo()->paginate($articles);
+
         $tags = Tag::has('articles')->orderBy('name')->get();
 
         return view('guest.article-list', [
@@ -52,8 +55,17 @@ class ArticlePageController extends Controller
 
     public function article($slug)
     {
-        // firstOrFail: slug yang salah -> 404, bukan 500 (akses properti pada null)
-        $article = Article::where('slug', $slug)->firstOrFail();
+        $article = Article::where('slug', $slug)->first();
+        if (! $article) {
+            // Slug lama (judul artikel pernah diubah) -> 301 ke URL sekarang; slug tak dikenal -> 404.
+            $moved = SlugRedirect::resolve(Article::class, $slug);
+            abort_if(! $moved, 404);
+
+            return redirect()->route('article.slug', $moved->slug, 301);
+        }
+        if ($article->slug !== $slug) {
+            return redirect()->route('article.slug', $article->slug, 301);
+        }
         $related = Article::whereDate('created_at', '<=', $article->created_at)
             ->where('id', '!=', $article->id)
             ->orderBy('created_at', 'desc')
@@ -65,12 +77,16 @@ class ArticlePageController extends Controller
                 ->take(3)->get();
         }
 
+        seo()->forArticle($article);
+
         return view('guest.article-show', compact(['article', 'related']));
     }
 
     public function portofolios()
     {
         $portofolios = Portofolio::orderBy('created_at', 'desc')->paginate(12);
+
+        seo()->paginate($portofolios);
 
         return view('list_portofolio', compact('portofolios'));
     }
@@ -79,8 +95,16 @@ class ArticlePageController extends Controller
     {
         $portofolio = Portofolio::where('slug', $slug)->first();
         if (! $portofolio) {
-            abort(404);
+            $moved = SlugRedirect::resolve(Portofolio::class, $slug);
+            abort_if(! $moved, 404);
+
+            return redirect()->route('portofolio.slug', $moved->slug, 301);
         }
+        if ($portofolio->slug !== $slug) {
+            return redirect()->route('portofolio.slug', $portofolio->slug, 301);
+        }
+
+        seo()->forPortofolio($portofolio);
 
         return view('show_portofolio', compact('portofolio'));
     }
@@ -88,6 +112,8 @@ class ArticlePageController extends Controller
     public function gallery()
     {
         $gallery = Portofolio::orderBy('created_at', 'desc')->paginate(12);
+
+        seo()->paginate($gallery);
 
         return view('guest.gallery', compact('gallery'));
     }
