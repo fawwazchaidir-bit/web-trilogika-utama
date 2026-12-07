@@ -415,6 +415,29 @@ test('kirim ulang undangan membuat token baru yang menggantikan yang lama', func
     expectUndanganDitolak(pakaiUndanganLama(undanganData($pertama)), $admin, 'password');
 });
 
+// ---- housekeeping ---------------------------------------------------------------------------------------
+
+test('token undangan kedaluwarsa dibersihkan, yang masih berlaku dibiarkan', function () {
+    $lama = undanganAdminBelumAktif();
+    AdminInvitations::createUrl($lama);
+
+    $this->travel(25)->hours();
+
+    $baru = undanganAdminBelumAktif();
+    AdminInvitations::createUrl($baru);
+
+    Artisan::call('auth:clear-resets', ['name' => AdminInvitations::BROKER]);
+
+    expect(undanganTokenAda($lama->email))->toBeFalse()
+        ->and(undanganTokenAda($baru->email))->toBeTrue();
+});
+
+test('pembersihan token undangan kedaluwarsa terdaftar di scheduler', function () {
+    $perintah = collect(app(Schedule::class)->events())->map(fn ($e) => $e->command)->implode("\n");
+
+    expect($perintah)->toContain('auth:clear-resets '.AdminInvitations::BROKER);
+});
+
 // ---- uji nyata end-to-end lewat HTTP -------------------------------------------------------------------
 
 test('alur nyata: super-admin mengundang, admin memakai Lupa Password, link undangan lama ditolak', function () {
