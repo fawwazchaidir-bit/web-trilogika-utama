@@ -12,6 +12,7 @@ class SertifikatKompetensi extends Model
     protected $fillable = [
         'peserta_id',
         'program_id',
+        'program_schedule_id',
         'schema_id',
         'no_sertifikat',
         'tanggal_terbit',
@@ -40,5 +41,10 @@ class SertifikatKompetensi extends Model
     public function schema()
     {
         return $this->belongsTo(Schema::class)->withTrashed();
+    }
+
+    public function programSchedule()
+    {
+        return $this->belongsTo(ProgramSchedule::class, 'program_schedule_id')->withTrashed();
     }
 }

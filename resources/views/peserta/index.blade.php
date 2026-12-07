@@ -174,6 +174,14 @@
                         </div>
 
                         <div class="form-group">
+                            <label for="sertif_kompetensi_program_schedule_id" class="form-label">Batch (Durasi)</label>
+                            <select name="program_schedule_id" id="sertif_kompetensi_program_schedule_id" class="form-select">
+                                <option value="">-- Gunakan batch pertama program --</option>
+                            </select>
+                            <small class="text-muted">Pilih batch peserta agar durasi pada sertifikat sesuai.</small>
+                        </div>
+
+                        <div class="form-group">
                             <label for="sertif_kompetensi_schema_id" class="form-label">Skema <span
                                     class="text-danger">*</span></label>
                             <select name="schema_id" id="sertif_kompetensi_schema_id" class="form-select" required>
@@ -433,9 +441,27 @@
                 // Handler Program change (Kompetensi)
                 $('#sertif_kompetensi_program_id').on('change', function () {
                     const selectedOption = $(this).find('option:selected');
+                    const programId = $(this).val();
                     const schemaId = selectedOption.data('schema');
                     if (schemaId) {
                         $('#sertif_kompetensi_schema_id').val(schemaId).trigger('change');
+                    }
+
+                    // Muat batch (jadwal) milik program yang dipilih
+                    const scheduleSelect = $('#sertif_kompetensi_program_schedule_id');
+                    scheduleSelect.html('<option value="">-- Gunakan batch pertama program --</option>');
+
+                    if (programId) {
+                        fetch("{{ url('admin/program') }}/" + programId + "/json-schedules")
+                            .then(response => response.json())
+                            .then(json => {
+                                if (json.success && json.data.length > 0) {
+                                    json.data.forEach(schedule => {
+                                        scheduleSelect.append($('<option>').val(schedule.id).text(schedule.label));
+                                    });
+                                }
+                            })
+                            .catch(err => console.error('Error fetching schedules:', err));
                     }
                 });
 
