@@ -66,8 +66,12 @@ Catatan penting:
 
 - Smoke test: beranda, katalog, detail program, `/daftar/{link}` (label QRIS "0,777% termasuk PPN"), login admin,
   `/sitemap.xml`, `/robots.txt`, satu pembayaran kecil sampai lunas.
-- `php artisan payments:sync-pending` sekali, lalu pasang cron tiap menit di cPanel:
-  `cd /home/<user>/public_html && php artisan schedule:run >> /dev/null 2>&1`
+- `php artisan payments:sync-pending` sekali, lalu pasang cron di cPanel.
+  **Hosting produksi menonaktifkan `proc_open`**, sehingga `schedule:run` gagal (scheduler Laravel menjalankan
+  setiap command lewat Symfony Process): log berisi *The Process class relies on proc_open*. Karena itu cron memanggil
+  command-nya langsung, tiap 10 menit:
+  `*/10 * * * * cd /home/<user>/public_html && /usr/local/bin/php artisan payments:sync-pending >> /dev/null 2>&1`
+  Bila nanti ada jadwal baru di `app/Console/Kernel.php`, tambahkan juga sebagai cron langsung.
 - `php artisan images:webp --dry-run`, lalu `php artisan images:webp`.
 - Pantau `storage/logs/laravel.log` 30 menit pertama.
 
