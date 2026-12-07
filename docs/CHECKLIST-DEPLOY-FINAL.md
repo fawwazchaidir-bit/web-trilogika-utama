@@ -46,3 +46,16 @@ Kode: setelah login, admin/super-admin selalu masuk ke `/dashboard` (bukan `/alu
   GROUP BY u.id, u.email
   HAVING SUM(r.name IN ('admin', 'super-admin')) > 0 AND SUM(r.name = 'alumni') > 0;
   ```
+
+---
+
+## PR-7 · R16 — Perbaikan kecil (tanpa migrasi)
+
+Tidak ada migrasi dan tidak ada variabel `.env` baru. Yang perlu dicek setelah deploy:
+
+- [ ] **[CEK]** `LMS_API_URL` terisi benar (mis. `https://<domain-lms>/api/v1`). Tombol *Copy Semua* di `/admin/enrollment` kini menulis `Silakan login di: <asal LMS_API_URL>` (skema + host, tanpa path `/api/v1`), bukan `APP_URL` web utama. Bila halaman login LMS bukan di akar domainnya, beri tahu developer.
+- [ ] **[CEK]** Form lead Meta (`/meta/sukses`) kini menolak `fbads_id` yang tidak ada (422). Halaman iklan yang sudah dihapus dari admin tidak bisa lagi menerima lead; ini disengaja.
+- [ ] **[CEK]** Klik tombol status sertifikasi (Diterima / Tidak Diterima) dan tombol status pesan Facebook di admin tetap berfungsi. Id yang tidak ada kini menjawab 404, bukan 500.
+- [ ] **[CEK]** Judul artikel atau portofolio lebih dari 255 karakter kini ditolak dengan pesan validasi (dulu 500 di MySQL).
+- [ ] Urutan katalog `/programs` dan `/category-program/*` kini stabil antar-halaman (tiebreaker `id`); tidak ada perubahan tampilan.
+- [ ] Panggilan ke LMS (enroll, reset password, daftar course) kini dibatasi 15 detik. Bila LMS sering lambat dari 15 detik, admin melihat pesan *Tidak dapat terhubung ke LMS* dan bisa mengulang.
