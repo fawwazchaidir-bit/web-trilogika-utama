@@ -35,7 +35,7 @@
                     <div class="col-md-6 col-sm-12">
                         <div class="form-group">
                             <label for="basicInput">Title</label>
-                            <input type="text" name="title" class="form-control">
+                            <input type="text" name="title" class="form-control" value="{{ old('title') }}">
                         </div>
                     </div>
                     <div class="col-md-3 col-sm-6 ">
@@ -47,13 +47,13 @@
                     <div class="col-md-3 col-sm-6">
                         <div class="form-group">
                             <label for="basicInput">Tanggal</label>
-                            <input type="datetime-local" name="created_at" class="form-control">
+                            <input type="datetime-local" name="created_at" class="form-control" value="{{ old('created_at') }}">
                         </div>
                     </div>
                     <div class="col-12">
                         <div class="form-group">
                             <label for="basicInput">Content</label>
-                            <textarea name="content" id="summernote"></textarea>
+                            <textarea name="content" id="summernote">{{ \App\Support\HtmlSanitizer::untukForm('content') }}</textarea>
                         </div>
                     </div>
                     @include('partials.seo-fields', ['model' => null, 'altField' => true, 'seoPrefix' => 'portofolio'])

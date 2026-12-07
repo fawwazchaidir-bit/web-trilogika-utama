@@ -32,6 +32,14 @@
                     @php
                         $firstSchedule = $program->schedules()->orderBy('start_time')->first();
                         $prefillStart = old('start_date', $program->start_date ? \Carbon\Carbon::parse($program->start_date)->format('Y-m-d') : ($firstSchedule ? \Carbon\Carbon::parse($firstSchedule->start_time)->format('Y-m-d') : ''));
+                        // Gambar konten: isian terakhir bila form kembali karena validasi gagal (hanya path program-content/),
+                        // kalau tidak yang tersimpan di program.
+                        $gambarKontenAwal = session()->hasOldInput()
+                            ? collect((array) old('content_images', []))
+                                ->filter(fn ($path) => is_string($path) && str_starts_with($path, 'program-content/') && ! str_contains($path, '..'))
+                                ->values()
+                                ->all()
+                            : ($program->content_images ?? []);
                         $prefillEnd = old('end_date', $program->end_date ? \Carbon\Carbon::parse($program->end_date)->format('Y-m-d') : ($firstSchedule ? \Carbon\Carbon::parse($firstSchedule->end_time)->format('Y-m-d') : ''));
                     @endphp
                     <form id="form" action="{{ route('admin.program.update', $program->id) }}" method="post"
@@ -159,7 +167,7 @@
                                 <div class="form-group">
                                     <label>Content (Deskripsi Program)</label>
                                     <div id="editor" style="min-height: 240px;"></div>
-                                    <input type="hidden" id="content-old" value="{{ old('content', $program->content) }}">
+                                    <input type="hidden" id="content-old" value="{{ \App\Support\HtmlSanitizer::untukForm('content', $program->content) }}">
                                     <textarea name="content" id="quill-content" hidden></textarea>
                                     <small class="text-muted">Untuk gambar, gunakan fitur "Gambar Konten Program" di
                                         atas.</small>
@@ -300,7 +308,7 @@
         FilePond.registerPlugin(FilePondPluginImagePreview);
 
         // Prepare existing images for FilePond
-        var existingImages = @json($program->content_images ?? []);
+        var existingImages = @json($gambarKontenAwal);
         var existingFiles = existingImages.map(function (path) {
             return {
                 source: path,

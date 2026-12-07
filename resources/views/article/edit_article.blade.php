@@ -23,7 +23,7 @@
                        
                             <div class="form-group">
                                 <label for="basicInput">Title</label>
-                                <input type="text" value="{{$article->title}}" name="title" class="form-control">
+                                <input type="text" value="{{ old('title', $article->title) }}" name="title" class="form-control">
                             </div>
                        
                        
@@ -35,7 +35,7 @@
                       
                             <div class="form-group">
                                 <label for="basicInput">Created at</label>
-                                <input type="datetime-local" name="created_at" value="{{$article->created_at}}" class="form-control">
+                                <input type="datetime-local" name="created_at" value="{{ old('created_at', $article->created_at) }}" class="form-control">
                             </div>
                        
                     </div>
@@ -48,15 +48,15 @@
                     <div class="col-12">
                         <div class="form-group">
                             <label for="basicInput">Content</label>
-                            <div id="editor" style="height: 240px;">{!!$article->content!!}
-                            </div>
+                            <div id="editor" style="height: 240px;"></div>
+                            <input type="hidden" id="content-old" value="{{ \App\Support\HtmlSanitizer::untukForm('content', $article->content) }}">
                             <textarea name="content" id="quill-content" hidden></textarea>
                         </div>
                     </div>
                     <div class="col-12">
                         <div class="form-group">
                             <label for="basicInput">Tags</label>
-                            <textarea name="tags" id="tags" class="form-control">{{ $tags }}</textarea>
+                            <textarea name="tags" id="tags" class="form-control">{{ old('tags', $tags) }}</textarea>
                         </div>
                     </div>
                     @include('partials.seo-fields', ['model' => $article, 'altField' => true, 'seoPrefix' => 'article'])
@@ -102,6 +102,12 @@
             toolbar: toolbarOptions
         }
     });
+
+    // Isian terakhir bila form kembali karena validasi gagal (sudah dibersihkan di server)
+    var oldContent = document.getElementById('content-old').value;
+    if (oldContent) {
+        quill.root.innerHTML = oldContent;
+    }
 
     // Tambahkan event listener ke form untuk mengisi nilai input teks saat formulir dikirim
     document.querySelector('#form').addEventListener('submit', function() {

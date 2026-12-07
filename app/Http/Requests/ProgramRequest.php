@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\PesanFormAdmin;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
 
@@ -29,6 +30,16 @@ abstract class ProgramRequest extends FormRequest
         if (is_numeric($harga) && (float) $harga == 0.0) {
             $this->merge(['harga_dp' => 0]);
         }
+    }
+
+    /**
+     * Pesan Indonesia untuk sampul yang bermasalah (terlalu besar, format salah).
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return PesanFormAdmin::gambar();
     }
 
     /**

@@ -22,7 +22,7 @@
                     <div class="col-6">
                         <div class="form-group">
                             <label for="basicInput">Title</label>
-                            <input type="text" name="title" class="form-control">
+                            <input type="text" name="title" class="form-control" value="{{ old('title') }}">
                         </div>
                     </div>
                     <div class="col-6">
@@ -36,13 +36,14 @@
                             <label for="basicInput">Content</label>
                             <div id="editor" style="height: 240px;">
                             </div>
+                            <input type="hidden" id="content-old" value="{{ \App\Support\HtmlSanitizer::untukForm('content') }}">
                             <textarea name="content" id="quill-content" hidden></textarea>
                         </div>
                     </div>
                     <div class="col-12">
                         <div class="form-group">
                             <label for="basicInput">Tags</label>
-                            <textarea name="tags" class="form-control" ></textarea>
+                            <textarea name="tags" class="form-control" >{{ old('tags') }}</textarea>
                         </div>
                     </div>
                     @include('partials.seo-fields', ['model' => null, 'altField' => true, 'seoPrefix' => 'article'])
@@ -89,6 +90,12 @@
             toolbar: toolbarOptions
         }
     });
+
+    // Isian terakhir bila form kembali karena validasi gagal (sudah dibersihkan di server)
+    var oldContent = document.getElementById('content-old').value;
+    if (oldContent) {
+        quill.root.innerHTML = oldContent;
+    }
 
     // Tambahkan event listener ke form untuk mengisi nilai input teks saat formulir dikirim
     document.querySelector('#form').addEventListener('submit', function() {
