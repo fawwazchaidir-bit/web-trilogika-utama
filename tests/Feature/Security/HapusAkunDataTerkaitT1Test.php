@@ -183,6 +183,44 @@ test('T1: hapus akun yang punya data terkait ditolak dengan pesan Suspend dan ak
     expect(DataTerkaitAkun::ada($target))->toBeTrue();
 })->with('data terkait akun');
 
+test('T1: hapus akun yang hanya terkait ke pesanan yang di-soft-delete tetap ditolak dan kaitan pesanan tidak putus', function (string $jenis) {
+    $super = t1User('super-admin');
+    $target = t1User('alumni');
+    $pesanan = $jenis === 'alumni_user_id'
+        ? t1Pesanan(['email' => 'lain@example.com'])->forceFill(['is_alumni' => true, 'alumni_user_id' => $target->id])
+        : t1Pesanan(['email' => $target->email]);
+    $pesanan->save();
+    $pesanan->delete();
+
+    expect(PesanProgram::count())->toBe(0)
+        ->and(PesanProgram::withTrashed()->count())->toBe(1);
+    expect(DataTerkaitAkun::ada($target))->toBeTrue();
+
+    $this->actingAs($super)->from(route('admin.user.index'))
+        ->delete(route('admin.user.destroy', $target))
+        ->assertRedirect(route('admin.user.index'))
+        ->assertSessionHas('error', 'Akun ini punya data terkait. Gunakan fitur Suspend.');
+
+    expect(User::find($target->id))->not->toBeNull();
+    if ($jenis === 'alumni_user_id') {
+        expect(PesanProgram::withTrashed()->find($pesanan->id)->alumni_user_id)->toBe($target->id);
+    }
+})->with(['alumni_user_id', 'email']);
+
+test('T1: pesanan soft-delete milik akun lain tidak menghalangi hapus akun bersih', function () {
+    $super = t1User('super-admin');
+    $target = t1User('guest', ['email' => 'bersih-trashed@example.com']);
+    t1Pesanan(['email' => 'orang-lain@example.com'])->delete();
+
+    expect(DataTerkaitAkun::ada($target))->toBeFalse();
+
+    $this->actingAs($super)->delete(route('admin.user.destroy', $target))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect(User::find($target->id))->toBeNull();
+});
+
 test('T1: permintaan JSON untuk hapus akun yang punya data terkait dijawab 409 dengan pesan yang sama', function () {
     $super = t1User('super-admin');
     $target = t1User('admin');
