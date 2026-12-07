@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\SuratGagalDipublishException;
 use App\Models\Surat;
 use App\Services\SuratService;
 use Illuminate\Http\Request;
@@ -217,6 +218,11 @@ class SuratController extends Controller
             $this->suratService->publishSurat($id);
 
             return back()->with('success', 'Surat berhasil dipublish!');
+        } catch (SuratGagalDipublishException $e) {
+            // Sebab sudah dipahami dan pesannya aman (tanpa SQL/path): tampilkan apa adanya.
+            Log::warning('Surat tidak bisa dipublish', ['id' => $id, 'alasan' => $e->getMessage()]);
+
+            return back()->with('error', $e->getMessage());
         } catch (\Exception $e) {
             Log::error('Gagal mempublish surat', ['id' => $id, 'error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
 
