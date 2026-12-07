@@ -37,6 +37,12 @@ class GenerateWebpImages extends Command
             return self::FAILURE;
         }
 
+        // Perintah CLI boleh memakai memori lebih besar dari request web (php.ini CLI di hosting sering 128M).
+        $limit = ImageOptimizer::memoryLimitBytes();
+        if ($limit >= 0 && $limit < 512 * 1048576) {
+            @ini_set('memory_limit', '512M');
+        }
+
         $folders = $this->option('folder') ?: array_keys(self::FOLDERS);
         $unknown = array_diff($folders, array_keys(self::FOLDERS));
         if ($unknown) {
@@ -49,6 +55,7 @@ class GenerateWebpImages extends Command
         $force = (bool) $this->option('force');
         $converted = $skipped = $failed = 0;
         $before = $after = 0;
+        $tooBig = [];
 
         foreach ($folders as $folder) {
             $dir = public_path($folder);
@@ -66,6 +73,16 @@ class GenerateWebpImages extends Command
                     continue;
                 }
 
+                // Gambar raksasa / memori kurang dilewati SEBELUM didecode: satu berkas besar tidak boleh
+                // mematikan seluruh proses (kehabisan memori GD bersifat fatal) atau membuat perintah macet.
+                $reason = ImageOptimizer::skipReason($path);
+                if (in_array($reason, [ImageOptimizer::SKIP_TOO_MANY_PIXELS, ImageOptimizer::SKIP_MEMORY], true)) {
+                    $tooBig[] = $folder.'/'.$file->getFilename().' ('.$reason.')';
+                    $failed++;
+
+                    continue;
+                }
+
                 if ($dry) {
                     $this->line('akan dikonversi: '.$folder.'/'.$file->getFilename());
                     $converted++;
@@ -73,7 +90,10 @@ class GenerateWebpImages extends Command
                     continue;
                 }
 
+                // Batas waktu per berkas (bukan per proses) dan lepaskan memori antar berkas.
+                @set_time_limit(60);
                 $webp = ImageOptimizer::optimize($path, self::FOLDERS[$folder]);
+                gc_collect_cycles();
                 if ($webp) {
                     $converted++;
                     $before += filesize($path);
@@ -83,6 +103,10 @@ class GenerateWebpImages extends Command
                     $failed++;
                 }
             }
+        }
+
+        foreach ($tooBig as $line) {
+            $this->warn('dilewati: '.$line.'. Perkecil dulu fotonya (maks '.number_format(ImageOptimizer::MAX_PIXELS / 1_000_000, 0).' megapiksel) atau naikkan memory_limit PHP.');
         }
 
         $this->info(sprintf('%s: %d dikonversi, %d sudah ada, %d dilewati/gagal.', $dry ? 'Dry-run' : 'Selesai', $converted, $skipped, $failed));

@@ -138,6 +138,11 @@ return [
     // dilacak otomatis. Format: '/path-lama' => '/path-baru' (atau URL penuh). Diisi dari data
     // Google Search Console (Pages -> "Not found (404)").
     'redirects' => [
+        // Slug kategori yang dulu dipakai tautan menu/beranda/cara-daftar tetapi tidak pernah ada
+        // (kategori sebenarnya: pelatihan-berbasis-kompetensi dan webinar; lihat migrasi add_webinar_category).
+        // Hanya berlaku bila slug itu memang 404, jadi aman bila kelak kategori ber-slug sama dibuat.
+        '/category-program/berbasis-kompetensi' => '/category-program/pelatihan-berbasis-kompetensi',
+        '/category-program/seminar' => '/category-program/webinar',
         // '/contoh-lama' => '/programs',
     ],
 

@@ -383,6 +383,10 @@
                     @php
                         // Check if any filter/search is active
                         $hasActiveFilter = ($search ?? null);
+                        // Kategori induk tanpa subkategori (mis. Webinar) langsung menampilkan programnya;
+                        // induk yang punya subkategori menampilkan kartu subkategori dulu.
+                        $tampilkanProgram = isset($child) || !isset($parent) || $hasActiveFilter
+                            || !(isset($subcategories) && $subcategories->count());
                     @endphp
 
                     <!-- Subcategories Display - Only show if no filter active -->
@@ -410,8 +414,8 @@
                         </div>
                     @endif
 
-                    <!-- Programs Grid - Show if: has child category OR no parent OR filter is active -->
-                    @if(isset($child) || !isset($parent) || $hasActiveFilter)
+                    <!-- Programs Grid - Show if: has child category OR no parent OR filter is active OR parent has no subcategories -->
+                    @if($tampilkanProgram)
                         @if($programs->count() > 0)
                             <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
                                 @foreach ($programs as $program)
@@ -491,7 +495,7 @@
                     @endif
 
                     <!-- Pagination -->
-                    @if(isset($child) || !isset($parent) || $hasActiveFilter)
+                    @if($tampilkanProgram)
                         @if($programs->hasPages())
                             <div class="mt-4">
                                 {{ $programs->links() }}

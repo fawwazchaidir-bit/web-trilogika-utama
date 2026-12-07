@@ -103,7 +103,7 @@ class ProgramImageStorage
 
         $name = $prefix.$upload->hashName();
         $upload->move(public_path(self::DIRECTORY), $name);
-        ImageOptimizer::optimize(public_path(self::DIRECTORY.'/'.$name));
+        ImageOptimizer::optimizeAfterResponse(public_path(self::DIRECTORY.'/'.$name));
 
         return $name;
     }

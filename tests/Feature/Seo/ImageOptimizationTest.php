@@ -215,3 +215,70 @@ test('alt gambar dan meta kosong dirender dengan fallback judul', function () {
     $this->get("/article/{$artikel->slug}")->assertSee('alt="Artikel Alt"', false);
     $this->get("/article/{$dengan->slug}")->assertSee('alt="Deskripsi gambar khusus"', false);
 });
+
+// ---- batas aman: piksel, memori, setelah respons, perintah backfill --------------------------------------
+
+/** PNG berkepala valid dengan ukuran piksel sebesar yang diminta tetapi hampir tanpa data (tidak pernah didecode). */
+function pngRaksasa(string $path, int $lebar, int $tinggi): string
+{
+    $chunk = fn (string $type, string $data) => pack('N', strlen($data)).$type.$data.pack('N', crc32($type.$data));
+    $png = "\x89PNG\r\n\x1a\n"
+        .$chunk('IHDR', pack('NNCCCCC', $lebar, $tinggi, 8, 2, 0, 0, 0))
+        .$chunk('IDAT', gzcompress("\0"))
+        .$chunk('IEND', '')
+        .str_repeat("\0", 30_000); // lolos batas ukuran berkas minimum
+    file_put_contents($path, $png);
+
+    return $path;
+}
+
+test('gambar di atas batas piksel dilewati tanpa didecode', function () {
+    $raksasa = pngRaksasa(public_path('image/article/raksasa.png'), 5000, 4000); // 20 MP
+
+    expect(ImageOptimizer::skipReason($raksasa))->toBe(ImageOptimizer::SKIP_TOO_MANY_PIXELS)
+        ->and(ImageOptimizer::optimize($raksasa))->toBeNull()
+        ->and(file_exists($raksasa.'.webp'))->toBeFalse();
+
+    // 16 MP (4000x4000) persis di batas masih boleh; 4001x4000 tidak.
+    expect(ImageOptimizer::skipReason(pngRaksasa(public_path('image/article/batas.png'), 4000, 4000)))->not->toBe(ImageOptimizer::SKIP_TOO_MANY_PIXELS)
+        ->and(ImageOptimizer::skipReason(pngRaksasa(public_path('image/article/lewat.png'), 4001, 4000)))->toBe(ImageOptimizer::SKIP_TOO_MANY_PIXELS);
+});
+
+test('gambar dilewati bila sisa memori tidak cukup, dan normal bila cukup', function () {
+    $foto = fotoUji(public_path('image/article/foto.jpg'));
+    expect(ImageOptimizer::skipReason($foto))->toBeNull();
+
+    $asli = ini_get('memory_limit');
+    try {
+        ini_set('memory_limit', (string) (memory_get_usage(true) + 10 * 1024 * 1024));
+
+        expect(ImageOptimizer::skipReason($foto))->toBe(ImageOptimizer::SKIP_MEMORY)
+            ->and(ImageOptimizer::optimize($foto))->toBeNull()
+            ->and(file_exists($foto.'.webp'))->toBeFalse();
+    } finally {
+        ini_set('memory_limit', $asli);
+    }
+});
+
+test('optimizeAfterResponse baru bekerja setelah respons, bukan saat dipanggil', function () {
+    $foto = fotoUji(public_path('image/article/nanti.jpg'));
+
+    ImageOptimizer::optimizeAfterResponse($foto);
+    expect(file_exists($foto.'.webp'))->toBeFalse();
+
+    $this->app->terminate(); // tahap sesudah respons terkirim
+    expect(file_exists($foto.'.webp'))->toBeTrue();
+});
+
+test('images:webp melaporkan gambar raksasa dan tetap menyelesaikan berkas lain', function () {
+    pngRaksasa(public_path('image/article/raksasa.png'), 6000, 5000);
+    fotoUji(public_path('image/article/ok.jpg'));
+
+    $this->artisan('images:webp')
+        ->expectsOutputToContain('dilewati: image/article/raksasa.png (terlalu besar)')
+        ->expectsOutputToContain('1 dikonversi')
+        ->assertSuccessful();
+
+    expect(file_exists(public_path('image/article/ok.jpg.webp')))->toBeTrue()
+        ->and(file_exists(public_path('image/article/raksasa.png.webp')))->toBeFalse();
+});

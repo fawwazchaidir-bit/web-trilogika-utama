@@ -363,7 +363,7 @@
                         <div class="service-item d-flex">
                             <div class="icon flex-shrink-0"><i class="bi bi-person-workspace"></i></div>
                             <div>
-                                <h4 class="title"><a href="{{ route('page.category.program', 'seminar') }}"
+                                <h4 class="title"><a href="{{ route('page.category.program', 'webinar') }}"
                                         class="stretched-link">Seminar</a></h4>
                                 <p class="description">Pembahasan Topik - Topik aktual yang dibawakan oleh Ahli Bertaraf Nasional dan Internasional. Tersedia dalam Format Offline dan Online.
                                 </p>

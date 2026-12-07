@@ -49,7 +49,7 @@ class CategoryController extends Controller
             
             $image->move($destinationPath, $imageName);
             
-            ImageOptimizer::optimize($destinationPath . '/' . $imageName);
+            ImageOptimizer::optimizeAfterResponse($destinationPath . '/' . $imageName);
             $data['image'] = $imageName;
         }
 
@@ -113,7 +113,7 @@ class CategoryController extends Controller
             
             $image->move($destinationPath, $imageName);
             
-            ImageOptimizer::optimize($destinationPath . '/' . $imageName);
+            ImageOptimizer::optimizeAfterResponse($destinationPath . '/' . $imageName);
             $data['image'] = $imageName;
         }
 

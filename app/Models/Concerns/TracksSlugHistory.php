@@ -15,7 +15,9 @@ trait TracksSlugHistory
         static::updating(function ($model) {
             $old = $model->getOriginal('slug');
 
-            if ($model->isDirty('slug') && filled($old) && $old !== $model->slug) {
+            // Kolom slug_redirects.old_slug hanya 191 karakter: slug lama yang lebih panjang dilewati supaya
+            // menyimpan perubahan konten tidak gagal (MySQL strict: "Data too long"); URL lamanya cukup 404.
+            if ($model->isDirty('slug') && filled($old) && $old !== $model->slug && mb_strlen((string) $old) <= SlugRedirect::MAX_SLUG_LENGTH) {
                 SlugRedirect::remember(static::class, (string) $old, $model->getKey());
             }
         });

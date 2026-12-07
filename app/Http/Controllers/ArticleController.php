@@ -74,7 +74,7 @@ class ArticleController extends Controller
             $fileName = $date . '_' . $file->hashName();
             $filePath = public_path() . '/image/article/'; 
             $file->move($filePath, $fileName);
-            ImageOptimizer::optimize($filePath . $fileName);
+            ImageOptimizer::optimizeAfterResponse($filePath . $fileName);
         }
 
         $article = Article::create([
@@ -167,7 +167,7 @@ class ArticleController extends Controller
             }
             $newImage = $date . '_' . $image->hashName();
             $image->move(public_path('image/article'), $newImage);
-            ImageOptimizer::optimize(public_path('image/article/' . $newImage));
+            ImageOptimizer::optimizeAfterResponse(public_path('image/article/' . $newImage));
             $validatedData['image'] = $newImage;
         } else {
             $validatedData['image'] = $article->image;

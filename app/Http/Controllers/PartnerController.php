@@ -67,7 +67,7 @@ class PartnerController extends Controller
             mkdir($destination, 0755, true);
         }
         $image->move($destination, $imageName);
-        ImageOptimizer::optimize($destination . '/' . $imageName, 640);
+        ImageOptimizer::optimizeAfterResponse($destination . '/' . $imageName, 640);
 
         Partner::create([
             'title'   => $request->title,
@@ -109,7 +109,7 @@ class PartnerController extends Controller
                 mkdir($destination, 0755, true);
             }
             $image->move($destination, $imageName);
-            ImageOptimizer::optimize($destination . '/' . $imageName, 640);
+            ImageOptimizer::optimizeAfterResponse($destination . '/' . $imageName, 640);
             $partner->image = $imageName;
         }
 

@@ -11,6 +11,9 @@ use Illuminate\Support\Str;
  */
 class SlugRedirect extends Model
 {
+    /** Panjang kolom old_slug (lihat migrasi create_slug_redirects_table). */
+    public const MAX_SLUG_LENGTH = 191;
+
     protected $fillable = ['type', 'old_slug', 'model_id'];
 
     /** Kunci jenis konten dari nama kelas model, mis. App\Models\Program -> "program". */

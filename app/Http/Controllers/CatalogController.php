@@ -58,9 +58,10 @@ class CatalogController extends Controller
         $viewData = $this->viewData($request, $sort);
 
         if ($category->parent_id === null) {
-            // Kategori induk: tampilkan program semua subkategorinya.
-            $childIds = $category->children()->pluck('id');
-            $programs = (clone $query)->whereIn('category_id', $childIds)->paginate(9)->appends($request->query());
+            // Kategori induk: program semua subkategorinya + program yang langsung ditaruh di induk
+            // (mis. "webinar" tanpa subkategori; sebelumnya halamannya kosong walau programnya ada).
+            $categoryIds = $category->children()->pluck('id')->push($category->id);
+            $programs = (clone $query)->whereIn('category_id', $categoryIds)->paginate(9)->appends($request->query());
             $subcategories = $category->children()->orderBy('name')->get();
 
             seo()->forCategory($category)->paginate($programs);

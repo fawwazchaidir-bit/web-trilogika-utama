@@ -189,7 +189,7 @@
                 <!-- CTA Button -->
                 <div class="row mb-5" data-aos="fade-up">
                     <div class="col-12 text-center">
-                        <a href="{{ route('page.category.program', 'berbasis-kompetensi') }}" class="btn btn-primary btn-lg px-5 py-3">
+                        <a href="{{ route('page.category.program', 'pelatihan-berbasis-kompetensi') }}" class="btn btn-primary btn-lg px-5 py-3">
                                     <i class="bi bi-person-plus me-2"></i>Daftar Sekarang
                                 </a>
                     </div>

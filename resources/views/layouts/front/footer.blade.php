@@ -39,7 +39,7 @@
                 <h4>Program Populer</h4>
                 <ul>
                     <li><a href="{{ route('page.category.program', 'pelatihan-berbasis-kompetensi') }}">Pelatihan Berbasis Kompetensi</a></li>
-                    <li><a href="{{ route('page.category.program', 'seminar') }}">Seminar</a></li>
+                    <li><a href="{{ route('page.category.program', 'webinar') }}">Seminar</a></li>
                     <li><a href="{{ route('page.kerja-sama') }}">Kerjasama</a></li>
                     <li><a href="{{ route('page.kelas-alumni') }}">Alumni</a></li>
                 </ul>

@@ -74,7 +74,7 @@ class PortofolioController extends Controller
             $fileName = $date . '_' . $file->hashName();
             $filePath = public_path() . '/image/portofolio/';
             $file->move($filePath, $fileName);
-            ImageOptimizer::optimize($filePath . $fileName);
+            ImageOptimizer::optimizeAfterResponse($filePath . $fileName);
         }
 
         Portofolio::create([
@@ -133,7 +133,7 @@ class PortofolioController extends Controller
             }
             $newImage = $date . '_' . $image->hashName();
             $image->move(public_path('image/portofolio'), $newImage);
-            ImageOptimizer::optimize(public_path('image/portofolio/' . $newImage));
+            ImageOptimizer::optimizeAfterResponse(public_path('image/portofolio/' . $newImage));
             $validatedData['image'] = $newImage;
         } else {
             $validatedData['image'] = $portofolio->image;

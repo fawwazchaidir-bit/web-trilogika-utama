@@ -209,7 +209,13 @@ class SeoManager
                 ['name' => (string) $program->title, 'url' => $url],
             ]);
 
-        $this->schema(SchemaBuilder::course($program, $this));
+        // Program nonaktif tetap bisa dibuka (tautan pendaftar lama) tetapi tidak boleh diindeks dan tidak
+        // diumumkan sebagai Course yang bisa diikuti; sitemap pun hanya memuat program aktif.
+        if ($program->status === 'active') {
+            $this->schema(SchemaBuilder::course($program, $this));
+        } else {
+            $this->noindex();
+        }
 
         return $this;
     }
