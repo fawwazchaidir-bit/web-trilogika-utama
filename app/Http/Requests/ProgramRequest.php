@@ -72,7 +72,7 @@ abstract class ProgramRequest extends FormRequest
             'rundown' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
             // Kolom programs.link unique dan barisnya ikut yang sudah dihapus (soft delete): tanpa aturan ini
             // link kembar lolos validasi lalu simpan gagal 500. Program yang sedang diubah dikecualikan.
-            'link' => ['nullable', 'string', 'max:255', Rule::unique('programs', 'link')->ignore($this->route('program'))],
+            'link' => ['nullable', 'string', 'max:255', Rule::unique('programs', 'link')->ignore($this->route()?->parameter('program'))],
             'status' => 'required',
             'tipe_pelaksanaan' => 'nullable|in:online,offline,hybrid',
             'harga_dp' => 'required|numeric|min:0|lte:harga',
