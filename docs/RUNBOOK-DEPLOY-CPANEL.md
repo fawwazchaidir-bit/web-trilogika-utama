@@ -16,7 +16,10 @@ Prinsip:
 Dibuat dari commit yang dirilis (`git archive`), lalu `composer install --no-dev --optimize-autoloader --no-scripts`,
 folder `.git` di dalam `vendor/` dibuang, `bootstrap/cache/*.php`, `storage/`, `tests/` dibuang.
 
-- `2-kode-aplikasi.zip`: `app bootstrap config database public resources routes artisan composer.* deploy`
+- `2-kode-aplikasi-v2.zip`: `app bootstrap config database resources routes artisan composer.* deploy`, ditambah **hanya** file
+  `public/` yang berubah/baru sejak rilis sebelumnya (`git diff --name-only --diff-filter=AM <rilis-lama> <rilis-baru> -- public`).
+  `public/` di server berisi upload admin (`public/image/...`) dan bisa saja punya file yang diedit langsung di server:
+  membawa seluruh `public/` akan menimpanya diam-diam.
 - `3-vendor.zip`: `vendor`
 
 ## A. Persiapan (situs tetap jalan)
@@ -43,6 +46,7 @@ cd ~/public_html && php artisan down --retry=60 --refresh=15
 L=~/deploy-lama-$(date +%Y%m%d-%H%M); mkdir -p $L/bootstrap-cache
 for d in app config routes resources database vendor; do mv ~/public_html/$d $L/ && mv ~/deploy-baru/$d ~/public_html/; done
 mv ~/public_html/bootstrap/cache/*.php $L/bootstrap-cache/ 2>/dev/null; cp ~/public_html/bootstrap/app.php $L/bootstrap-app.php
+[ -f ~/public_html/public/robots.txt ] && mv ~/public_html/public/robots.txt $L/
 cp -a ~/deploy-baru/public/. ~/public_html/public/ && cp ~/deploy-baru/bootstrap/app.php ~/public_html/bootstrap/app.php && cp ~/deploy-baru/artisan ~/deploy-baru/composer.json ~/deploy-baru/composer.lock ~/public_html/
 mkdir -p ~/public_html/storage/app/private ~/public_html/storage/app/purifier && cp ~/deploy-baru/deploy/storage-htaccess ~/public_html/storage/app/public/.htaccess
 cd ~/public_html && php artisan migrate --force
@@ -55,6 +59,8 @@ Catatan penting:
 - `bootstrap/cache/packages.php` lama **wajib** dipindah sebelum perintah artisan apa pun di kode baru: isinya masih
   mendaftarkan provider Debugbar yang tidak ada di vendor `--no-dev`, sehingga artisan (termasuk `optimize:clear`) gagal boot.
 - `public/` ditimpa (`cp -a`), bukan di-`mv`, supaya file yang hanya ada di server (upload lama, symlink `public/storage`) tetap ada.
+- `public/robots.txt` statis lama dipindah: bila tetap ada, Apache menyajikannya dan rute `/robots.txt` dinamis (berisi `Sitemap:`) tidak pernah terpanggil.
+- Sebelum pergantian, cocokkan `resources/` dan `public/` server dengan snapshot rilis lama (`md5sum -c --quiet`) supaya editan langsung di server tidak hilang.
 
 ## C. Setelah `up`
 
@@ -73,7 +79,7 @@ Kode lama sudah diuji tetap jalan di atas skema baru.
 cd ~/public_html && php artisan down
 L=$(ls -d ~/deploy-lama-* | tail -1); mkdir -p ~/deploy-gagal
 for d in app config routes resources database vendor; do mv ~/public_html/$d ~/deploy-gagal/ && mv $L/$d ~/public_html/; done
-cp $L/bootstrap-app.php ~/public_html/bootstrap/app.php; rm -f ~/public_html/bootstrap/cache/*.php
+cp $L/bootstrap-app.php ~/public_html/bootstrap/app.php; [ -f $L/robots.txt ] && cp $L/robots.txt ~/public_html/public/; rm -f ~/public_html/bootstrap/cache/*.php
 cd ~/public_html && php artisan up
 ```
 
