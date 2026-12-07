@@ -116,17 +116,17 @@
 
                                 @if ($isFree)
                                     <div class="mx-5 mt-3 text-center text-light">
-                                        <h5 class="fw-bold"><i class="bi bi-check-circle-fill me-2"></i>Pendaftaran berhasil</h5>
+                                        <h5 class="text-light fw-bold"><i class="bi bi-check-circle-fill me-2"></i>Pendaftaran berhasil</h5>
                                         <p class="mb-0">Pendaftaran Anda gratis dan sudah lunas, tidak ada pembayaran yang perlu dilakukan. Silakan hubungi admin untuk informasi selanjutnya.</p>
                                     </div>
                                 @elseif ($isPaid)
                                     <div class="mx-5 mt-3 text-center text-light">
-                                        <h5 class="fw-bold"><i class="bi bi-check-circle-fill me-2"></i>{{ $isPaidDp ? 'DP sudah diterima' : 'Pembayaran lunas' }}</h5>
+                                        <h5 class="text-light fw-bold"><i class="bi bi-check-circle-fill me-2"></i>{{ $isPaidDp ? 'DP sudah diterima' : 'Pembayaran lunas' }}</h5>
                                         <p class="mb-0">{{ $isPaidDp ? 'Terima kasih, pembayaran DP Anda sudah kami terima.' : 'Terima kasih, pembayaran Anda sudah kami terima.' }} Tidak ada pembayaran yang perlu dilakukan. Silakan cek email Anda atau hubungi admin untuk informasi selanjutnya.</p>
                                     </div>
                                 @elseif (! $canPay)
                                     <div class="mx-5 mt-3 text-center text-light">
-                                        <h5 class="fw-bold"><i class="bi bi-x-circle-fill me-2"></i>{{ $judulTutup }}</h5>
+                                        <h5 class="text-light fw-bold"><i class="bi bi-x-circle-fill me-2"></i>{{ $judulTutup }}</h5>
                                         <p class="mb-2">{{ $isiTutup }} Silakan daftar ulang untuk mendapatkan tagihan baru.</p>
                                         <a href="{{ $daftarUlangUrl }}" class="btn btn-light text-red fw-bold w-100 mt-2">Daftar Ulang</a>
                                     </div>

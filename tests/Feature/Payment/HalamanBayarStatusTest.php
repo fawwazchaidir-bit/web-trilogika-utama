@@ -204,3 +204,24 @@ test('R1: tautan daftar ulang jatuh ke beranda bila program tidak punya link', f
     expect($html)->toContain('Daftar Ulang')
         ->and($html)->toContain('href="'.url('/').'" class="btn btn-light text-red fw-bold w-100 mt-2"');
 });
+
+// ---- keterbacaan judul kartu status -----------------------------------------------------------------
+
+test('R1: judul kartu status (lunas, DP, dibatalkan, kedaluwarsa, gratis) memakai text-light agar terbaca di latar merah', function () {
+    $kasus = [
+        'Pembayaran lunas' => r1Pesanan('paid_full'),
+        'DP sudah diterima' => r1Pesanan('paid_dp'),
+        'Pesanan dibatalkan' => r1Pesanan('canceled'),
+        'Batas waktu pembayaran berakhir' => r1Pesanan('process_full', Carbon::parse(R1_SEKARANG)->subHours(25)),
+    ];
+
+    foreach ($kasus as $judul => $pesanan) {
+        $html = r1Halaman($pesanan);
+
+        // Tanpa text-light, h5 jatuh ke warna heading global (kontras sekitar 1,1:1 di atas latar merah).
+        expect($html)->toMatch('/<h5 class="text-light fw-bold"><i class="bi bi-[a-z-]+ me-2"><\/i>'.preg_quote($judul, '/').'<\/h5>/');
+    }
+
+    $gratis = r1Pesanan('paid_full', null, ['payment_type' => 'free', 'harga' => 0, 'admin_fee' => 0]);
+    expect(r1Halaman($gratis))->toContain('<h5 class="text-light fw-bold"><i class="bi bi-check-circle-fill me-2"></i>Pendaftaran berhasil</h5>');
+});
