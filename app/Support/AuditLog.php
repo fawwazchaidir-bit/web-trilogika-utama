@@ -16,10 +16,27 @@ use Spatie\Activitylog\Models\Activity;
  */
 final class AuditLog
 {
-    /** Nama kunci yang tidak boleh masuk log (tanpa membedakan huruf besar/kecil, di seluruh kedalaman array). */
-    public const SENSITIVE_KEY_PATTERN = '/(password|passwd|secret|token|api[_-]?key|server[_-]?key|client[_-]?key|credential)/i';
+    /**
+     * Nama kunci yang tidak boleh masuk log atau tampil di halaman log (tanpa membedakan huruf besar/kecil, di seluruh
+     * kedalaman array): rahasia/kredensial, serta data pribadi pendaftar (alamat, no. HP, NIK/KTP).
+     *
+     * Singkatan pendek (nik, hp, dsn, salt, otp) hanya cocok sebagai kata utuh supaya tidak ikut menyamarkan kunci
+     * yang sah seperti "unik", "teknik", atau "php". "email" sengaja TIDAK termasuk: log login memerlukannya.
+     */
+    public const SENSITIVE_KEY_PATTERN = '/(password|passwd|secret|token|api[_-]?key|server[_-]?key|client[_-]?key|credential'
+        .'|alamat|domisili|lahir|telepon|telp|phone|whatsapp|no[_-]?hp|nomor[_-]?hp|ktp'
+        .'|signature|authorization|bearer|cookie|session|private|cvv|card[_-]?number'
+        .'|midtrans[_-]?(response|payload|notification)'
+        .'|(?<![a-z])(?:nik|hp|dsn|salt|otp)(?![a-z]))/i';
 
-    /** Pengganti nilai pada kunci Setting yang sensitif. */
+    /**
+     * Kunci Setting yang NILAInya tidak boleh disimpan di log. Sengaja lebih lebar daripada SENSITIVE_KEY_PATTERN:
+     * nilai Setting berupa teks bebas, jadi kunci yang meragukan (mis. "payment_gateway_sk") dianggap sensitif.
+     */
+    public const SENSITIVE_SETTING_KEY_PATTERN = '/(key|secret|token|password|passwd|credential|api|midtrans|server|client|private'
+        .'|signature|bearer|auth|salt|cookie|session|dsn|(?<![a-z])sk(?![a-z]))/i';
+
+    /** Pengganti nilai yang disamarkan. */
     public const HIDDEN = '[disembunyikan]';
 
     /**
@@ -56,13 +73,13 @@ final class AuditLog
         $activity->user_agent = self::userAgent();
     }
 
-    /** Buang kunci sensitif dari $data secara rekursif. */
+    /** Buang kunci sensitif dari $data secara rekursif (sisi tulis: nilainya tidak pernah disimpan). */
     public static function sanitize(array $data): array
     {
         $clean = [];
 
         foreach ($data as $key => $value) {
-            if (is_string($key) && preg_match(self::SENSITIVE_KEY_PATTERN, $key)) {
+            if (self::isSensitiveKey($key)) {
                 continue;
             }
 
@@ -70,6 +87,17 @@ final class AuditLog
         }
 
         return $clean;
+    }
+
+    public static function isSensitiveKey(int|string $key): bool
+    {
+        return is_string($key) && preg_match(self::SENSITIVE_KEY_PATTERN, $key) === 1;
+    }
+
+    /** Apakah NILAI Setting dengan kunci ini boleh dicatat? Kunci kosong dianggap sensitif (bawaan aman). */
+    public static function isSensitiveSettingKey(string $key): bool
+    {
+        return $key === '' || preg_match(self::SENSITIVE_SETTING_KEY_PATTERN, $key) === 1;
     }
 
     public static function ip(): ?string

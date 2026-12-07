@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\AuditsChanges;
+use App\Support\AuditLog;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -17,19 +18,25 @@ class Setting extends Model
     }
 
     /**
-     * Setting yang kuncinya mengandung key/secret/token/password (kunci API, rahasia integrasi) tidak boleh
-     * menyimpan NILAInya di log: yang tercatat hanya bahwa kunci itu diubah.
+     * Nilai Setting hanya dicatat bila kuncinya tidak sensitif (lihat AuditLog::SENSITIVE_SETTING_KEY_PATTERN):
+     * untuk kunci API, rahasia integrasi, dan kredensial, yang tercatat hanya bahwa kunci itu diubah.
+     * Kunci lama ikut diperiksa supaya mengganti nama kunci tidak membuka nilai lama maupun baru.
      */
     protected function sanitizeAuditProperties(array $properties): array
     {
-        $key = (string) ($this->key ?? '');
-        if (! preg_match('/(key|secret|token|password)/i', $key)) {
+        $keys = array_filter(
+            [$this->key, $this->getOriginal('key'), $properties['attributes']['key'] ?? null, $properties['old']['key'] ?? null],
+            'is_string'
+        );
+
+        // Tanpa kunci yang bisa dinilai (atau kunci kosong), bawaannya aman: nilai disembunyikan.
+        if ($keys !== [] && ! collect($keys)->contains(fn ($key) => AuditLog::isSensitiveSettingKey($key))) {
             return $properties;
         }
 
         foreach (['attributes', 'old'] as $bag) {
             if (isset($properties[$bag]) && array_key_exists('value', $properties[$bag])) {
-                $properties[$bag]['value'] = \App\Support\AuditLog::HIDDEN;
+                $properties[$bag]['value'] = AuditLog::HIDDEN;
             }
         }
 
