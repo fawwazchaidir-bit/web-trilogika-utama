@@ -533,7 +533,8 @@
                                                         {{ optional($schedule->start_time)->format('d M Y H:i') }} -
                                                         {{ optional($schedule->end_time)->format('d M Y H:i') }}</p>
 
-                                                    @if ($program->isScheduleOpenForRegistration($schedule))
+                                                    {{-- T2: tanpa link pendaftaran route() melempar error 500, jadi tombol dikunci. --}}
+                                                    @if ($program->isScheduleOpenForRegistration($schedule) && filled($program->link))
                                                         <a class="btn btn-outline-primary w-100"
                                                             href="{{ route('mendaftar.program', $program->link) }}?schedule_id={{ $schedule->id }}">
                                                             Pilih Jadwal Ini
@@ -553,7 +554,7 @@
                                 {{-- CTA GLOBAL DI BAWAH JADWAL --}}
                                 <div class="text-center mt-4">
 
-                                    @if ($program->status === 'active' && $program->nearest_schedule)
+                                    @if ($program->status === 'active' && $program->nearest_schedule && filled($program->link))
 
                                         <a href="{{ route('mendaftar.program', $program->link) }}?schedule_id={{ $program->nearest_schedule->id }}"
                                         class="btn-daftar btn-lg px-5">
