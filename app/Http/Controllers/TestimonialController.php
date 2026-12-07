@@ -65,8 +65,9 @@ class TestimonialController extends Controller
             'company' => 'nullable|string|max:255',
             'youtube_url' => 'nullable|url',
             'rating' => 'required|integer|min:1|max:5',
-            'photo' => 'nullable|image|max:2048',
-        ]);
+            // mimes tanpa svg: SVG bisa memuat script dan foto ini disajikan langsung dari storage publik (R14).
+            'photo' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
+        ], $this->pesanFoto());
 
         if ($request->hasFile('photo')) {
             $data['photo'] = $request->file('photo')
@@ -97,8 +98,9 @@ class TestimonialController extends Controller
             'company' => 'nullable|string|max:255',
             'youtube_url' => 'nullable|url',
             'rating' => 'required|integer|min:1|max:5',
-            'photo' => 'nullable|image|max:2048',
-        ]);
+            // mimes tanpa svg: SVG bisa memuat script dan foto ini disajikan langsung dari storage publik (R14).
+            'photo' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
+        ], $this->pesanFoto());
 
         if ($request->hasFile('photo')) {
             // hapus foto lama
@@ -122,10 +124,38 @@ class TestimonialController extends Controller
 
     public function destroy(Testimonial $testimonial)
     {
+        $foto = $testimonial->photo;
+
         $testimonial->delete();
+
+        $this->hapusFoto($foto);
 
         return redirect()
             ->route('admin.testimonial.index')
             ->with('success', 'Data berhasil dihapus');
+    }
+
+    /**
+     * Hapus file foto dari disk public setelah barisnya terhapus. Hanya path di folder alumni/ yang disentuh
+     * (tanpa ".." atau byte NUL), supaya isi kolom photo yang janggal tidak bisa menghapus file lain.
+     */
+    private function hapusFoto(?string $foto): void
+    {
+        if (! $foto || ! str_starts_with($foto, 'alumni/') || str_contains($foto, '..') || str_contains($foto, "\0")) {
+            return;
+        }
+
+        Storage::disk('public')->delete($foto);
+    }
+
+    /** @return array<string, string> */
+    private function pesanFoto(): array
+    {
+        return [
+            'photo.image' => 'Foto harus berupa gambar (JPG, PNG, GIF, atau WebP).',
+            'photo.mimes' => 'Format foto harus JPG, PNG, GIF, atau WebP. SVG tidak diperbolehkan.',
+            'photo.max' => 'Ukuran foto maksimal 2 MB. Kecilkan foto lalu unggah lagi.',
+            'photo.uploaded' => 'Foto gagal diunggah. Pastikan ukurannya tidak lebih dari 2 MB.',
+        ];
     }
 }
