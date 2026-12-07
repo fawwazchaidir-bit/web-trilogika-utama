@@ -82,7 +82,12 @@ class AlumniController extends Controller
         ]);
         
         $user = Auth::user();
-        
+
+        // Akun tanpa password (masuk lewat Google) tidak punya "password saat ini" untuk dicocokkan.
+        if (blank($user->password)) {
+            return back()->withErrors(['current_password' => 'Akun Anda belum memiliki password karena masuk lewat Google. Untuk membuat password, keluar lalu pilih "Lupa Password" di halaman login.']);
+        }
+
         if (!Hash::check($request->current_password, $user->password)) {
             return back()->withErrors(['current_password' => 'Password saat ini salah']);
         }

@@ -29,8 +29,9 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        // Redirect alumni to alumni dashboard
-        if (Auth::user()->hasRole('alumni')) {
+        // Redirect alumni to alumni dashboard. Admin/super-admin yang juga memegang role alumni
+        // tetap ke dashboard admin (R6).
+        if (Auth::user()->hasRole('alumni') && ! Auth::user()->hasAnyRole(['admin', 'super-admin'])) {
             return redirect()->intended('/alumni');
         }
 

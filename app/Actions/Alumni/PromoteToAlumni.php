@@ -40,9 +40,16 @@ class PromoteToAlumni
         return [$user, $password];
     }
 
-    /** Pastikan akun yang sudah ada punya role alumni. */
+    /**
+     * Pastikan akun yang sudah ada punya role alumni. Akun admin/super-admin tidak diberi role
+     * alumni: dulu akun admin yang dipakai uji pesan jadi selalu mendarat di /alumni saat login.
+     */
     public function ensureRole(User $user): User
     {
+        if ($user->hasAnyRole(['admin', 'super-admin'])) {
+            return $user;
+        }
+
         if (! $user->hasRole('alumni')) {
             $user->assignRole('alumni');
         }
