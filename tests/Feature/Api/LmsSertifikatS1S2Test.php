@@ -19,6 +19,10 @@ beforeEach(function () {
     test()->partialMock(SertifikatService::class, fn ($mock) => $mock
         ->shouldReceive('generateQRCode')
         ->andReturnUsing(fn ($uuid) => 'qrcodes/'.$uuid.'.png'));
+
+    // Schema eksplisit supaya tes S1 dan S2 (program, jenis_kelamin) berdiri sendiri; tes schema
+    // default (S2) mengirim schema_id null.
+    test()->schemaUji = s12Schema();
 });
 
 function s12Kirim(array $data = [])
@@ -27,6 +31,7 @@ function s12Kirim(array $data = [])
         'nama' => 'Budi LMS',
         'email' => 'budi@example.test',
         'course_title' => 'Kursus Dasar',
+        'schema_id' => test()->schemaUji->id,
     ], $data), ['X-API-Key' => 'kunci-lms-uji']);
 }
 
@@ -88,8 +93,7 @@ test('S1: peserta lain atau program lain tetap mendapat sertifikat sendiri', fun
 test('S1: draft buatan admin untuk peserta dan program yang sama tidak dipakai atau diubah', function () {
     $peserta = Peserta::create(['nama' => 'Budi LMS', 'email' => 'budi@example.test', 'alamat' => 'Jl. Uji', 'status' => 'active']);
     $program = s12Program();
-    $schema = s12Schema();
-    $draft = ESertif::create(['peserta_id' => $peserta->id, 'program_id' => $program->id, 'schema_id' => $schema->id, 'status' => 'draft']);
+    $draft = ESertif::create(['peserta_id' => $peserta->id, 'program_id' => $program->id, 'schema_id' => test()->schemaUji->id, 'status' => 'draft']);
 
     $res = s12Kirim(['course_id' => 900])->assertStatus(201);
 
@@ -136,7 +140,7 @@ test('S1: kunci dilepas setelah request selesai sehingga request berikutnya tida
 // ---- S2 ----------------------------------------------------------------------------------
 
 test('S2: tanpa schema_id memakai schema default yang valid dan sertifikat terbit', function () {
-    $res = s12Kirim()->assertStatus(201)->assertJson(['success' => true, 'data' => ['status' => 'published']]);
+    $res = s12Kirim(['schema_id' => null])->assertStatus(201)->assertJson(['success' => true, 'data' => ['status' => 'published']]);
 
     $schema = Schema::where('judul', 'LMS Course Completion')->first();
     expect($schema)->not->toBeNull()
@@ -148,16 +152,14 @@ test('S2: tanpa schema_id memakai schema default yang valid dan sertifikat terbi
 });
 
 test('S2: schema default dipakai ulang oleh panggilan berikutnya', function () {
-    s12Kirim(['email' => 'a@example.test'])->assertStatus(201);
-    s12Kirim(['email' => 'b@example.test'])->assertStatus(201);
+    s12Kirim(['email' => 'a@example.test', 'schema_id' => null])->assertStatus(201);
+    s12Kirim(['email' => 'b@example.test', 'schema_id' => null])->assertStatus(201);
 
     expect(Schema::where('judul', 'LMS Course Completion')->count())->toBe(1);
 });
 
 test('S2: jenis_kelamin dari LMS dipetakan ke L atau P', function (string $kiriman, string $tersimpan) {
-    $schema = s12Schema();
-
-    s12Kirim(['jenis_kelamin' => $kiriman, 'schema_id' => $schema->id])->assertStatus(201);
+    s12Kirim(['jenis_kelamin' => $kiriman])->assertStatus(201);
 
     expect(Peserta::first()->jenis_kelamin)->toBe($tersimpan);
 })->with([
