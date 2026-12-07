@@ -121,6 +121,16 @@ test('S5: nomor berakhiran tahun yang sama ikut dihitung walau tanggal_surat-nya
     expect($draf->fresh()->nomor_surat)->toBe('010/TE-EKS/I/2027');
 });
 
+test('S5: nomor berformat lain tetapi bertanggal tahun yang sama tetap dihitung', function () {
+    // Nomor lama tanpa akhiran /tahun: hanya tanggal_surat yang menunjukkan tahunnya (dibuat Desember, bertanggal Januari).
+    psSuratTerbit('015/MANUAL', '2027-01-03', '2026-12-30 10:00:00');
+
+    $draf = ($this->buatDraf)(['tanggal_surat' => '2027-01-05']);
+    ($this->terbitkan)($draf)->assertSessionMissing('error');
+
+    expect($draf->fresh()->nomor_surat)->toBe('016/TE-EKS/I/2027');
+});
+
 test('S5: pratinjau nomor (check-nomor) memakai hitungan yang sama dengan publish', function () {
     $this->travelTo(Carbon::parse('2026-12-28 09:00:00'));
     ($this->terbitkan)(($this->buatDraf)(['tanggal_surat' => '2027-01-02']));
