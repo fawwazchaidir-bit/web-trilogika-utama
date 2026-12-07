@@ -49,6 +49,55 @@ class StoreRegistrationRequest extends FormRequest
     }
 
     /**
+     * Pesan Bahasa Indonesia hanya untuk aturan yang ditambahkan di S8 (string, max, date_format,
+     * before, after); pesan aturan lama (required, email, exists, in) sengaja tidak diubah.
+     * Pesan ini tampil di formulir lewat JSON 422 (SweetAlert) maupun daftar error halaman.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        $pesan = [
+            'tgl_lahir.date_format' => 'Tanggal Lahir tidak valid. Pilih tanggal dari kalender atau tulis dengan format tahun-bulan-tanggal (contoh: 1995-01-31).',
+            'tgl_lahir.before' => 'Tanggal Lahir harus sebelum hari ini.',
+            'tgl_lahir.after' => 'Tanggal Lahir harus setelah 1 Januari 1940.',
+        ];
+
+        foreach (['nama', 'email', 'no_hp', 'tempat_lahir', 'jenis_kelamin', 'profesi', 'instansi', 'alamat_ktp', 'alamat_domisili', 'pendidikan', 'nama_sekolah'] as $field) {
+            $pesan["{$field}.max"] = ':attribute maksimal :max karakter.';
+        }
+
+        foreach (['nama', 'no_hp', 'tempat_lahir', 'jenis_kelamin', 'profesi', 'instansi', 'alamat_ktp', 'alamat_domisili', 'pendidikan', 'nama_sekolah'] as $field) {
+            $pesan["{$field}.string"] = ':attribute harus berupa teks.';
+        }
+
+        return $pesan;
+    }
+
+    /**
+     * Nama field sesuai label di formulir, supaya pesan error tidak menampilkan nama kolom mentah.
+     *
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'nama' => 'Nama Lengkap',
+            'email' => 'Email',
+            'no_hp' => 'Nomor Telepon',
+            'tempat_lahir' => 'Tempat Lahir',
+            'tgl_lahir' => 'Tanggal Lahir',
+            'jenis_kelamin' => 'Jenis Kelamin',
+            'profesi' => 'Profesi / Jabatan',
+            'instansi' => 'Perusahaan / Organisasi',
+            'alamat_ktp' => 'Alamat KTP',
+            'alamat_domisili' => 'Alamat Domisili',
+            'pendidikan' => 'Pendidikan Terakhir',
+            'nama_sekolah' => 'Sekolah / Universitas',
+        ];
+    }
+
+    /**
      * Kode promo/referral yang dikirim peserta (null bila tidak ada).
      * ID dan teks kode harus cocok; dicek saat pesanan dibuat.
      */

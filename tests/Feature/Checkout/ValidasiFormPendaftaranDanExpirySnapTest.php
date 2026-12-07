@@ -3,6 +3,7 @@
 use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Models\ProgramSchedule;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Validator as BaseValidator;
 use Midtrans\Config as MidtransConfig;
@@ -176,6 +177,81 @@ test('S8: formulir pendaftaran membatasi panjang isian di browser (maxlength 255
         expect($html)->toMatch('/<'.$tag.'[^>]*name="'.$nama.'"[^>]*maxlength="255"/s', "Field {$nama} harus punya maxlength=255");
     }
     expect($html)->toMatch('/<input[^>]*name="tgl_lahir"[^>]*min="1940-01-02"[^>]*max="'.now()->subDay()->toDateString().'"/s');
+});
+
+test('S8: pesan error isian terlalu panjang berbahasa Indonesia dengan nama label formulir (JSON 422)', function () {
+    [$program, $schedule] = pr5ProgramDaftar();
+
+    $respons = $this->postJson(route('pesan.program.store'), pr5PayloadDaftar($program, $schedule, [
+        'alamat_ktp' => str_repeat('a', 256),
+        'nama' => str_repeat('n', 256),
+        'nama_sekolah' => str_repeat('s', 256),
+    ]))->assertStatus(422);
+
+    $respons->assertJsonPath('errors.alamat_ktp.0', 'Alamat KTP maksimal 255 karakter.')
+        ->assertJsonPath('errors.nama.0', 'Nama Lengkap maksimal 255 karakter.')
+        ->assertJsonPath('errors.nama_sekolah.0', 'Sekolah / Universitas maksimal 255 karakter.');
+
+    // Tidak ada nama kolom mentah atau kalimat Inggris bawaan di pesan yang ditambahkan S8.
+    expect(implode(' ', Arr::flatten($respons->json('errors'))))->not->toContain('alamat_ktp')->not->toContain('may not be greater');
+});
+
+test('S8: pesan error email terlalu panjang berbahasa Indonesia', function () {
+    [$program, $schedule] = pr5ProgramDaftar();
+
+    $respons = $this->postJson(route('pesan.program.store'), pr5PayloadDaftar($program, $schedule, [
+        'email' => str_repeat('a', 250).'@gmail.com',
+    ]))->assertStatus(422);
+
+    expect($respons->json('errors.email'))->toContain('Email maksimal 255 karakter.');
+});
+
+test('S8: pesan error tanggal lahir berbahasa Indonesia, bukan "The tgl lahir field must match the format"', function (string $tanggal, string $pesan) {
+    [$program, $schedule] = pr5ProgramDaftar();
+
+    $respons = $this->postJson(route('pesan.program.store'), pr5PayloadDaftar($program, $schedule, ['tgl_lahir' => $tanggal]))
+        ->assertStatus(422);
+
+    $respons->assertJsonPath('errors.tgl_lahir.0', $pesan);
+    expect(implode(' ', Arr::flatten($respons->json('errors'))))->not->toContain('tgl')->not->toContain('The ');
+})->with([
+    'tahun salah ketik (20255)' => ['20255-01-01', 'Tanggal Lahir tidak valid. Pilih tanggal dari kalender atau tulis dengan format tahun-bulan-tanggal (contoh: 1995-01-31).'],
+    'bukan tanggal' => ['bukan-tanggal', 'Tanggal Lahir tidak valid. Pilih tanggal dari kalender atau tulis dengan format tahun-bulan-tanggal (contoh: 1995-01-31).'],
+    'sebelum 1940' => ['1939-12-31', 'Tanggal Lahir harus setelah 1 Januari 1940.'],
+    'tepat 1940-01-01' => ['1940-01-01', 'Tanggal Lahir harus setelah 1 Januari 1940.'],
+    'masa depan' => [fn () => now()->addYear()->toDateString(), 'Tanggal Lahir harus sebelum hari ini.'],
+]);
+
+test('S8: pesan error isian bukan teks berbahasa Indonesia', function () {
+    [$program, $schedule] = pr5ProgramDaftar();
+
+    $this->postJson(route('pesan.program.store'), pr5PayloadDaftar($program, $schedule, ['nama' => ['a', 'b']]))
+        ->assertStatus(422)
+        ->assertJsonPath('errors.nama.0', 'Nama Lengkap harus berupa teks.');
+});
+
+test('S8: pesan error tampil di halaman formulir (alur tanpa JavaScript) dalam Bahasa Indonesia', function () {
+    [$program, $schedule] = pr5ProgramDaftar();
+
+    $this->from(route('mendaftar.program', 'program-uji'))
+        ->post(route('pesan.program.store'), pr5PayloadDaftar($program, $schedule, ['alamat_ktp' => str_repeat('a', 300), 'tgl_lahir' => '20255-01-01']))
+        ->assertRedirect(route('mendaftar.program', 'program-uji'));
+
+    $this->followingRedirects()
+        ->from(route('mendaftar.program', 'program-uji'))
+        ->post(route('pesan.program.store'), pr5PayloadDaftar($program, $schedule, ['alamat_ktp' => str_repeat('a', 300), 'tgl_lahir' => '20255-01-01']))
+        ->assertOk()
+        ->assertSee('Alamat KTP maksimal 255 karakter.')
+        ->assertSee('Tanggal Lahir tidak valid.', false);
+});
+
+test('S8: JavaScript formulir menampilkan pesan error dari server (data.errors) lewat SweetAlert', function () {
+    pr5ProgramDaftar();
+
+    $html = $this->get(route('mendaftar.program', 'program-uji'))->assertOk()->getContent();
+
+    expect($html)->toContain('Object.values(data.errors).flat().join(')
+        ->and($html)->toContain("title: 'Gagal'");
 });
 
 // ---------------------------------------------------------------------------
