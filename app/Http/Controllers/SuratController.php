@@ -182,6 +182,13 @@ class SuratController extends Controller
      */
     public function destroy(Surat $surat)
     {
+        // Surat terbit sudah dikirim ke mitra dan QR-nya dipakai verifikasi publik, jadi hanya
+        // super-admin yang boleh menghapusnya. Pola sama dengan sertifikat. Di luar try: abort(403)
+        // adalah exception dan tidak boleh tertelan catch di bawah.
+        if ($surat->isPublished() && ! auth()->user()?->hasRole('super-admin')) {
+            abort(403, 'Surat yang sudah terbit hanya dapat dihapus oleh super-admin.');
+        }
+
         try {
             // Delete QR code file if exists
             if ($surat->qr_code_path) {

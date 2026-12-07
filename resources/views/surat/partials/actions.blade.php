@@ -16,14 +16,17 @@
             </a>
         @endif
 
-        <form action="{{ route('admin.surat.destroy', $surat->id) }}" method="POST" class="d-inline"
-            onsubmit="return confirm('Yakin ingin menghapus surat ini?')">
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
-                <i class="bi bi-trash"></i>
-            </button>
-        </form>
+        {{-- Hapus: surat terbit hanya boleh dihapus super-admin --}}
+        @if ($surat->status !== 'published' || auth()->user()->hasRole('super-admin'))
+            <form action="{{ route('admin.surat.destroy', $surat->id) }}" method="POST" class="d-inline"
+                onsubmit="return confirm('Yakin ingin menghapus surat ini?')">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </form>
+        @endif
 
         @if ($surat->status == 'draft')
             @role('super-admin')
