@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
 use Midtrans\Transaction;
+use App\Support\AuditLog;
 
 class PesanProgramController extends Controller
 {
@@ -170,6 +171,8 @@ class PesanProgramController extends Controller
         $startDate = $validated['start_date'];
         $endDate = $validated['end_date'];
         $date = $startDate . '_' . $endDate;
+
+        AuditLog::record('export_data', null, ['jenis' => 'pendaftar-program', 'dari' => $startDate, 'sampai' => $endDate]);
 
         return Excel::download(new PesanProgramExport($startDate, $endDate), 'pesan_program' . $date . '.xlsx');
     }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AuditsChanges;
 use App\Casts\KurikulumJson;
 use App\Models\Concerns\TracksSlugHistory;
 use App\Support\HtmlSanitizer;
@@ -14,7 +15,13 @@ use Cviebrock\EloquentSluggable\Sluggable;
 
 class Program extends Model
 {
-    use HasFactory, Sluggable, SoftDeletes, TracksSlugHistory;
+    use HasFactory, Sluggable, SoftDeletes, TracksSlugHistory, AuditsChanges;
+
+    /** Atribut yang dicatat ke log aktivitas (lihat AuditsChanges). */
+    protected function auditAttributes(): array
+    {
+        return ['title', 'slug', 'harga', 'harga_dp', 'status', 'category_id'];
+    }
 
     protected $fillable = [
         'title',

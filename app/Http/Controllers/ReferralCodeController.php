@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use App\Support\AuditLog;
 
 class ReferralCodeController extends Controller
 {
@@ -293,7 +294,10 @@ class ReferralCodeController extends Controller
         $user->update([
             'password' => Hash::make($newPassword),
         ]);
-        
+
+        // Password baru TIDAK dicatat; hanya fakta bahwa reset dilakukan.
+        AuditLog::record('reset_password_alumni', $user, ['email' => $user->email]);
+
         return response()->json([
             'success' => true,
             'message' => 'Password berhasil direset',

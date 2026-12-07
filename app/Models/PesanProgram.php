@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AuditsChanges;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -9,7 +10,16 @@ use Illuminate\Support\Str;
 
 class PesanProgram extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, SoftDeletes, AuditsChanges;
+
+    /** Pendaftaran publik masuk tiap hari: yang dicatat hanya perubahan status/nominal dan penghapusan, bukan tiap pendaftaran baru. */
+    protected static $recordEvents = ['updated', 'deleted', 'restored'];
+
+    /** Atribut yang dicatat ke log aktivitas (lihat AuditsChanges). */
+    protected function auditAttributes(): array
+    {
+        return ['status', 'payment_type', 'harga', 'admin_fee', 'discount_amount', 'midtrans_status', 'paid_at'];
+    }
 
     /**
      * Hanya kolom yang berasal dari formulir pendaftaran publik yang boleh

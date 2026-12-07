@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AuditsChanges;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use App\Models\Concerns\ReservesUsageQuota;
 use Illuminate\Database\Eloquent\Model;
@@ -9,7 +10,13 @@ use Carbon\Carbon;
 
 class ReferralCode extends Model
 {
-    use HasFactory, ReservesUsageQuota;
+    use HasFactory, ReservesUsageQuota, AuditsChanges;
+
+    /** Atribut yang dicatat ke log aktivitas (lihat AuditsChanges). */
+    protected function auditAttributes(): array
+    {
+        return ['code', 'name', 'type', 'value', 'is_percentage', 'is_active', 'expired_at', 'max_usage'];
+    }
 
     protected $fillable = [
         'code',

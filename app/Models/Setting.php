@@ -2,12 +2,39 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AuditsChanges;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Setting extends Model
 {
-    use HasFactory;
+    use HasFactory, AuditsChanges;
+
+    /** Atribut yang dicatat ke log aktivitas (lihat AuditsChanges). */
+    protected function auditAttributes(): array
+    {
+        return ['key', 'value', 'type'];
+    }
+
+    /**
+     * Setting yang kuncinya mengandung key/secret/token/password (kunci API, rahasia integrasi) tidak boleh
+     * menyimpan NILAInya di log: yang tercatat hanya bahwa kunci itu diubah.
+     */
+    protected function sanitizeAuditProperties(array $properties): array
+    {
+        $key = (string) ($this->key ?? '');
+        if (! preg_match('/(key|secret|token|password)/i', $key)) {
+            return $properties;
+        }
+
+        foreach (['attributes', 'old'] as $bag) {
+            if (isset($properties[$bag]) && array_key_exists('value', $properties[$bag])) {
+                $properties[$bag]['value'] = \App\Support\AuditLog::HIDDEN;
+            }
+        }
+
+        return $properties;
+    }
 
     protected $fillable = [
         'key',
