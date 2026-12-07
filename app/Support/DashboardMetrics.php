@@ -1,0 +1,543 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\ESertif;
+use App\Models\FbMessage;
+use App\Models\PesanProgram;
+use App\Models\Program;
+use App\Models\ProgramSchedule;
+use App\Models\SertifikatKompetensi;
+use App\Services\Payment\MidtransPaymentService;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Satu-satunya sumber definisi angka dashboard admin/super-admin.
+ *
+ * Semua widget WAJIB memakai scope di sini; jangan menulis whereIn('status', [...])
+ * sendiri di controller/view supaya angka antar widget tidak pernah berbeda.
+ *
+ * | Istilah              | Definisi                                                          |
+ * |----------------------|-------------------------------------------------------------------|
+ * | Lunas                | status di PAID_STATUSES dan payment_type bukan 'free'             |
+ * | Gratis               | payment_type = 'free' (dihitung terpisah, bukan Lunas/omzet)      |
+ * | Menunggu bayar aktif | status di PENDING_STATUSES, dibuat dalam jendela sinkron (72 jam) |
+ * | Menggantung          | status di PENDING_STATUSES, dibuat lebih lama dari jendela itu    |
+ * | Batal                | status = canceled                                                 |
+ * | Omzet                | SUM(harga) pesanan Lunas menurut paid_at (tanpa admin_fee)        |
+ * | Periode              | bulan berjalan WIB (default) dengan pembanding MTD bulan lalu     |
+ *
+ * Semua agregasi dikerjakan database (SUM/COUNT/GROUP BY) dan memakai SQL yang jalan di
+ * MySQL (produksi) maupun SQLite (test): tanpa DATE_FORMAT/GREATEST, tanggal lewat bound parameter.
+ */
+class DashboardMetrics
+{
+    public const PERIODE_DEFAULT = 'bulan-ini';
+
+    /** Whitelist ?periode= beserta labelnya. */
+    public const PERIODE = [
+        'bulan-ini' => 'Bulan ini',
+        'bulan-lalu' => 'Bulan lalu',
+        '30-hari' => '30 hari',
+        'tahun-ini' => 'Tahun ini',
+    ];
+
+    /** Lama cache hasil hitungan (menit), supaya dashboard tetap cepat di shared hosting. */
+    public const CACHE_MENIT = 5;
+
+    /** Pesanan DP yang sudah dibayar (termasuk nilai lama 'dp'): sisa pelunasannya diestimasi. */
+    public const DP_STATUSES = [MidtransPaymentService::STATUS_PAID_DP, 'dp'];
+
+    /** Jadwal yang dianggap "berjalan": pendaftaran dibuka maupun sudah ditutup. */
+    public const JADWAL_BERJALAN = ['open', 'closed'];
+
+    /** Program favorit dihitung dari pesanan lunas sekian hari terakhir. */
+    public const HARI_PROGRAM_FAVORIT = 90;
+
+    /** Form FB Ads dihitung dari lead sekian hari terakhir. */
+    public const HARI_LEAD = 30;
+
+    private const CACHE_PREFIX = 'dashboard:v1:';
+
+    // ------------------------------------------------------------------
+    // Periode
+    // ------------------------------------------------------------------
+
+    /** Normalisasi ?periode= ke nilai whitelist; apa pun yang tidak dikenal jatuh ke default. */
+    public static function periodeValid(mixed $periode): string
+    {
+        return is_string($periode) && array_key_exists($periode, self::PERIODE)
+            ? $periode
+            : self::PERIODE_DEFAULT;
+    }
+
+    /**
+     * Rentang periode terpilih beserta pembandingnya (zona waktu aplikasi = WIB).
+     * Bulan ini dibanding bulan lalu pada rentang tanggal yang sama (MTD vs MTD).
+     *
+     * @return array{key: string, label: string, start: Carbon, end: Carbon, prev_start: Carbon, prev_end: Carbon, bucket: string}
+     */
+    public static function rentang(string $periode, ?CarbonInterface $sekarang = null): array
+    {
+        $periode = self::periodeValid($periode);
+        $sekarang = ($sekarang ? Carbon::instance($sekarang) : now())->copy();
+
+        // Pembanding "sampai tanggal yang sama" (MTD/YTD) untuk periode yang masih berjalan;
+        // periode yang sudah penuh (bulan lalu, 30 hari) dibanding dengan periode penuh sebelumnya.
+        switch ($periode) {
+            case 'bulan-lalu':
+                $mulai = $sekarang->copy()->startOfMonth()->subMonthNoOverflow();
+                $akhir = $mulai->copy()->endOfMonth();
+                $prevMulai = $mulai->copy()->subMonthNoOverflow();
+                $prevAkhir = $prevMulai->copy()->endOfMonth();
+                $bucket = 'hari';
+                break;
+            case '30-hari':
+                $mulai = $sekarang->copy()->subDays(29)->startOfDay();
+                $akhir = $sekarang->copy();
+                $prevMulai = $mulai->copy()->subDays(30);
+                $prevAkhir = $mulai->copy()->subSecond();
+                $bucket = 'hari';
+                break;
+            case 'tahun-ini':
+                $mulai = $sekarang->copy()->startOfYear();
+                $akhir = $sekarang->copy();
+                $prevMulai = $mulai->copy()->subYear();
+                $prevAkhir = $prevMulai->copy()->addSeconds($mulai->diffInSeconds($akhir));
+                $bucket = 'bulan';
+                break;
+            default: // bulan-ini
+                $mulai = $sekarang->copy()->startOfMonth();
+                $akhir = $sekarang->copy();
+                $prevMulai = $mulai->copy()->subMonthNoOverflow();
+                $prevAkhir = $prevMulai->copy()->addSeconds($mulai->diffInSeconds($akhir));
+                // Tanggal 31 tidak boleh melompat ke bulan berikutnya
+                if ($prevAkhir->gt($prevMulai->copy()->endOfMonth())) {
+                    $prevAkhir = $prevMulai->copy()->endOfMonth();
+                }
+                $bucket = 'hari';
+        }
+
+        return [
+            'key' => $periode,
+            'label' => self::PERIODE[$periode],
+            'start' => $mulai,
+            'end' => $akhir,
+            'prev_start' => $prevMulai,
+            'prev_end' => $prevAkhir,
+            'bucket' => $bucket,
+        ];
+    }
+
+    // ------------------------------------------------------------------
+    // Definisi (query scope). Satu-satunya tempat status pesanan disebut.
+    // ------------------------------------------------------------------
+
+    /** Lama jendela "menunggu bayar aktif" (jam) = jendela sinkron payments:sync-pending (default 72). */
+    public static function jamAktif(): int
+    {
+        $jam = (int) config('midtrans.reconcile_lookback_hours', 72);
+
+        return $jam > 0 ? $jam : 72;
+    }
+
+    public static function batasAktif(): Carbon
+    {
+        return now()->subHours(self::jamAktif());
+    }
+
+    /** Lunas: status lunas dan bukan pesanan gratis. */
+    public static function lunas(): Builder
+    {
+        return PesanProgram::query()
+            ->whereIn('status', MidtransPaymentService::PAID_STATUSES)
+            ->where(function ($q) {
+                $q->whereNull('payment_type')
+                    ->orWhere('payment_type', '!=', MidtransPaymentService::PAYMENT_TYPE_FREE);
+            });
+    }
+
+    /** Lunas yang berupa DP (belum tentu sudah dilunasi penuh). */
+    public static function dpLunas(): Builder
+    {
+        return self::lunas()->whereIn('status', self::DP_STATUSES);
+    }
+
+    /** Gratis (Rp0): dihitung terpisah, tidak masuk Lunas maupun omzet. */
+    public static function gratis(): Builder
+    {
+        return PesanProgram::query()
+            ->where('payment_type', MidtransPaymentService::PAYMENT_TYPE_FREE);
+    }
+
+    /** Menunggu bayar (aktif): masih dalam jendela sinkron, layak di-follow-up admin. */
+    public static function menungguAktif(): Builder
+    {
+        return PesanProgram::query()
+            ->whereIn('status', MidtransPaymentService::PENDING_STATUSES)
+            ->where('created_at', '>=', self::batasAktif());
+    }
+
+    /** Menggantung: pending tetapi sudah lewat jendela sinkron (ditinggal, tidak disinkronkan lagi). */
+    public static function menggantung(): Builder
+    {
+        return PesanProgram::query()
+            ->whereIn('status', MidtransPaymentService::PENDING_STATUSES)
+            ->where('created_at', '<', self::batasAktif());
+    }
+
+    public static function batal(): Builder
+    {
+        return PesanProgram::query()
+            ->where('status', MidtransPaymentService::STATUS_CANCELED);
+    }
+
+    /** Pendaftar yang perlu ditindaklanjuti: menunggu bayar aktif + DP lunas (menunggu pelunasan). */
+    public static function perluFollowUp(): Builder
+    {
+        return PesanProgram::query()
+            ->where(function ($q) {
+                $q->whereIn('status', self::DP_STATUSES)
+                    ->orWhere(function ($q2) {
+                        $q2->whereIn('status', MidtransPaymentService::PENDING_STATUSES)
+                            ->where('created_at', '>=', self::batasAktif());
+                    });
+            });
+    }
+
+    /**
+     * Tandai batal semua pesanan menggantung (aksi super-admin).
+     * Hanya mengubah status ke canceled; kondisi menggantung dicek ulang di WHERE yang sama,
+     * jadi pesanan yang sempat lunas di antara klik dan eksekusi tidak tersentuh.
+     */
+    public static function tandaiBatalMenggantung(): int
+    {
+        $jumlah = self::menggantung()->update(['status' => MidtransPaymentService::STATUS_CANCELED]);
+
+        self::lupakanCache();
+
+        return $jumlah;
+    }
+
+    /** Label Indonesia + kelas badge untuk status pesanan (D10). @return array{0: string, 1: string} */
+    public static function labelStatus(PesanProgram $pesanan): array
+    {
+        if ($pesanan->payment_type === MidtransPaymentService::PAYMENT_TYPE_FREE) {
+            return ['Gratis', 'bg-info'];
+        }
+
+        return match ($pesanan->status) {
+            MidtransPaymentService::STATUS_PROCESS_DP => ['Menunggu DP', 'bg-warning text-dark'],
+            MidtransPaymentService::STATUS_PROCESS_FULL => ['Menunggu Pelunasan', 'bg-warning text-dark'],
+            MidtransPaymentService::STATUS_PAID_DP, 'dp' => ['DP Lunas', 'bg-primary'],
+            MidtransPaymentService::STATUS_PAID_FULL, 'full' => ['Lunas', 'bg-success'],
+            MidtransPaymentService::STATUS_CANCELED => ['Batal', 'bg-danger'],
+            default => [(string) $pesanan->status, 'bg-secondary'],
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // Ringkasan (di-cache 5 menit per periode dan per peran)
+    // ------------------------------------------------------------------
+
+    /**
+     * Seluruh angka dashboard. Hasil berbeda per peran: bagian 'omzet' hanya dihitung dan
+     * disimpan untuk super-admin, sehingga admin biasa tidak pernah menerima datanya.
+     * Berisi skalar/array saja (aman untuk cache).
+     *
+     * @return array<string, mixed>
+     */
+    public static function ringkasan(string $periode, bool $superAdmin): array
+    {
+        $periode = self::periodeValid($periode);
+
+        return Cache::remember(
+            self::cacheKey($periode, $superAdmin),
+            now()->addMinutes(self::CACHE_MENIT),
+            fn () => self::hitung($periode, $superAdmin)
+        );
+    }
+
+    /** Hapus cache semua periode dan peran (dipanggil setelah data berubah, mis. tandai batal massal). */
+    public static function lupakanCache(): void
+    {
+        foreach (array_keys(self::PERIODE) as $periode) {
+            foreach ([true, false] as $superAdmin) {
+                Cache::forget(self::cacheKey($periode, $superAdmin));
+            }
+        }
+    }
+
+    private static function cacheKey(string $periode, bool $superAdmin): string
+    {
+        return self::CACHE_PREFIX.$periode.':'.($superAdmin ? 'super' : 'admin');
+    }
+
+    /** @return array<string, mixed> */
+    private static function hitung(string $periode, bool $superAdmin): array
+    {
+        $r = self::rentang($periode);
+        $paidAt = [$r['start'], $r['end']];
+
+        $data = [
+            'lunas' => [
+                'jumlah' => self::lunas()->whereBetween('paid_at', $paidAt)->count(),
+                'jumlah_sebelumnya' => self::lunas()->whereBetween('paid_at', [$r['prev_start'], $r['prev_end']])->count(),
+                'dp' => self::dpLunas()->whereBetween('paid_at', $paidAt)->count(),
+            ],
+            'gratis' => self::gratis()->whereBetween('paid_at', $paidAt)->count(),
+            'menunggu_aktif' => self::menungguAktif()->count(),
+            'menggantung' => self::menggantung()->count(),
+            'batal' => self::batal()->whereBetween('created_at', $paidAt)->count(),
+            'grafik' => self::grafik($r),
+            'program_favorit' => self::programFavorit($superAdmin),
+            'fb_ads' => self::fbAdsLead(),
+            'esertif' => self::hitungStatus(ESertif::query()),
+            'kompetensi' => self::hitungStatus(SertifikatKompetensi::query()),
+        ];
+
+        if ($superAdmin) {
+            $data['omzet'] = self::omzet($r, $data['lunas']['jumlah']);
+        }
+
+        return $data;
+    }
+
+    /**
+     * Omzet = SUM(harga) pesanan Lunas menurut paid_at. admin_fee tidak ikut (biaya Midtrans
+     * yang dibebankan ke pembeli). Plus rata-rata, pembanding, dan estimasi sisa pelunasan DP.
+     *
+     * @return array<string, mixed>
+     */
+    private static function omzet(array $r, int $jumlahLunas): array
+    {
+        $sekarang = (float) self::lunas()->whereBetween('paid_at', [$r['start'], $r['end']])->sum('harga');
+        $sebelumnya = (float) self::lunas()->whereBetween('paid_at', [$r['prev_start'], $r['prev_end']])->sum('harga');
+
+        return [
+            'total' => $sekarang,
+            'sebelumnya' => $sebelumnya,
+            'persen' => $sebelumnya > 0 ? round(($sekarang - $sebelumnya) / $sebelumnya * 100, 1) : null,
+            'rata_rata' => $jumlahLunas > 0 ? $sekarang / $jumlahLunas : 0.0,
+            // Lunas tanpa paid_at tidak bisa masuk omzet; dimunculkan agar selisihnya terlihat.
+            'tanpa_paid_at' => self::lunas()->whereNull('paid_at')->count(),
+            'sisa_dp' => self::sisaPelunasanDp(),
+        ];
+    }
+
+    /**
+     * Estimasi sisa pelunasan DP = harga program - diskon - nominal DP, untuk pesanan yang masih
+     * berstatus DP lunas (belum diubah ke lunas penuh). Posisi saat ini, bukan per periode.
+     * Hanya perkiraan: harga program bisa berubah setelah pesanan dibuat.
+     *
+     * @return array{jumlah: int, nominal: float}
+     */
+    private static function sisaPelunasanDp(): array
+    {
+        $sisa = 'programs.harga - COALESCE(pesan_programs.discount_amount, 0) - pesan_programs.harga';
+
+        $row = PesanProgram::query()
+            ->join('programs', 'programs.id', '=', 'pesan_programs.id_program')
+            ->whereIn('pesan_programs.status', self::DP_STATUSES)
+            ->selectRaw("COUNT(*) as jumlah, COALESCE(SUM(CASE WHEN ({$sisa}) > 0 THEN ({$sisa}) ELSE 0 END), 0) as nominal")
+            ->toBase()
+            ->first();
+
+        return ['jumlah' => (int) $row->jumlah, 'nominal' => (float) $row->nominal];
+    }
+
+    /**
+     * Dua garis per hari (per bulan untuk "Tahun ini"):
+     *  - masuk: pendaftaran menurut created_at, unik per email + program per hari
+     *    (klik ganda dan daftar ulang di hari yang sama dihitung satu);
+     *  - lunas: pesanan Lunas menurut paid_at.
+     * Selisih kedua garis = kebocoran konversi.
+     *
+     * @return array{labels: list<string>, masuk: list<int>, lunas: list<int>}
+     */
+    private static function grafik(array $r): array
+    {
+        // COUNT(DISTINCT a, b) tidak ada di SQLite, jadi unikkan dulu di subquery.
+        $unik = PesanProgram::query()
+            ->selectRaw('DATE(created_at) as tgl, LOWER(TRIM(email)) as surel, id_program')
+            ->whereBetween('created_at', [$r['start'], $r['end']])
+            ->groupBy('tgl', 'surel', 'id_program');
+
+        $masuk = DB::query()
+            ->fromSub($unik, 'unik')
+            ->selectRaw('tgl, COUNT(*) as jml')
+            ->groupBy('tgl')
+            ->pluck('jml', 'tgl');
+
+        $lunas = self::lunas()
+            ->selectRaw('DATE(paid_at) as tgl, COUNT(*) as jml')
+            ->whereBetween('paid_at', [$r['start'], $r['end']])
+            ->groupBy('tgl')
+            ->pluck('jml', 'tgl');
+
+        $perBulan = $r['bucket'] === 'bulan';
+        $kunci = [];
+
+        if ($perBulan) {
+            for ($d = $r['start']->copy()->startOfMonth(); $d->lte($r['end']); $d->addMonthNoOverflow()) {
+                $kunci[$d->format('Y-m')] = $d->copy()->locale('id')->translatedFormat('M Y');
+            }
+        } else {
+            for ($d = $r['start']->copy()->startOfDay(); $d->lte($r['end']); $d->addDay()) {
+                $kunci[$d->format('Y-m-d')] = $d->copy()->locale('id')->translatedFormat('d M');
+            }
+        }
+
+        $isi = function (Collection $perHari) use ($kunci, $perBulan): array {
+            $hasil = array_fill_keys(array_keys($kunci), 0);
+
+            foreach ($perHari as $tgl => $jumlah) {
+                $k = $perBulan ? substr((string) $tgl, 0, 7) : (string) $tgl;
+                if (array_key_exists($k, $hasil)) {
+                    $hasil[$k] += (int) $jumlah;
+                }
+            }
+
+            return array_values($hasil);
+        };
+
+        return [
+            'labels' => array_values($kunci),
+            'masuk' => $isi($masuk),
+            'lunas' => $isi($lunas),
+        ];
+    }
+
+    /**
+     * Program paling diminati: pesanan Lunas 90 hari terakhir menurut paid_at.
+     * Super-admin: diurutkan dan diukur menurut omzet. Admin biasa: menurut jumlah transaksi
+     * saja (nominal tidak diambil). Program terhapus diberi label "(Program terhapus)".
+     *
+     * @return list<array{label: string, transaksi: int, omzet?: float}>
+     */
+    private static function programFavorit(bool $superAdmin): array
+    {
+        $mulai = now()->subDays(self::HARI_PROGRAM_FAVORIT);
+
+        $query = self::lunas()
+            ->whereNotNull('id_program')
+            ->where('paid_at', '>=', $mulai)
+            ->groupBy('id_program');
+
+        if ($superAdmin) {
+            $query->selectRaw('id_program, COUNT(*) as transaksi, COALESCE(SUM(harga), 0) as omzet')
+                ->orderByDesc('omzet');
+        } else {
+            $query->selectRaw('id_program, COUNT(*) as transaksi');
+        }
+
+        $baris = $query->orderByDesc('transaksi')->orderBy('id_program')->limit(5)->toBase()->get();
+
+        $program = Program::withTrashed()
+            ->whereIn('id', $baris->pluck('id_program'))
+            ->get(['id', 'title', 'deleted_at'])
+            ->keyBy('id');
+
+        return $baris->map(function ($b) use ($program, $superAdmin) {
+            $p = $program->get($b->id_program);
+            $label = match (true) {
+                $p === null => '(Program terhapus)',
+                $p->trashed() => $p->title.' (Program terhapus)',
+                default => (string) $p->title,
+            };
+
+            $item = ['label' => $label, 'transaksi' => (int) $b->transaksi];
+            if ($superAdmin) {
+                $item['omzet'] = (float) $b->omzet;
+            }
+
+            return $item;
+        })->all();
+    }
+
+    /**
+     * Form FB Ads dengan lead terbanyak dalam 30 hari terakhir (lead = fb_messages).
+     *
+     * @return list<array{id: int, title: string, lead: int}>
+     */
+    private static function fbAdsLead(): array
+    {
+        return FbMessage::query()
+            ->join('fb_ads', 'fb_ads.id', '=', 'fb_messages.fbads_id')
+            ->where('fb_messages.created_at', '>=', now()->subDays(self::HARI_LEAD))
+            ->groupBy('fb_ads.id', 'fb_ads.title')
+            // Alias bukan "lead": LEAD kata cadangan di MySQL 8 dan selectRaw tidak memberi tanda kutip.
+            ->selectRaw('fb_ads.id as id, fb_ads.title as title, COUNT(*) as jumlah_lead')
+            ->orderByDesc('jumlah_lead')
+            ->orderByDesc('fb_ads.id')
+            ->limit(5)
+            ->toBase()
+            ->get()
+            ->map(fn ($b) => ['id' => (int) $b->id, 'title' => (string) $b->title, 'lead' => (int) $b->jumlah_lead])
+            ->all();
+    }
+
+    /**
+     * Jumlah sertifikat per status (draft = antrean ACC super-admin, published = terbit).
+     *
+     * @return array{draft: int, published: int, total: int}
+     */
+    private static function hitungStatus(Builder $query): array
+    {
+        $per = $query->selectRaw('status, COUNT(*) as jml')->groupBy('status')->toBase()->pluck('jml', 'status');
+
+        return [
+            'draft' => (int) ($per['draft'] ?? 0),
+            'published' => (int) ($per['published'] ?? 0),
+            'total' => (int) $per->sum(),
+        ];
+    }
+
+    // ------------------------------------------------------------------
+    // Daftar (tidak di-cache: hanya 5 baris)
+    // ------------------------------------------------------------------
+
+    /**
+     * Jadwal berjalan minggu ini: status open ATAU closed (kelas yang pendaftarannya sudah
+     * ditutup tetap berjalan), beserta jumlah peserta lunas dan gratis per jadwal.
+     */
+    public static function jadwalMingguIni(): Collection
+    {
+        $awal = now()->startOfWeek();
+        $akhir = now()->endOfWeek();
+
+        $jadwal = ProgramSchedule::with('program')
+            ->whereIn('status', self::JADWAL_BERJALAN)
+            ->where(function ($q) use ($awal, $akhir) {
+                $q->whereBetween('start_time', [$awal, $akhir])
+                    ->orWhereBetween('end_time', [$awal, $akhir])
+                    ->orWhere(function ($q2) use ($awal, $akhir) {
+                        $q2->where('start_time', '<=', $awal)
+                            ->where('end_time', '>=', $akhir);
+                    });
+            })
+            ->orderBy('start_time', 'asc')
+            ->limit(5)
+            ->get();
+
+        $ids = $jadwal->pluck('id');
+        $lunas = self::lunas()->whereIn('program_schedule_id', $ids)
+            ->selectRaw('program_schedule_id, COUNT(*) as jml')->groupBy('program_schedule_id')
+            ->toBase()->pluck('jml', 'program_schedule_id');
+        $gratis = self::gratis()->whereIn('program_schedule_id', $ids)
+            ->selectRaw('program_schedule_id, COUNT(*) as jml')->groupBy('program_schedule_id')
+            ->toBase()->pluck('jml', 'program_schedule_id');
+
+        return $jadwal->each(function (ProgramSchedule $j) use ($lunas, $gratis) {
+            $j->setAttribute('peserta_lunas', (int) ($lunas[$j->id] ?? 0));
+            $j->setAttribute('peserta_gratis', (int) ($gratis[$j->id] ?? 0));
+            $j->setAttribute('label_status', $j->status === 'open' ? 'Open' : 'Closed');
+            $j->setAttribute('kelas_status', $j->status === 'open' ? 'bg-success' : 'bg-secondary');
+        });
+    }
+}
