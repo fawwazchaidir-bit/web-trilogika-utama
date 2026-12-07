@@ -558,6 +558,52 @@ test('D5: judul program berisi HTML dibersihkan dari label grafik program favori
     expect($html)->toContain('tooltip: {')->toContain('el.textContent = programLabels[opts.dataPointIndex]');
 });
 
+test('D5: semua data dinamis dashboard di-escape sesuai konteksnya (HTML, JSON skrip, pesan flash)', function () {
+    $jahat = '<img src=x onerror=window.__xss=1>Judul "Jahat" & \'Kutip\'';
+    $program = dbmProgram($jahat);
+
+    // Pesanan lunas (grafik), menunggu bayar (daftar pendaftar), jadwal minggu ini, dan form FB Ads berjudul jahat
+    dbmPesanan(['id_program' => $program->id]);
+    dbmPesanan(['id_program' => $program->id, 'nama' => '<i>Pendaftar Jahat</i>', 'status' => 'process_full', 'created_at' => now()->subHour()]);
+    ProgramSchedule::create([
+        'program_id' => $program->id, 'status' => 'open', 'quota' => 20,
+        'start_time' => '2026-12-16 09:00:00', 'end_time' => '2026-12-17 16:00:00',
+    ]);
+    $form = FbAds::unguarded(fn () => FbAds::create([
+        'title' => '<svg onload=a(2)>Form', 'price' => 100000, 'image' => 'x.jpg', 'pixels' => '123', 'link' => 'form-jahat',
+    ]));
+    FbMessage::unguarded(fn () => FbMessage::create(['fbads_id' => $form->id, 'name' => 'Lead', 'no_tlp' => '0812', 'instansi' => 'X']));
+
+    // Pesan flash berisi kutip, backslash, dan tag: harus jadi string JavaScript yang valid, bukan markup
+    $flash = 'Berhasil "A" \\ </script><script>window.__xss=3</script> & \'B\'';
+
+    foreach ([$this->superAdmin, $this->adminBiasa] as $user) {
+        Cache::flush();
+        $html = $this->withSession(['success' => $flash])->actingAs($user)->get(route('dashboard'))->assertOk()->getContent();
+
+        // Tidak ada elemen/skrip hasil injeksi
+        expect($html)->not->toContain('<img src=x')->not->toContain('<svg onload')->not->toContain('<i>Pendaftar Jahat')->not->toContain('<script>window.__xss');
+
+        // Widget HTML: di-escape (tampil sebagai teks), bukan dibuang atau dijadikan markup
+        expect($html)->toContain('&lt;i&gt;Pendaftar Jahat')->toContain('&lt;svg onload=a(2)&gt;Form');
+
+        // Label grafik: tag dibuang di server dan karakter < > & " di JSON skrip di-hex (tidak bisa menutup skrip)
+        preg_match('/var programLabels = (.*);/', $html, $labels);
+        expect($labels[1])->toContain('Judul \u0022Jahat\u0022 \u0026 \u0027Kutip\u0027')
+            ->not->toContain('<')->not->toContain('>')->not->toContain('</script');
+
+        // Pesan flash di Toastify: JSON ter-hex, tidak lagi HTML-escape di dalam string JavaScript
+        expect($html)->toContain('text: "Berhasil \u0022A\u0022 \\\\ \u003C\/script\u003E\u003Cscript\u003Ewindow.__xss=3\u003C\/script\u003E \u0026 \u0027B\u0027"')
+            ->not->toContain('&quot;A&quot;');
+
+        // Jumlah <script> sama dengan halaman tanpa data jahat (tidak ada skrip tambahan)
+        expect(substr_count($html, '</script>'))->toBe(substr_count(
+            $this->actingAs($user)->get(route('dashboard'))->assertOk()->getContent(),
+            '</script>'
+        ));
+    }
+});
+
 // ---------------------------------------------------------------------
 // D6: program minggu ini (open + closed) dan peserta lunas
 // ---------------------------------------------------------------------

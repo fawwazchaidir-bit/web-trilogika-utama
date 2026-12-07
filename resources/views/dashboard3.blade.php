@@ -509,9 +509,10 @@
     @endif
     <script>
         document.addEventListener('DOMContentLoaded', function () {
-            if ("{{session('success')}}") {
+            {{-- Pesan flash masuk ke konteks JavaScript: pakai json (bukan escape HTML di dalam tanda kutip) --}}
+            if (@json(session('success'))) {
                 Toastify({
-                    text: "{{ session('success') }}",
+                    text: @json(session('success')),
                     duration: 3000, // Durasi toast dalam milidetik
                     close: true, // Menampilkan tombol tutup
                     gravity: "top", // Posisi toast (top, center, bottom)
