@@ -17,23 +17,13 @@
         <!-- Scripts -->
         <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
 
-        <script>
-            !function(f,b,e,v,n,t,s)
-            {if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-            if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];
-            t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];
-            s.parentNode.insertBefore(t,s)}(window, document,'script','https://connect.facebook.net/en_US/fbevents.js');
+        {{-- Pixel iklan (atau pixel global) lewat komponen yang sama dengan situs utama: kill-switch, validasi, noscript. --}}
+        @include('components.tracking.meta-pixel', [
+            'pixelId' => \App\Helpers\MetaPixelHelper::pixelIdForFbAds($data ?? null),
+            'metaPixelEvent' => null,
+            'metaPixelData' => [],
+        ])
 
-            // Ganti dengan Pixel ID dinamis
-            fbq('init', @json((string) $data->pixels, JSON_HEX_TAG | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_HEX_APOS));  // Pixel ID dari database, dicetak sebagai string JSON
-            fbq('track', 'PageView');
-        </script>
-        <noscript>
-            <img height="1" width="1" style="display:none" alt=""
-            src="https://www.facebook.com/tr?id={{ rawurlencode((string) $data->pixels) }}&ev=PageView&noscript=1" />
-        </noscript>
-
-          <!-- End Facebook Pixel Code -->
         <script src="https://cdnjs.cloudflare.com/ajax/libs/sweetalert/2.1.2/sweetalert.min.js" integrity="sha512-AA1Bzp5Q0K1KanKKmvN/4d3IRKVlv9PYgwFPvm32nPO6QS8yH1HO7LbgB1pgiOxPtfeg5zEn2ba64MUcqJx6CA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>

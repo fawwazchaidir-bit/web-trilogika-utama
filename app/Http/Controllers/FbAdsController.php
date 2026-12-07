@@ -62,7 +62,7 @@ class FbAdsController extends Controller
             'price' => 'required|numeric|min:0',
             'image' => 'required|image|mimes:jpeg,png,jpg,gif|max:2084',
             'link' => 'required|unique:fb_ads,link|string|max:255',
-            'pixels' => 'required|string|max:16',
+            'pixels' => 'bail|required|string|digits_between:5,20', // Pixel ID Meta: 5-20 digit angka
         ]);
 
         // Menyimpan gambar yang diupload
@@ -119,7 +119,7 @@ class FbAdsController extends Controller
             'price' => 'required|numeric',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:1024',
             'link' => 'required|unique:fb_ads,link,' . $fbAd->id . '|string|max:255',
-            'pixels' => 'required|string|max:16', // Validasi pixels dengan panjang 16 karakter
+            'pixels' => 'bail|required|string|digits_between:5,20', // Pixel ID Meta: 5-20 digit angka
         ]);
         
         // dd(file_exists(public_path() . '/image/fbadds/' . $fbAd->image));

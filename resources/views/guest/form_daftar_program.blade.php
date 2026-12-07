@@ -1,14 +1,7 @@
 @extends('layouts.front.main')
 @php
-    // Meta Pixel: Lead event - user membuka form pendaftaran
-    $metaPixelEvent = 'Lead';
-    $metaPixelData = [
-        'content_name' => 'Form Pendaftaran - ' . $program->title,
-        'content_category' => 'registration',
-        'content_ids' => [(string) $program->id],
-        'value' => $program->harga_js,
-        'currency' => 'IDR',
-    ];
+    // Meta Pixel: form dimuat hanya mengirim PageView (otomatis dari komponen). Lead dikirim dari JS
+    // setelah pendaftaran berhasil disimpan (payload dari server, lihat handler submit).
 
     // Get schedule_id from URL parameter
     $selectedScheduleId = request()->query('schedule_id');
@@ -675,6 +668,12 @@
 
                 const data = await response.json();
 
+                // Meta Pixel: Lead (+ CompleteRegistration untuk gratis, InitiateCheckout untuk berbayar).
+                // Hanya saat server menyatakan sukses; payload & eventID dari server; tidak memutus alur bila pixel mati.
+                if (data.success && data.meta) {
+                    try { window.metaTrackAll && window.metaTrackAll(data.meta.events); } catch (e) {}
+                }
+
                 if (data.success && data.free) {
                     // Total Rp0: pesanan sudah lunas di server, tidak ada popup Midtrans
                     Swal.fire({
@@ -692,23 +691,17 @@
                     // Langsung buka Midtrans popup
                     snap.pay(data.snap_token, {
                         onSuccess: function (result) {
-                            // Meta Pixel: Purchase event
-                            if (typeof fbq !== 'undefined') {
-                                fbq('track', 'Purchase', {
-                                    content_name: '{{ $program->title }}',
-                                    content_ids: ['{{ $program->id }}'],
-                                    content_type: 'product',
-                                    value: {{ $program->harga_js }},
-                                    currency: 'IDR',
-                                    order_id: data.order_id
-                                });
-                            }
+                            // Meta Pixel: Purchase - hanya dari onSuccess. Payload dari server: value = harga pesanan
+                            // (setelah promo, tanpa biaya layanan; DP = nominal DP), eventID Purchase:{id}.
+                            try { window.metaTrack && data.meta && window.metaTrack(data.meta.purchase); } catch (e) {}
 
                             // Google Ads Conversion Event
-                            if (typeof gtag !== 'undefined' && '{{ config('services.google.ads_id') }}' && '{{ config('services.google.ads_conversion_label') }}') {
+                            const googleAdsId = @json(config('services.google.ads_id'));
+                            const googleAdsLabel = @json(config('services.google.ads_conversion_label'));
+                            if (typeof gtag !== 'undefined' && googleAdsId && googleAdsLabel) {
                                 gtag('event', 'conversion', {
-                                    'send_to': '{{ config('services.google.ads_id') }}/{{ config('services.google.ads_conversion_label') }}',
-                                    'value': {{ $program->harga_js }},
+                                    'send_to': googleAdsId + '/' + googleAdsLabel,
+                                    'value': @json((float) $program->harga_js),
                                     'currency': 'IDR',
                                     'transaction_id': data.order_id
                                 });
@@ -724,7 +717,7 @@
                             });
 
                             const userName = document.querySelector('input[name="nama"]')?.value || 'Peserta';
-                            const programTitle = '{{ $program->title }}';
+                            const programTitle = @json($program->title, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
                             const waMessage = `Hi, saya ${userName} sudah mendaftar program ${programTitle}`;
                             const waUrl = `https://wa.me/6285701246319?text=${encodeURIComponent(waMessage)}`;
 
@@ -743,7 +736,7 @@
                                 if (result.isConfirmed) {
                                     window.open(waUrl, '_blank');
                                 }
-                                window.location.href = '{{ route('page.programs') }}';
+                                window.location.href = @json(route('page.programs'));
                             });
                         },
                         onPending: function (result) {
@@ -878,20 +871,20 @@
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memvalidasi...';
 
-            const hargaFull = {{ $program->harga_js }};
+            const hargaFull = @json((float) $program->harga_js);
 
             try {
-                const response = await fetch('{{ route('promo-code.validate') }}', {
+                const response = await fetch(@json(route('promo-code.validate')), {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        'X-CSRF-TOKEN': @json(csrf_token()),
                         'Accept': 'application/json',
                     },
                     body: JSON.stringify({
                         code: code,
                         price: hargaFull,
-                        program_id: {{ $program->id }}
+                        program_id: @json((int) $program->id)
                                                                                                                             })
                 });
 
@@ -1187,8 +1180,8 @@
             });
 
             // Update harga saat pilih Full/DP atau Metode Pembayaran
-            const hargaFull = {{ $program->harga_js }};
-            const hargaDP = {{ $program->harga_dp ?? 0 }};
+            const hargaFull = @json((float) $program->harga_js);
+            const hargaDP = @json((float) ($program->harga_dp ?? 0));
             const hargaRadios = document.querySelectorAll('input[name="harga"]');
             const methodRadios = document.querySelectorAll('input[name="payment_method"]');
             const promoSection = document.getElementById('promo-section');

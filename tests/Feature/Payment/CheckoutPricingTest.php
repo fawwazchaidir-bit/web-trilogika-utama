@@ -38,6 +38,7 @@ class CheckoutPricingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['tracking.meta_pixel.enabled' => false]); // kontrak: meta = null saat pixel mati, tak bergantung env shell
         config(['midtrans.server_key' => 'SB-Mid-server-TEST']);
         MidtransConfig::$serverKey = 'SB-Mid-server-TEST';
 
@@ -456,6 +457,7 @@ class CheckoutPricingTest extends TestCase
             'snap_token' => 'snap-token-uji',
             'redirect_url' => route('pay.program', $order->uuid),
             'order_id' => $order->uuid,
+            'meta' => null, // pixel Meta mati di test (META_PIXEL_ENABLED=false)
         ]);
     }
 

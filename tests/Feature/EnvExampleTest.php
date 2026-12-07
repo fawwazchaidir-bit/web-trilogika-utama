@@ -77,6 +77,9 @@ class EnvExampleTest extends TestCase
         $this->assertSame('true', $aktif['SESSION_SECURE_COOKIE']);
         $this->assertSame('', $aktif['TRUSTED_PROXIES']);
         $this->assertSame('false', $aktif['MIDTRANS_IS_PRODUCTION']);
+        // Meta Pixel mati secara bawaan dan tidak menyala di luar production.
+        $this->assertSame('false', $aktif['META_PIXEL_ENABLED']);
+        $this->assertSame('false', $aktif['META_PIXEL_ALLOW_NON_PRODUCTION']);
     }
 
     public function test_env_example_ikut_git(): void

@@ -31,6 +31,7 @@ class FreeRegistrationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['tracking.meta_pixel.enabled' => false]); // kontrak: meta = null saat pixel mati, tak bergantung env shell
         config(['midtrans.server_key' => self::SERVER_KEY]);
         MidtransConfig::$serverKey = self::SERVER_KEY;
 
@@ -126,6 +127,7 @@ class FreeRegistrationTest extends TestCase
             'success' => true,
             'free' => true,
             'redirect_url' => route('pay.program', $order->uuid),
+            'meta' => null, // pixel Meta mati di test (META_PIXEL_ENABLED=false)
         ]);
         $this->assertLunasGratis($order);
         $this->assertEquals(1000000, $order->discount_amount);

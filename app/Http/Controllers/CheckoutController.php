@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\Checkout\CreateRegistration;
 use App\Actions\Checkout\RequestSnapToken;
+use App\Helpers\MetaPixelHelper;
 use App\Http\Requests\StoreRegistrationRequest;
 use App\Models\PesanProgram;
 use App\Models\Program;
@@ -35,6 +36,9 @@ class CheckoutController extends Controller
         $registration = $register->handle($request->validated(), $request->codeSelection());
         $order = $registration->order;
 
+        // Event Meta Pixel untuk browser (null bila pixel tidak aktif). Tidak memuat uuid pesanan.
+        $meta = MetaPixelHelper::forRegistration($registration);
+
         // Total Rp0: sudah lunas di CreateRegistration, tidak ada pembayaran Midtrans.
         if ($registration->isFree()) {
             if ($request->ajax() || $request->wantsJson()) {
@@ -42,6 +46,7 @@ class CheckoutController extends Controller
                     'success' => true,
                     'free' => true,
                     'redirect_url' => route('pay.program', $order->uuid),
+                    'meta' => $meta,
                 ]);
             }
 
@@ -67,6 +72,7 @@ class CheckoutController extends Controller
                 'snap_token' => $order->snap_token,
                 'redirect_url' => route('pay.program', $order->uuid),
                 'order_id' => $order->uuid,
+                'meta' => $meta,
             ]);
         }
 
@@ -89,7 +95,11 @@ class CheckoutController extends Controller
             abort(404, 'Program tidak ditemukan.');
         }
 
-        return view('guest.payment', compact(['pesanProgram', 'program']));
+        // Payload event Meta untuk halaman bayar (null bila pixel mati, pesanan gratis/lunas/batal/kedaluwarsa).
+        $metaCheckout = MetaPixelHelper::initiateCheckout($pesanProgram, $program);
+        $metaPurchase = MetaPixelHelper::purchase($pesanProgram, $program);
+
+        return view('guest.payment', compact(['pesanProgram', 'program', 'metaCheckout', 'metaPurchase']));
     }
 
     /**

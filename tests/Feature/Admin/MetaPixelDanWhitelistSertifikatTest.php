@@ -135,6 +135,7 @@ class MetaPixelDanWhitelistSertifikatTest extends TestCase
 
     public function test_pixel_valid_program_dicetak_sebagai_json_string(): void
     {
+        config(['tracking.meta_pixel.enabled' => true]);
         $program = $this->programDenganPixel('123456789012345');
 
         $this->get(route('mendaftar.program', $program->link))
@@ -170,8 +171,36 @@ class MetaPixelDanWhitelistSertifikatTest extends TestCase
             ->assertSessionHasErrors('meta_pixel_id');
     }
 
-    public function test_halaman_meta_ads_mencetak_pixel_sebagai_json_dan_url_ter_encode(): void
+    public function test_pixel_program_mati_bila_saklar_utama_mati(): void
     {
+        config(['tracking.meta_pixel.enabled' => false]);
+        $program = $this->programDenganPixel('123456789012345');
+
+        $this->get(route('mendaftar.program', $program->link))
+            ->assertOk()
+            ->assertDontSee("fbq('init'", false)
+            ->assertDontSee('facebook.com/tr?id=', false)
+            ->assertDontSee('connect.facebook.net', false);
+    }
+
+    public function test_halaman_meta_ads_mencetak_pixel_iklan_yang_valid_sebagai_json_dan_url_ter_encode(): void
+    {
+        config(['tracking.meta_pixel.enabled' => true]);
+        \App\Models\FbAds::create([
+            'title' => 'Iklan', 'price' => 100, 'image' => 'i.jpg', 'link' => 'promo-ads',
+            'pixels' => '123456789012345',
+        ]);
+
+        $this->withoutVite();
+        $html = $this->get('/meta/promo-ads')->assertOk()->getContent();
+
+        $this->assertStringContainsString('fbq(\'init\', "123456789012345");', $html);
+        $this->assertStringContainsString('tr?id=123456789012345&ev=PageView', $html);
+    }
+
+    public function test_halaman_meta_ads_tidak_mencetak_pixel_iklan_yang_tidak_valid(): void
+    {
+        config(['tracking.meta_pixel.enabled' => true, 'tracking.meta_pixel.pixel_id' => '9876543210']);
         \App\Models\FbAds::create([
             'title' => 'Iklan', 'price' => 100, 'image' => 'i.jpg', 'link' => 'promo-ads',
             'pixels' => "12\\3'x&ev=Z",
@@ -180,8 +209,25 @@ class MetaPixelDanWhitelistSertifikatTest extends TestCase
         $this->withoutVite();
         $html = $this->get('/meta/promo-ads')->assertOk()->getContent();
 
-        $this->assertStringContainsString("fbq('init', \"12\\\\3\\u0027x\\u0026ev=Z\");", $html);
-        $this->assertStringContainsString('tr?id=12%5C3%27x%26ev%3DZ&ev=PageView', $html);
+        // Pixel iklan yang rusak ditolak; jatuh ke pixel global yang valid, tidak pernah dicetak mentah.
+        $this->assertStringNotContainsString("fbq('init', \"12", $html);
+        $this->assertStringNotContainsString('facebook.com/tr?id=12', $html);
+        $this->assertStringContainsString('fbq(\'init\', "9876543210");', $html);
+    }
+
+    public function test_halaman_meta_ads_mati_total_bila_saklar_utama_mati(): void
+    {
+        config(['tracking.meta_pixel.enabled' => false]);
+        \App\Models\FbAds::create([
+            'title' => 'Iklan', 'price' => 100, 'image' => 'i.jpg', 'link' => 'promo-ads',
+            'pixels' => '123456789012345',
+        ]);
+
+        $this->withoutVite();
+        $this->get('/meta/promo-ads')->assertOk()
+            ->assertDontSee("fbq('init'", false)
+            ->assertDontSee('facebook.com/tr?id=', false)
+            ->assertSee("typeof fbq === 'function'", false); // skrip pendaftaran tak memutus alur tanpa fbq
     }
 
     // ---- whitelist DataTables sertifikat ---------------------------------------------------------------
