@@ -24,7 +24,7 @@ class PesertaController extends Controller
             $validator = Validator::make($request->all(), [
                 'user_id' => 'required|integer',
                 'nama' => 'required|string|max:255',
-                'nik' => 'nullable|string|max:20|unique:pesertas,nik',
+                'nik' => 'nullable|string|max:20',
                 'email' => 'nullable|email',
                 'telepon' => 'nullable|string|max:20',
                 'tanggal_lahir' => 'nullable|date',
@@ -39,6 +39,14 @@ class PesertaController extends Controller
                 'schema_id' => 'nullable|integer',
             ]);
 
+            // T3: peserta dicari hanya dari kunci yang terisi, jadi salah satunya wajib ada.
+            // Tanpa ini kunci kosong ikut dicocokkan dan mengambil peserta lain yang kuncinya juga kosong.
+            $validator->after(function ($validator) use ($request) {
+                if (! $request->filled('email') && ! $request->filled('nik')) {
+                    $validator->errors()->add('email', 'Email atau NIK wajib diisi salah satu.');
+                }
+            });
+
             if ($validator->fails()) {
                 return response()->json([
                     'success' => false,
@@ -47,10 +55,22 @@ class PesertaController extends Controller
                 ], 422);
             }
 
-            // Check if peserta already exists (by email or NIK)
-            $peserta = Peserta::where('email', $request->email)
-                ->orWhere('nik', $request->nik)
-                ->first();
+            // Check if peserta already exists (by email or NIK), hanya dari kunci yang terisi.
+            $cocokEmail = $request->filled('email') ? Peserta::where('email', $request->email)->first() : null;
+            $cocokNik = $request->filled('nik') ? Peserta::where('nik', $request->nik)->first() : null;
+
+            // Pengganti aturan unique:pesertas,nik (yang menolak kiriman ulang NIK yang sama): NIK yang
+            // sudah ada berarti peserta itu sendiri. Yang tetap ditolak hanya bila email dan NIK
+            // menunjuk dua peserta berbeda, supaya NIK tidak berganda dan salah satu tidak tertimpa.
+            if ($cocokEmail && $cocokNik && $cocokEmail->id !== $cocokNik->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validation failed',
+                    'errors' => ['nik' => ['NIK sudah terdaftar pada peserta lain dengan email berbeda.']],
+                ], 422);
+            }
+
+            $peserta = $cocokNik ?? $cocokEmail;
 
             if ($peserta) {
                 // Update existing peserta
