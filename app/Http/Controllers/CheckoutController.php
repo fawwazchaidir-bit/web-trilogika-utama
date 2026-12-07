@@ -83,13 +83,15 @@ class CheckoutController extends Controller
 
     public function pay($uuid)
     {
-        $pesanProgram = PesanProgram::where('uuid', $uuid)->first();
+        $pesanProgram = PesanProgram::with('program')->where('uuid', $uuid)->first();
 
         if (! $pesanProgram) {
             abort(404, 'Data pembayaran tidak ditemukan.');
         }
 
-        $program = Program::where('id', $pesanProgram->id_program)->first();
+        // Relasi program memuat program yang sudah dihapus (withTrashed): pendaftar yang sudah
+        // bayar tetap bisa membuka halamannya walau program kemudian dihapus admin.
+        $program = $pesanProgram->program;
 
         if (! $program) {
             abort(404, 'Program tidak ditemukan.');
