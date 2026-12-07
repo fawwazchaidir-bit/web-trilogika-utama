@@ -57,6 +57,8 @@ dataset('r16_urutan', [
     'judul Z-A' => ['title_za', 'desc'],
 ]);
 
+// Catatan: SQLite mengurutkan seri secara deterministik, jadi tes ini hanya penjaga kelengkapan.
+// Bukti perbaikannya ada di dua tes berikutnya (urutan seri mengikuti id, dan SQL memuat tiebreaker).
 test('R16: katalog dengan nilai urut kembar tidak menggandakan atau menghilangkan program antar-halaman', function (string $sort, string $arah) {
     $ids = r16ProgramKembar();
 
