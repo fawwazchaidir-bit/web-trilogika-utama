@@ -212,6 +212,18 @@ test('T1: akun tanpa data terkait tetap bisa dihapus walau ada data milik akun l
     expect(User::find($target->id))->toBeNull();
 });
 
+test('T1: permintaan JSON untuk hapus akun bersih dijawab 200 (bukan redirect) dan akun terhapus', function () {
+    $super = t1User('super-admin');
+    $target = t1User('guest', ['email' => 'bersih-json@example.com']);
+
+    $this->actingAs($super)->from(route('admin.user.index'))
+        ->deleteJson(route('admin.user.destroy', $target))
+        ->assertOk()
+        ->assertExactJson(['message' => 'data berhasil di hapus']);
+
+    expect(User::find($target->id))->toBeNull();
+});
+
 test('T1: aturan data terkait tidak melangkahi UserPolicy (admin tetap tidak bisa menghapus super-admin)', function () {
     $admin = t1User('admin');
     $super = t1User('super-admin');

@@ -182,6 +182,13 @@ class UserController extends Controller
         }
 
         $user->delete();
+
+        // T1: fetch DELETE dari halaman daftar user tidak mengikuti redirect sebagai GET,
+        // jadi permintaan JSON dijawab 200 agar tidak dianggap gagal oleh JS.
+        if (request()->expectsJson()) {
+            return response()->json(['message' => 'data berhasil di hapus']);
+        }
+
         return redirect()->back()->with('success', 'data berhasil di hapus');
     }
 
