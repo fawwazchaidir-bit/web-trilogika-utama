@@ -31,7 +31,7 @@
         </div>
         <div class="card-body">
             @if (blank($user->password))
-                <p class="text-muted mb-0">Akun Anda belum memiliki password karena masuk lewat Google. Untuk membuat password, keluar lalu pilih "Lupa Password" di halaman login.</p>
+                <p class="text-muted mb-0">Akun Anda belum memiliki password karena masuk lewat Google. Untuk membuat password, keluar lalu gunakan tautan lupa password di halaman login.</p>
             @else
             <form action="{{ route('alumni.update-password') }}" method="POST">
                 @csrf

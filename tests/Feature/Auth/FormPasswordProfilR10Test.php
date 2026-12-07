@@ -89,7 +89,14 @@ test('R10: alumni Google tanpa password diberi arahan, bukan form yang pasti gag
     $this->actingAs($user)->get(route('alumni.settings'))
         ->assertOk()
         ->assertDontSee(sprintf(R10_ACTION_GANTI_PASSWORD, route('alumni.update-password')), false)
-        ->assertSee('Lupa Password');
+        ->assertSee('gunakan tautan lupa password di halaman login')
+        ->assertDontSee('Lupa Password');
+});
+
+test('R10: petunjuk lupa password merujuk tautan yang memang ada di halaman login, tanpa bergantung pada labelnya', function () {
+    $this->get('/login')
+        ->assertOk()
+        ->assertSee('href="'.route('password.request').'"', false);
 });
 
 test('R10: alumni tanpa password yang mengirim form ubah password ditolak dengan arahan jelas', function () {
@@ -104,7 +111,9 @@ test('R10: alumni tanpa password yang mengirim form ubah password ditolak dengan
         ->assertRedirect(route('alumni.settings'))
         ->assertSessionHasErrors('current_password');
 
-    expect(session('errors')->first('current_password'))->toContain('Lupa Password');
+    expect(session('errors')->first('current_password'))
+        ->toContain('gunakan tautan lupa password di halaman login')
+        ->not->toContain('Lupa Password');
     expect($user->fresh()->password)->toBeNull();
 });
 

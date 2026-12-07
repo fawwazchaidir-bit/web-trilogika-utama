@@ -7,8 +7,9 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
 /**
- * Satu-satunya tempat aturan "jadikan alumni": akun harus punya role alumni,
- * dan akun baru dibuat dengan password acak 8 karakter yang sudah terverifikasi.
+ * Satu-satunya tempat aturan "jadikan alumni": akun non-admin harus punya role alumni
+ * (akun admin/super-admin sengaja tidak diberi role itu, lihat ensureRole), dan akun
+ * baru dibuat dengan password acak 8 karakter yang sudah terverifikasi.
  *
  * Dipakai oleh promosi pendaftar (PesanProgramController) dan pembuatan kode
  * referral (ReferralCodeController).
