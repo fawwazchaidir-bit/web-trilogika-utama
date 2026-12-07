@@ -19,6 +19,8 @@ Audit ini diminta untuk prioritas sedang-rendah, tapi 4 temuan ternyata berat. K
 | **PR-5** | Pendaftaran, pembayaran, promo | S7, S8, S9, R2, R3, R4, R5 | Sedang |
 | **PR-6** | Form admin & konten | S10, S11, S14, R11–R15 | Sedang |
 | **PR-7** | Login & infrastruktur | S13, R6, R7, R8, R10, R16 | Rendah |
+| **PR-8** | Dashboard admin/super-admin sesuai data riil | Bagian E (D1–D10) | Sedang |
+| **PR-0** | Satu klik "Setuju S&K - Lanjutkan Pembayaran" | Bagian F (U1) | **Quick win**, kerjakan paling awal (±1 jam) |
 
 **Quick win tanpa coding (hari ini juga):** ubah `.env` produksi menjadi `LOG_CHANNEL=daily` dan `LOG_LEVEL=warning`, lalu `php artisan config:clear` (lihat S13).
 
@@ -213,7 +215,108 @@ Setiap PR wajib: test untuk tiap temuan (skenario pemicu di bawah dijadikan test
 
 ---
 
+## E. Dashboard admin/super-admin sesuai data riil (PR-8)
+
+**Lokasi:** `app/Http/Controllers/DashboardController.php` (`adminDashboard()`), `resources/views/dashboard3.blade.php`.
+
+**Masalah utama:** dashboard sekarang menghitung *semua* pesanan sepanjang masa, termasuk yang batal, ditinggal, gratis, dan data lama. Angkanya terlihat besar tapi tidak bisa dipakai untuk keputusan. Omzet, angka yang paling penting untuk target revenue, malah tidak ada.
+
+### E.1 Definisi data (wajib dipakai di semua widget)
+
+Buat satu kelas `app/Support/DashboardMetrics.php` berisi query scope di bawah. Semua widget memakai kelas ini, jangan menulis `whereIn('status', [...])` sendiri-sendiri.
+
+| Istilah | Definisi |
+|---|---|
+| **Lunas** | `status` ∈ `MidtransPaymentService::PAID_STATUSES` (`paid_full`, `paid_dp`, dan nilai lama `full`, `dp`) **dan** `payment_type != 'free'` (atau `payment_type` null) |
+| **Gratis** | `payment_type = 'free'`. Dihitung terpisah, tidak masuk lunas atau omzet. |
+| **Menunggu bayar (aktif)** | `status` ∈ `PENDING_STATUSES` dan `created_at` dalam 72 jam terakhir (sama dengan jendela `payments:sync-pending`) |
+| **Menggantung** | `status` ∈ `PENDING_STATUSES` dan `created_at` lebih dari 72 jam. Ini order yang ditinggal dan tidak lagi disinkronkan; bukan "perlu tindakan". |
+| **Batal** | `status = 'canceled'` |
+| **Omzet** | `SUM(harga)` dari pesanan **Lunas** berdasarkan **`paid_at`** (bukan `created_at`). `harga` = nominal yang ditagih setelah diskon (untuk DP = nominal DP). **`admin_fee` tidak dihitung**, karena itu biaya Midtrans yang dibebankan ke pembeli. |
+| **Periode** | Default bulan berjalan WIB (`now()->startOfMonth()` s/d `now()`), dengan pembanding bulan lalu pada rentang tanggal yang sama (MTD vs MTD). |
+
+### E.2 Temuan yang diperbaiki
+
+| # | Widget / masalah sekarang | Lokasi | Perbaikan |
+|---|---|---|---|
+| D1 | "Perlu tindakan" menghitung **semua** pesanan `process_*` lebih dari 1 hari **sepanjang masa**. Order yang ditinggal bertahun-tahun ikut terhitung, jadi angkanya terus naik dan tidak pernah turun. | `DashboardController.php:66-68` | Pecah menjadi dua angka: **Menunggu bayar (aktif)** untuk di-follow-up admin via WhatsApp, dan **Menggantung** (kecil/abu-abu) dengan tombol "Tandai batal" massal, super-admin saja. |
+| D2 | "Lunas" (`paid_full`) ikut menghitung pesanan **gratis Rp0**, sepanjang masa. | `:70` | Pakai definisi **Lunas** di E.1, periode bulan berjalan. Tampilkan **Gratis** sebagai angka terpisah. |
+| D3 | **Omzet tidak ada sama sekali.** | — | Kartu baru di baris paling atas: **Omzet bulan ini** (+ % vs bulan lalu MTD), **Jumlah transaksi lunas**, **Rata-rata nilai transaksi**, **Estimasi sisa pelunasan DP** (lihat catatan di bawah tabel). Kartu omzet hanya tampil untuk **super-admin**. |
+| D4 | Grafik "Trend Pendaftaran 30 hari" menghitung semua pesanan, termasuk yang batal, ditinggal, dan klik ganda. | `:111-127` | Dua garis: **Pendaftaran masuk** (`created_at`, unik per email+program per hari) dan **Lunas** (`paid_at`). Gap antara keduanya = kebocoran konversi. |
+| D5 | "Program paling diminati" menghitung semua pesanan sepanjang masa, termasuk yang batal. Program terhapus tampil "Unknown". | `:129-139` | Hitung pesanan **Lunas** 90 hari terakhir berdasarkan `paid_at`, urutkan menurut omzet (jumlah transaksi sebagai label). Program terhapus → "(Program terhapus)". |
+| D6 | "Program aktif minggu ini" hanya mengambil jadwal berstatus `open`. Kelas yang sedang berjalan tapi pendaftarannya sudah ditutup (`closed`) tidak muncul. | `:76-90` | Pakai status `open` **dan** `closed` untuk "berjalan minggu ini", dan tampilkan badge sesuai status. Tambahkan jumlah peserta lunas per jadwal (`program_schedule_id`). |
+| D7 | Widget FB Ads menampilkan 5 form **terbaru dibuat** dengan jumlah lead **sepanjang masa**. | `:93-96` | Tampilkan form dengan lead terbanyak dalam **30 hari terakhir** (`withCount` + filter `created_at`). |
+| D8 | E-Sertifikat: hanya `e_sertifs`. Sertifikat kompetensi (`sertifikat_kompetensis`) tidak dihitung. | `:99-109` | Tambahkan angka draft/terbit untuk sertifikat kompetensi. Draft = antrean kerja super-admin (ACC). |
+| D9 | Menu "Edit Profile" di kartu profil mengarah ke `#`. | `dashboard3.blade.php:33` | `route('profile.edit')`. |
+| D10 | Badge status di daftar pendaftar menampilkan kode mentah (`process_dp`). Bug lencana "diterima" ada di controller yang sama (R7). | `dashboard3.blade.php:183-188`; `DashboardController.php:30` | Petakan ke label Indonesia: Menunggu DP, Menunggu Pelunasan, DP Lunas, Lunas, Gratis, Batal. Perbaiki R7 di PR ini juga. |
+
+**Catatan sisa pelunasan DP (D3):** `harga` pada pesanan DP berisi nominal DP. Estimasinya = `program.harga − discount_amount − harga`, untuk pesanan `paid_dp` yang belum lunas penuh. Tandai di UI sebagai "estimasi".
+
+### E.3 Aturan tambahan
+- **Super-admin** melihat semua widget, termasuk omzet. **Admin** melihat semuanya kecuali kartu omzet dan rata-rata transaksi.
+- Filter periode sederhana di kanan atas: *Bulan ini* (default), *Bulan lalu*, *30 hari*, *Tahun ini*. Cukup lewat query string `?periode=`, tanpa date picker.
+- Semua query memakai index yang ada: `status`, `paid_at`, `created_at`. Bila belum ada, tambahkan index `(status, paid_at)` di `pesan_programs`. Jangan memuat seluruh tabel ke PHP: pakai `SUM`/`COUNT`/`GROUP BY` di database.
+- Cache hasil hitungan 5 menit (`Cache::remember`, kunci per periode) supaya dashboard tetap cepat di shared hosting.
+
+### E.4 Test wajib
+- Pesanan gratis tidak masuk Lunas maupun Omzet.
+- Pesanan `canceled` dan `process_*` lebih dari 72 jam tidak masuk "Menunggu bayar (aktif)".
+- Omzet memakai `paid_at`: pesanan dibuat bulan lalu dan lunas bulan ini masuk omzet bulan ini.
+- Omzet tidak menyertakan `admin_fee`.
+- Admin (bukan super-admin) tidak melihat kartu omzet.
+- Dengan data seed, angka di dashboard = hasil query SQL manual (cocokkan 1 bulan).
+
+### E.5 Cara CEO memvalidasi angka (setelah deploy)
+Developer menjalankan query ini di produksi, lalu hasilnya harus **sama persis** dengan kartu Omzet bulan ini:
+```sql
+SELECT COUNT(*) AS transaksi, SUM(harga) AS omzet
+FROM pesan_programs
+WHERE status IN ('paid_full','paid_dp','full','dp')
+  AND (payment_type IS NULL OR payment_type <> 'free')
+  AND paid_at >= DATE_FORMAT(NOW(), '%Y-%m-01');
+```
+Bandingkan juga dengan laporan settlement di dashboard Midtrans untuk bulan yang sama (selisih yang wajar hanya dari transaksi manual/transfer langsung).
+
+---
+
+## F. Satu klik "Saya menyetujui S&K - Lanjutkan Pembayaran" (PR-0, quick win)
+
+### U1. Gabungkan checkbox persetujuan dengan tombol bayar
+
+**Sekarang:** peserta mengisi form → klik **Kirim** → muncul modal Syarat dan Ketentuan → harus **mencentang** "Saya menyetujui syarat dan ketentuan yang berlaku." → baru tombol **Lanjutkan Pembayaran** aktif → klik lagi. Ada satu klik ekstra tepat sebelum bayar, padahal itu titik paling rawan calon peserta batal.
+
+**Lokasi (dua halaman dengan pola yang sama):**
+- `resources/views/guest/form_daftar_program.blade.php`: modal footer `:563-576` (`#agreeTerms` + `#confirm-pay-button` disabled), JS `:624-636` (listener `agreeTerms`), `:638` (klik `confirm-pay-button`).
+- `resources/views/guest/payment.blade.php`: modal footer `:219-232`, JS `:273-286`, `:288`.
+
+**Ubah menjadi:**
+1. **Hapus** checkbox `#agreeTerms` beserta label-nya di modal footer.
+2. Tombol `#confirm-pay-button` **langsung aktif** (hapus atribut `disabled`), warna hijau `#198754`, teks:
+   ```html
+   <button type="button" class="btn fw-bold py-2 shadow-sm text-white" id="confirm-pay-button"
+       style="background-color: #198754;">
+       <i class="bi bi-check2-circle me-1"></i>Saya menyetujui syarat dan ketentuan yang berlaku - Lanjutkan Pembayaran
+       <i class="bi bi-arrow-right-circle ms-1"></i>
+   </button>
+   ```
+   Di layar HP teksnya boleh turun ke 2 baris (tombol sudah `align-items-stretch`/lebar penuh). Jangan dipotong.
+3. Di bawah tombol tambahkan teks kecil abu-abu: *"Dengan menekan tombol di atas, Anda menyatakan telah membaca dan menyetujui Syarat dan Ketentuan di atas."* Ini menjaga kekuatan persetujuan secara hukum (model *clickwrap*), jadi tetap sah tanpa checkbox.
+4. **Hapus** listener `document.getElementById('agreeTerms').addEventListener('change', ...)` di kedua file. Kalau tidak dihapus, JS error `null` dan tombol tidak berfungsi.
+5. **Cegah klik ganda:** baris pertama handler klik `confirm-pay-button` adalah `this.disabled = true;`, dan aktifkan lagi (`this.disabled = false`) di cabang error/catch. Ini sekaligus menutup catatan "tombol konfirmasi tidak di-disable" di R16.
+6. Checkbox persetujuan di form utama (`#persetujuan`, "Saya menyetujui keikutsertaan saya dalam program ini…") **tidak diubah**. Itu persetujuan privasi data dan sudah tercentang bawaan.
+7. Isi Syarat dan Ketentuan di body modal **tidak diubah**. Modal tetap muncul, jadi S&K tetap terbaca sebelum tombol ditekan.
+
+**Test:**
+- Feature test: GET halaman daftar program dan halaman bayar → HTML memuat teks tombol baru dan **tidak** memuat `id="agreeTerms"`.
+- Manual di staging (HP dan desktop): isi form → Kirim → modal muncul → **satu klik** tombol hijau → popup Midtrans terbuka. Klik dua kali cepat → hanya satu transaksi tercipta.
+- Program gratis (Rp0): satu klik langsung ke halaman sukses, tanpa Midtrans.
+
+---
+
 ## D. Catatan untuk CEO/QA (cek di staging setelah tiap PR)
+
+- [ ] PR-0: di modal S&K hanya ada **satu** tombol hijau "Saya menyetujui syarat dan ketentuan yang berlaku - Lanjutkan Pembayaran", dan sekali klik langsung membuka pembayaran.
+- [ ] PR-8: angka "Omzet bulan ini" sama dengan hasil query E.5 dan masuk akal dibanding laporan Midtrans. Login sebagai admin biasa → kartu omzet tidak terlihat.
 
 - [ ] PR-1: hapus akun staf uji coba → surat, promo, dan referral buatannya tetap ada.
 - [ ] PR-2: buka halaman verifikasi sertifikat → NIK tersamar. Buka program tanpa link → tidak error.
