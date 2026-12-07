@@ -153,7 +153,7 @@
                         @endrole
                         --}}
                         @role('admin|super-admin')
-                        {{-- Kartu ringkasan: omzet, rata-rata, dan estimasi DP hanya untuk super-admin --}}
+                        {{-- Kartu ringkasan: omzet dan rata-rata transaksi hanya untuk super-admin; estimasi sisa DP untuk admin dan super-admin --}}
                         @if ($superAdmin)
                             <div class="col-6 col-lg-3 col-md-6 mb-4">
                                 <div class="card h-100">
@@ -225,17 +225,18 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="col-6 col-lg-3 col-md-6 mb-4">
-                                <div class="card h-100">
-                                    <div class="card-body px-4 py-4-5">
-                                        <h6 class="text-muted font-semibold">Sisa pelunasan DP
-                                            <span class="badge bg-light-warning text-warning">Estimasi</span></h6>
-                                        <h4 class="font-extrabold mb-1">Rp {{ number_format($metrik['omzet']['sisa_dp']['nominal'], 0, ',', '.') }}</h4>
-                                        <small class="text-muted">dari {{ $metrik['omzet']['sisa_dp']['jumlah'] }} pesanan DP lunas, posisi hari ini</small>
-                                    </div>
+                        @endif
+                        {{-- Estimasi sisa pelunasan DP: tampil untuk admin dan super-admin (E.3) --}}
+                        <div class="col-6 col-lg-3 col-md-6 mb-4">
+                            <div class="card h-100">
+                                <div class="card-body px-4 py-4-5">
+                                    <h6 class="text-muted font-semibold">Sisa pelunasan DP
+                                        <span class="badge bg-light-warning text-warning">Estimasi</span></h6>
+                                    <h4 class="font-extrabold mb-1">Rp {{ number_format($metrik['sisa_dp']['nominal'], 0, ',', '.') }}</h4>
+                                    <small class="text-muted">dari {{ $metrik['sisa_dp']['jumlah'] }} pesanan DP lunas, posisi hari ini</small>
                                 </div>
                             </div>
-                        @endif
+                        </div>
 
                         {{-- Widget 1: Pendaftaran Langsung --}}
                         <div class="col-12 col-lg-6 mb-4">

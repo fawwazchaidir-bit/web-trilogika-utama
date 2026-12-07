@@ -150,18 +150,27 @@ test('D3: omzet tidak menyertakan admin_fee', function () {
         ->assertDontSee('1.504.440', false);
 });
 
-test('D3: admin biasa tidak melihat kartu omzet, rata-rata, dan estimasi DP', function () {
+test('D3: admin biasa tidak melihat kartu omzet dan rata-rata, tetapi melihat estimasi sisa pelunasan DP', function () {
     dbmPesanan(['harga' => 1234567]);
+    // DP Rp500.000 dari program Rp3.000.000: estimasi sisa Rp2.500.000
     dbmPesanan(['harga' => 500000, 'status' => 'paid_dp']);
 
     $response = dbmDashboard($this->adminBiasa)->assertOk();
 
-    foreach (['Omzet', 'omzet', 'Rata-rata nilai transaksi', 'Sisa pelunasan DP', 'Estimasi', 'paid_at', '1.234.567', '1.734.567'] as $teks) {
+    // Omzet, rata-rata transaksi, dan angka nominal omzet tidak boleh ada di HTML admin biasa
+    foreach (['Omzet', 'omzet', 'Rata-rata nilai transaksi', 'paid_at', '1.234.567', '1.734.567', '867.284'] as $teks) {
         $response->assertDontSee($teks, false);
     }
     // Admin tetap mendapat jumlah transaksi lunas
     $response->assertSee('Transaksi lunas bulan ini', false);
     expect($response->viewData('metrik'))->not->toHaveKey('omzet');
+
+    // E.3: kartu estimasi sisa pelunasan DP (berlabel Estimasi) tampil juga untuk admin biasa
+    $response->assertSee('Sisa pelunasan DP', false)
+        ->assertSee('Estimasi', false)
+        ->assertSee('Rp 2.500.000', false)
+        ->assertSee('dari 1 pesanan DP lunas', false);
+    expect($response->viewData('metrik')['sisa_dp'])->toBe(['jumlah' => 1, 'nominal' => 2500000.0]);
 
     // Super-admin melihat semuanya
     $super = dbmDashboard($this->superAdmin)->assertOk();
@@ -169,18 +178,36 @@ test('D3: admin biasa tidak melihat kartu omzet, rata-rata, dan estimasi DP', fu
         ->assertSee('Rata-rata nilai transaksi', false)
         ->assertSee('Sisa pelunasan DP', false)
         ->assertSee('Estimasi', false)
-        ->assertSee('Rp 1.734.567', false);
+        ->assertSee('Rp 1.734.567', false)
+        ->assertSee('Rp 867.284', false)
+        ->assertSee('Rp 2.500.000', false);
+    expect($super->viewData('metrik')['sisa_dp'])->toBe(['jumlah' => 1, 'nominal' => 2500000.0]);
 });
 
 test('D3: cache dipisah per peran, omzet super-admin tidak bocor ke admin biasa lewat cache', function () {
     dbmPesanan(['harga' => 2468000]);
+    dbmPesanan(['harga' => 500000, 'status' => 'paid_dp']); // sisa DP 3.000.000 - 500.000 = 2.500.000
 
     // Super-admin membuka lebih dulu sehingga hasilnya masuk cache
-    dbmDashboard($this->superAdmin)->assertOk()->assertSee('Rp 2.468.000', false);
+    dbmDashboard($this->superAdmin)->assertOk()->assertSee('Rp 2.968.000', false);
 
     $admin = dbmDashboard($this->adminBiasa)->assertOk();
-    $admin->assertDontSee('2.468.000', false)->assertDontSee('Omzet', false);
+    $admin->assertDontSee('2.468.000', false)->assertDontSee('2.968.000', false)->assertDontSee('Omzet', false);
     expect($admin->viewData('metrik'))->not->toHaveKey('omzet');
+    // Kartu estimasi DP tetap ada untuk admin, tetapi tidak membawa data omzet
+    $admin->assertSee('Rp 2.500.000', false)->assertSee('Estimasi', false);
+
+    // Sebaliknya: admin membuka lebih dulu, super-admin tetap mendapat omzet (kunci cache terpisah)
+    Cache::flush();
+    $admin = dbmDashboard($this->adminBiasa)->assertOk();
+    expect($admin->viewData('metrik'))->not->toHaveKey('omzet');
+    $super = dbmDashboard($this->superAdmin)->assertOk();
+    expect($super->viewData('metrik')['omzet']['total'])->toBe(2968000.0);
+    $super->assertSee('Rp 2.968.000', false);
+
+    // Payload yang disimpan untuk admin tidak memuat omzet sama sekali
+    expect(serialize(DashboardMetrics::ringkasan('bulan-ini', false)))
+        ->not->toContain('omzet')->not->toContain('rata_rata')->not->toContain('2968000');
 });
 
 test('E.4: angka dashboard sama dengan query SQL manual pada data seed satu bulan', function () {
@@ -360,7 +387,7 @@ test('D3: rata-rata nilai transaksi dan estimasi sisa pelunasan DP', function ()
     expect($response->viewData('metrik')['lunas']['jumlah'])->toBe(7)
         ->and($omzet['total'])->toBe(10000000.0)
         ->and(round($omzet['rata_rata']))->toBe(round(10000000 / 7))
-        ->and($omzet['sisa_dp'])->toBe(['jumlah' => 4, 'nominal' => 2000000.0 + 1800000.0 + 2500000.0 + 0.0]);
+        ->and($response->viewData('metrik')['sisa_dp'])->toBe(['jumlah' => 4, 'nominal' => 2000000.0 + 1800000.0 + 2500000.0 + 0.0]);
 
     $response->assertSee('Estimasi', false)->assertSee('Rp 6.300.000', false);
 });

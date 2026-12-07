@@ -72,7 +72,7 @@ class DashboardMetrics
     /** Form FB Ads dihitung dari lead sekian hari terakhir. */
     public const HARI_LEAD = 30;
 
-    private const CACHE_PREFIX = 'dashboard:v1:';
+    private const CACHE_PREFIX = 'dashboard:v2:';
 
     // ------------------------------------------------------------------
     // Periode
@@ -280,8 +280,10 @@ class DashboardMetrics
     // ------------------------------------------------------------------
 
     /**
-     * Seluruh angka dashboard. Hasil berbeda per peran: bagian 'omzet' hanya dihitung dan
-     * disimpan untuk super-admin, sehingga admin biasa tidak pernah menerima datanya.
+     * Seluruh angka dashboard. Hasil berbeda per peran: bagian 'omzet' (omzet dan rata-rata
+     * transaksi) hanya dihitung dan disimpan untuk super-admin, sehingga admin biasa tidak
+     * pernah menerima datanya, juga lewat cache (kunci cache dipisah per peran). Estimasi
+     * sisa pelunasan DP ('sisa_dp') ikut dihitung untuk kedua peran (E.3).
      * Berisi skalar/array saja (aman untuk cache).
      *
      * @return array<string, mixed>
@@ -329,6 +331,7 @@ class DashboardMetrics
             'menggantung' => self::menggantung()->count(),
             'perlu_dicek' => self::perluDicek()->count(),
             'batal' => self::batal()->whereBetween('created_at', $paidAt)->count(),
+            'sisa_dp' => self::sisaPelunasanDp(),
             'grafik' => self::grafik($r),
             'program_favorit' => self::programFavorit($superAdmin),
             'fb_ads' => self::fbAdsLead(),
@@ -345,7 +348,7 @@ class DashboardMetrics
 
     /**
      * Omzet = SUM(harga) pesanan Lunas menurut paid_at. admin_fee tidak ikut (biaya Midtrans
-     * yang dibebankan ke pembeli). Plus rata-rata, pembanding, dan estimasi sisa pelunasan DP.
+     * yang dibebankan ke pembeli). Plus rata-rata dan pembanding. Hanya untuk super-admin.
      *
      * @return array<string, mixed>
      */
@@ -361,7 +364,6 @@ class DashboardMetrics
             'rata_rata' => $jumlahLunas > 0 ? $sekarang / $jumlahLunas : 0.0,
             // Lunas tanpa paid_at tidak bisa masuk omzet; dimunculkan agar selisihnya terlihat.
             'tanpa_paid_at' => self::lunas()->whereNull('paid_at')->count(),
-            'sisa_dp' => self::sisaPelunasanDp(),
         ];
     }
 
