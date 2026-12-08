@@ -334,25 +334,30 @@ class DashboardMetrics
             // Jejak audit: Log::warning (bukan info) karena produksi memakai LOG_LEVEL=warning, sehingga
             // info tidak pernah tertulis. Ditulis di dalam transaksi: bila jejak gagal ditulis, pembatalan
             // ikut dibatalkan; tidak ada pembatalan massal tanpa jejak.
+            // Hanya ditulis bila ada pesanan yang benar-benar berubah (dibatalkan atau jadi lunas). Klik
+            // yang semuanya dilewati (Midtrans error, perlu ditinjau) tidak mengubah apa pun, dan entri
+            // "batal massal" berjumlah 0 hanya menyesatkan saat audit.
             // TODO: setelah PR #39 (AuditLog) merge, ganti ke AuditLog::record('pesanan_batal_massal', null, [...])
             // dengan isi yang sama.
-            Log::warning('Dashboard: pesanan menggantung ditandai batal massal', [
-                'aksi' => 'pesanan_batal_massal',
-                'pelaku_id' => $pelaku->id,
-                'pelaku_email' => $pelaku->email,
-                'waktu' => now()->toIso8601String(),
-                'jumlah' => count($semuaBatal),
-                'terpotong' => count($idBatal) > self::BATAS_ID_LOG || count($orderIdBatal) > self::BATAS_ID_LOG,
-                'id' => array_slice($idBatal, 0, self::BATAS_ID_LOG),
-                'order_id' => array_slice($orderIdBatal, 0, self::BATAS_ID_LOG),
-                'jumlah_batal_massal' => count($dibatalMassal),
-                'jumlah_batal_midtrans' => count($periksa['batal_midtrans']),
-                'jadi_lunas_id' => array_slice(array_keys($periksa['jadi_lunas']), 0, self::BATAS_ID_LOG),
-                'jumlah_jadi_lunas' => count($periksa['jadi_lunas']),
-                'jumlah_dilewati' => $periksa['perlu_dicek'] + $berubahDiTengah,
-                'jumlah_gagal_cek' => $periksa['gagal_cek'],
-                'jumlah_belum_diproses' => $belumDiproses,
-            ]);
+            if ($semuaBatal !== [] || $periksa['jadi_lunas'] !== []) {
+                Log::warning('Dashboard: pesanan menggantung ditandai batal massal', [
+                    'aksi' => 'pesanan_batal_massal',
+                    'pelaku_id' => $pelaku->id,
+                    'pelaku_email' => $pelaku->email,
+                    'waktu' => now()->toIso8601String(),
+                    'jumlah' => count($semuaBatal),
+                    'terpotong' => count($idBatal) > self::BATAS_ID_LOG || count($orderIdBatal) > self::BATAS_ID_LOG,
+                    'id' => array_slice($idBatal, 0, self::BATAS_ID_LOG),
+                    'order_id' => array_slice($orderIdBatal, 0, self::BATAS_ID_LOG),
+                    'jumlah_batal_massal' => count($dibatalMassal),
+                    'jumlah_batal_midtrans' => count($periksa['batal_midtrans']),
+                    'jadi_lunas_id' => array_slice(array_keys($periksa['jadi_lunas']), 0, self::BATAS_ID_LOG),
+                    'jumlah_jadi_lunas' => count($periksa['jadi_lunas']),
+                    'jumlah_dilewati' => $periksa['perlu_dicek'] + $berubahDiTengah,
+                    'jumlah_gagal_cek' => $periksa['gagal_cek'],
+                    'jumlah_belum_diproses' => $belumDiproses,
+                ]);
+            }
 
             return [$dibatalMassal, $berubahDiTengah];
         });

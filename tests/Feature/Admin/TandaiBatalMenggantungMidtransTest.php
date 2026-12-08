@@ -499,6 +499,37 @@ test('daftar id dan order_id yang dibatalkan tertulis di log level warning beser
         ->and($log['jadi_lunas_id'])->toBe([$dibayar->id]);
 });
 
+test('klik tanpa satu pun pesanan berubah (semua gagal dicek atau perlu ditinjau) tidak menulis entri jejak audit', function () {
+    $path = tbmCatatLogWarning();
+    $gagal = tbmPesanan();
+    $belumJelas = tbmPesanan();
+    tbmFakeMidtrans([
+        $gagal->order_id => new RuntimeException('CURL Error: Operation timed out'),
+        $belumJelas->order_id => ['transaction_status' => 'authorize', 'gross_amount' => '1000000.00'],
+    ]);
+
+    tbmKlik()->assertSessionHas('success', '0 pesanan menggantung ditandai batal. 1 pesanan dilewati karena uang sudah masuk atau status di Midtrans belum jelas (cek manual). 1 pesanan dilewati karena gagal menghubungi Midtrans (coba lagi nanti).');
+
+    // Entri "batal massal" dengan jumlah 0 menyesatkan saat audit: tidak ada yang dibatalkan
+    expect(tbmEntriAudit($path))->toBe([])
+        ->and($gagal->fresh()->status)->toBe('process_full')
+        ->and($belumJelas->fresh()->status)->toBe('process_full');
+});
+
+test('pesanan yang hanya disinkronkan jadi lunas (tanpa pembatalan) tetap tercatat di jejak audit', function () {
+    $path = tbmCatatLogWarning();
+    $dibayar = tbmPesanan();
+    tbmFakeMidtrans([$dibayar->order_id => tbmSettlement()]);
+
+    tbmKlik()->assertSessionHas('success');
+
+    $entri = tbmEntriAudit($path);
+    expect($entri)->toHaveCount(1)
+        ->and($entri[0]['jumlah'])->toBe(0)
+        ->and($entri[0]['jadi_lunas_id'])->toBe([$dibayar->id])
+        ->and($entri[0]['jumlah_jadi_lunas'])->toBe(1);
+});
+
 test('daftar id yang sangat banyak dipotong di log tetapi jumlah totalnya tetap utuh', function () {
     $path = tbmCatatLogWarning();
     $total = DashboardMetrics::BATAS_ID_LOG + 20;
