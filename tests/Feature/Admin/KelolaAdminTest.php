@@ -5,6 +5,7 @@ use App\Models\User;
 use App\Notifications\AdminInvitation;
 use App\Support\AuditLog;
 use App\Support\DataTerkaitAkun;
+use App\Support\PasswordResetLinks;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Support\Facades\DB;
@@ -152,10 +153,10 @@ test('email undangan gagal terkirim: user tetap dibuat, ada peringatan, dan terc
 });
 
 // Tombol di baris daftar user mengikuti role: staf (admin/super-admin) yang belum aktivasi punya "Kirim Ulang Undangan"
-// dan "Salin Link Undangan"; alumni/guest tidak punya keduanya (UserController::tolakUndangan menolak non-staf).
-// Pesan gagal-email tidak boleh menunjuk tombol yang tidak ada di baris itu, termasuk "Salin Link Reset" yang baru
-// datang bersama PR-C: fallback alumni/guest di PR ini adalah halaman Lupa Password, yang selalu ada. Dengan begitu
-// pesannya benar walau PR-B live lebih dulu dari PR-C (tidak bergantung pada urutan deploy).
+// dan "Salin Link Undangan"; alumni/guest tidak punya keduanya (UserController::tolakUndangan menolak non-staf), tetapi
+// punya "Salin Link Reset" karena isAwaitingActivation() hanya berlaku untuk staf. Pesan gagal-email harus menunjuk
+// tombol yang benar-benar ada di baris akun itu. Untuk alumni/guest itu "Salin Link Reset": tidak butuh SMTP, sedangkan
+// "Lupa Password" butuh SMTP yang sama dengan yang baru saja gagal, jadi hanya ditawarkan sebagai jalur kedua.
 test('email undangan gagal terkirim: pesan menunjuk tombol yang sesuai role akun baru', function (string $role, array $harusAda, array $tidakBoleh) {
     Event::listen(NotificationSending::class, fn () => throw new RuntimeException('smtp mati'));
 
@@ -180,9 +181,35 @@ test('email undangan gagal terkirim: pesan menunjuk tombol yang sesuai role akun
 })->with([
     'admin' => ['admin', ['"Salin Link Undangan"', '"Kirim Ulang Undangan"'], ['Salin Link Reset']],
     'super-admin' => ['super-admin', ['"Salin Link Undangan"', '"Kirim Ulang Undangan"'], ['Salin Link Reset']],
-    'alumni' => ['alumni', ['"Lupa Password"', 'SMTP'], ['Salin Link Undangan', 'Kirim Ulang Undangan', 'Salin Link Reset']],
-    'guest' => ['guest', ['"Lupa Password"', 'SMTP'], ['Salin Link Undangan', 'Kirim Ulang Undangan', 'Salin Link Reset']],
+    'alumni' => ['alumni', ['"Salin Link Reset"', '"Lupa Password"', 'SMTP'], ['Salin Link Undangan', 'Kirim Ulang Undangan']],
+    'guest' => ['guest', ['"Salin Link Reset"', '"Lupa Password"', 'SMTP'], ['Salin Link Undangan', 'Kirim Ulang Undangan']],
 ]);
+
+test('email undangan alumni/guest gagal terkirim: tombol yang ditunjuk pesan ada di baris akun itu dan berfungsi saat SMTP mati', function (string $role) {
+    Event::listen(NotificationSending::class, fn () => throw new RuntimeException('smtp mati'));
+
+    $this->actingAs($this->super)->post(route('admin.user.store'), [
+        'name' => 'Akun Baru', 'email' => 'tombol-'.$role.'@example.test', 'role' => $role,
+    ])->assertRedirect(route('admin.user.index'))->assertSessionHas('error');
+    $pesan = session('error');
+    $baru = User::where('email', 'tombol-'.$role.'@example.test')->firstOrFail();
+
+    // Setiap nama tombol yang dikutip pesan harus berupa title tombol di baris akun baru itu. "Lupa Password" bukan tombol,
+    // melainkan halaman login, jadi dikecualikan; selain itu pesan tidak boleh menjanjikan tombol yang tidak ada.
+    $aksi = dtUser($this)[$baru->email]['action'];
+    preg_match_all('/"([^"]+)"/', $pesan, $dikutip);
+    $tombol = array_values(array_diff($dikutip[1], ['Lupa Password']));
+
+    expect($tombol)->toBe(['Salin Link Reset']);
+    foreach ($tombol as $nama) {
+        expect($aksi)->toContain('title="'.$nama.'"');
+    }
+
+    // Jalur yang ditunjuk memang jalan walau SMTP masih mati: link dibuat tanpa mengirim email.
+    $this->postJson(route('admin.user.copy-reset-link', $baru))
+        ->assertOk()->assertJsonPath('success', true)->assertJsonStructure(['url', 'expires_in_minutes']);
+    expect($pesan)->toContain((string) PasswordResetLinks::expireMinutes().' menit');
+})->with(['alumni', 'guest']);
 
 test('fallback alumni/guest yang undangannya gagal terkirim benar-benar jalan: Lupa Password mengirim link reset ke akun itu', function (string $role) {
     // Pesan gagal-email menjanjikan jalur ini; buktikan jalurnya hidup untuk akun yang baru dibuat (password acak,

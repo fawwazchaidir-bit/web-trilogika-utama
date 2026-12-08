@@ -173,12 +173,13 @@ class UserController extends Controller
 
     /**
      * Pesan saat email undangan gagal terkirim. Tombol yang disebut harus benar-benar ada di baris user itu:
-     * staf (admin/super-admin) yang belum aktivasi punya "Salin Link Undangan" dan "Kirim Ulang Undangan",
-     * sedangkan alumni/guest tidak (tolakUndangan() menolak non-staf).
+     * - staf (admin/super-admin) yang belum aktivasi punya "Salin Link Undangan" dan "Kirim Ulang Undangan";
+     * - alumni/guest tidak punya keduanya (tolakUndangan() menolak non-staf), tetapi punya "Salin Link Reset"
+     *   karena isAwaitingActivation() hanya berlaku untuk staf, jadi barisnya langsung menawarkan tombol itu.
      *
-     * Untuk alumni/guest sengaja TIDAK menyebut "Salin Link Reset": tombol itu baru datang bersama PR-C, sehingga
-     * bila PR-B live lebih dulu admin dijanjikan tombol yang belum ada. Jalur yang pasti ada di kedua keadaan adalah
-     * halaman Lupa Password (pemilik akun mengatur password sendiri), yang tetap butuh SMTP sehat, maka SMTP disebut dulu.
+     * Untuk alumni/guest tombol itulah jalan keluar utama: link dibuat tanpa mengirim email. "Lupa Password" hanya
+     * jalur kedua karena ia butuh SMTP yang sama dengan yang baru saja gagal. Tombol itu berasal dari fitur reset
+     * password (PasswordResetLinks::salin); KelolaAdminTest mencocokkan tiap nama tombol di pesan dengan tombol yang nyata ada di baris.
      */
     private function pesanUndanganGagal(string $role): string
     {
@@ -188,7 +189,9 @@ class UserController extends Controller
             return $awal.'Gunakan tombol "Salin Link Undangan" pada baris user tersebut, atau "Kirim Ulang Undangan" setelah SMTP diperbaiki.';
         }
 
-        return $awal.'Periksa pengaturan SMTP, lalu minta pemilik akun mengatur password sendiri lewat "Lupa Password" di halaman login.';
+        return $awal.'Gunakan tombol "Salin Link Reset" (ikon tautan) pada baris user tersebut, lalu sampaikan link-nya (berlaku '
+            .PasswordResetLinks::expireMinutes().' menit) kepada pemilik akun lewat kanal yang aman. Tombol ini tidak memakai email, '
+            .'jadi tetap bisa dipakai selama SMTP bermasalah. Setelah SMTP diperbaiki, pemilik akun juga bisa memakai "Lupa Password" di halaman login.';
     }
 
     /**
