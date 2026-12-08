@@ -285,7 +285,7 @@
                 <tr>
                     <td align="left" style="width: 60%"><a>Durasi / </a><a
                             style="color:#484848; font-style:italic;">Duration</a> :
-                        {{ format_duration($schedule->start_time, $schedule->end_time) }}
+                        {{ format_duration($schedule?->start_time, $schedule?->end_time) ?: '-' }}
                         ({{ $total_jpl }} JPL)
                     </td>
                     <td align="right" style="width: 40%"></td>

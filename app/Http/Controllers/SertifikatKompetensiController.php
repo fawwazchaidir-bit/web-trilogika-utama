@@ -10,6 +10,7 @@ use App\Models\Setting;
 use App\Services\SertifikatService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Spipu\Html2Pdf\Html2Pdf;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -73,6 +74,9 @@ class SertifikatKompetensiController extends Controller
         $validated = $request->validate([
             'peserta_id' => 'required|exists:pesertas,id',
             'program_id' => 'required|exists:programs,id',
+            // Batch opsional, tetapi harus milik program yang dipilih (dan belum dihapus).
+            'program_schedule_id' => ['nullable', Rule::exists('program_schedules', 'id')
+                ->where(fn ($query) => $query->where('program_id', $request->input('program_id'))->whereNull('deleted_at'))],
             'schema_id' => 'required|exists:schemas,id',
             'predikat' => 'required|string',
             'predikat_en' => 'required|string',
