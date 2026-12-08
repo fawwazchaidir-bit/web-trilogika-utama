@@ -201,6 +201,19 @@ test('kirim ulang dan salin link undangan tidak berlaku untuk alumni/guest (pesa
     Notification::assertNothingSent();
 })->with(['alumni', 'guest']);
 
+test('pesan flash yang memuat tanda kutip tampil utuh di toast daftar user, bukan sebagai &quot; mentah', function () {
+    // Pesan gagal-email memuat nama tombol bertanda kutip. Disisipkan ke string JavaScript lewat {{ }} kutipnya
+    // menjadi &quot; dan tampil apa adanya di toast; @json menulisnya sebagai literal JavaScript yang aman.
+    $pesan = 'Gunakan tombol "Salin Link Reset" pada baris user tersebut.';
+
+    $html = $this->actingAs($this->super)->withSession(['error' => $pesan, 'success' => 'Berhasil "ok"'])
+        ->get(route('admin.user.index'))->assertOk()->getContent();
+
+    expect($html)->not->toContain('&quot;Salin Link Reset&quot;')
+        ->and($html)->toContain('\u0022Salin Link Reset\u0022')
+        ->and($html)->toContain('Berhasil \u0022ok\u0022');
+});
+
 // ---- link undangan: 24 jam ---------------------------------------------------------------------------
 
 test('link undangan valid dalam 24 jam, ditolak setelah 25 jam', function () {
