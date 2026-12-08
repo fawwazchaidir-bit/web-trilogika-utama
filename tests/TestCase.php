@@ -5,6 +5,7 @@ namespace Tests;
 use App\Models\DataSertifikasi;
 use App\Models\FbMessage;
 use App\Models\Notification;
+use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\SocialAccount;
 use Illuminate\Database\Eloquent\MassAssignmentException;
@@ -21,6 +22,7 @@ abstract class TestCase extends BaseTestCase
      */
     private const GUARDED_MODELS = [
         PesanProgram::class,
+        PembayaranPesanan::class,
         DataSertifikasi::class,
         FbMessage::class,
         Notification::class,
