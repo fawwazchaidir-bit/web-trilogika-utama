@@ -20,7 +20,7 @@ return new class extends Migration
             $table->boolean('is_percentage')->default(false); // True = persen, False = nominal
             $table->boolean('is_active')->default(true); // Status aktif
             $table->unsignedInteger('used_count')->default(0); // Jumlah penggunaan
-            $table->foreignId('created_by')->constrained('users')->onDelete('cascade'); // Admin yang membuat
+            $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete(); // Admin yang membuat
             $table->timestamps();
         });
     }
