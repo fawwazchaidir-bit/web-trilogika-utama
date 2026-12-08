@@ -123,3 +123,23 @@ Belum dikerjakan di PR mana pun. Buat **PR baru setelah #41 merge**, mengikuti `
 6. PR baru **T-2/T-3/T-4** (LMS).
 
 Sebelum tiap merge: CI hijau di head terbaru, dan `mergeable_state` = clean.
+
+---
+
+## 7. Pembaruan: audit ulang semua PR terbuka (2026-12-08, sore)
+
+PR terbuka: #39, #40, #41, #44, #48, #50. Basis tetap `main` @ `2bfbbf8`.
+
+| PR | Head | Berubah? | Status |
+|---|---|---|---|
+| #44 | `387c931` | Ya, perbaikan pint `HalamanBayarStatusTest.php:102` | ✅ **Siap merge** (CI hijau, clean) |
+| #48 | `84acc4b` | Ya, `->withInput()` di `CategoryController.php:80`, test S10 tidak lagi bergantung bahasa, dan test baru untuk isian lama | ✅ **Siap merge** (CI hijau, clean) |
+| #39 | `59980cc` | Tidak | 🟡 try/catch `AuditLog::record` belum ada. GitHub kini menandai **konflik** (`dirty`). |
+| #40 | `4cc3aa3` | Tidak | 🟡 Sama seperti bagian 2 |
+| #41 | `26ba7db` | Tidak | 🟡 Sama seperti bagian 3 |
+| #50 | `6182762` | Tidak | 🟡 Jejak audit + sinkron Midtrans untuk "Tandai batal" massal belum ada |
+
+**Simulasi** `main` + #44 + #48 + #50: tanpa konflik, **1.733 test lulus**, dan pint pada file baru bersih.
+Test S10 versi baru mengambil pesan dari validator, sehingga tetap lulus setelah #41 memasang bahasa Indonesia.
+
+Urutan merge tetap seperti bagian 6. Langkah 1 (#44, #48) sudah bisa dijalankan.
