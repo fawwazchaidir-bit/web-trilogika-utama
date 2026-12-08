@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Exceptions\JejakAktivitasTidakTerbacaException;
 use App\Models\Concerns\AuditsChanges;
 use App\Support\AdminInvitations;
 use App\Support\AuditLog;
@@ -214,16 +215,23 @@ class User extends Authenticatable
             }
         }
 
-        // Membaca log tunduk pada kontrak yang sama dengan menulisnya (PR-A): log yang rusak atau belum dimigrasi
-        // tidak boleh menjadi 500 bagi aksi bisnis. Bila log tidak bisa dibaca, kegagalannya dilaporkan dan tidak ada
-        // jejak yang bisa dilindungi, jadi dianggap tidak ada. Guard berbasis FK di atas tidak bergantung pada log.
-        return AuditLog::tahanGagal(fn () => DB::table(config('activitylog.table_name', 'activity_log'))
+        // Beda dengan MENULIS log (gagal = dilaporkan, aksi jalan terus), membaca log di sini adalah pengaman aksi yang
+        // tidak bisa dibatalkan: log yang tidak terbaca berarti jejak audit akun tidak bisa dipastikan kosong, jadi
+        // hapus ditolak (fail-closed) dan kegagalannya tetap dilaporkan. Guard berbasis FK di atas tidak bergantung
+        // pada log, sehingga akun yang jelas punya data tetap dijawab 409 walau log rusak.
+        $adaJejak = AuditLog::tahanGagal(fn () => DB::table(config('activitylog.table_name', 'activity_log'))
             ->where('causer_type', $this->getMorphClass())
             ->where('causer_id', $id)
             ->where(function ($q) {
                 $q->whereNull('log_name')->orWhere('log_name', '!=', 'auth');
             })
-            ->exists(), 'cek jejak aktivitas akun sebelum hapus') ?? false;
+            ->exists(), 'cek jejak aktivitas akun sebelum hapus');
+
+        if ($adaJejak === null) {
+            throw new JejakAktivitasTidakTerbacaException;
+        }
+
+        return $adaJejak;
     }
 
 

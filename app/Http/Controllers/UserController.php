@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\JejakAktivitasTidakTerbacaException;
 use App\Models\User;
 use App\Support\AdminInvitations;
 use App\Support\AuditLog;
@@ -230,8 +231,8 @@ class UserController extends Controller
     /**
      * Hapus permanen: hanya super-admin, bukan diri sendiri, bukan super-admin aktif terakhir,
      * dan hanya untuk akun TANPA data transaksi/riwayat/data terkait (selebihnya: gunakan Suspend).
-     * Penolakan karena data terkait dijawab 409 (kontrak T1); super-admin terakhir 422; akun yang keburu dihapus
-     * permintaan lain 404.
+     * Penolakan karena data terkait dijawab 409 (kontrak T1); super-admin terakhir 422; log aktivitas yang tidak
+     * bisa dibaca 503 (fail-closed, hapus tidak bisa dibatalkan); akun yang keburu dihapus permintaan lain 404.
      */
     public function destroy(Request $request, User $user)
     {
@@ -252,7 +253,13 @@ class UserController extends Controller
 
             // hasTransactionalData() menutup jejak aktivitas log dan kode/surat/order lewat FK;
             // DataTerkaitAkun::ada() menutup kaitan tanpa FK (order lewat email, sertifikat lewat peserta).
-            if ($user->hasTransactionalData() || DataTerkaitAkun::ada($user)) {
+            try {
+                $punyaData = $user->hasTransactionalData() || DataTerkaitAkun::ada($user);
+            } catch (JejakAktivitasTidakTerbacaException $e) {
+                return [503, $e->getMessage()];
+            }
+
+            if ($punyaData) {
                 return [409, DataTerkaitAkun::PESAN];
             }
 

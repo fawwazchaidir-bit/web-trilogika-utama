@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\JejakAktivitasTidakTerbacaException;
 use App\Models\User;
 use App\Notifications\AdminInvitation;
 use App\Support\AuditLog;
@@ -580,9 +581,10 @@ test('akun yang pernah melakukan aksi admin tidak bisa dihapus, tetapi riwayat l
     $this->assertModelMissing($hanyaLogin);
 });
 
-test('akun tanpa riwayat tetap bisa dihapus walau tabel log tidak bisa dibaca, dan kegagalannya dilaporkan', function () {
-    // Pembacaan log pada guard hapus tunduk pada kontrak PR-A yang sama dengan penulisan: kegagalan log tidak
-    // boleh menjadi 500 bagi aksi bisnis. Tanpa log yang bisa dibaca, tidak ada jejak yang perlu dilindungi.
+test('tabel log yang tidak bisa dibaca: hapus permanen ditolak 503 (fail-closed), kegagalan dilaporkan, akun tetap ada', function () {
+    // Menulis log tidak boleh menggagalkan aksi bisnis (kontrak PR-A), tetapi hapus permanen tidak bisa dibatalkan dan
+    // pengamannya justru membaca log: log yang tidak terbaca berarti jejak audit akun TIDAK bisa dipastikan kosong,
+    // jadi hapus ditolak (bukan dianggap aman, yang membuat causer_id di log menjadi yatim). Kegagalannya tetap dilaporkan.
     $kosong = staffBelumAktivasi();
     $penangkap = new class(app()) extends \Illuminate\Foundation\Exceptions\Handler
     {
@@ -596,12 +598,16 @@ test('akun tanpa riwayat tetap bisa dihapus walau tabel log tidak bisa dibaca, d
     app()->instance(\Illuminate\Contracts\Debug\ExceptionHandler::class, $penangkap);
     config(['activitylog.table_name' => 'activity_log_tidak_ada']);
 
-    expect($kosong->hasTransactionalData())->toBeFalse();
+    expect(fn () => $kosong->hasTransactionalData())->toThrow(JejakAktivitasTidakTerbacaException::class);
     expect($penangkap->laporan)->not->toBe([]);
 
+    $pesan = 'Riwayat aktivitas akun tidak bisa diperiksa saat ini, jadi hapus permanen ditolak demi keamanan. Gunakan Suspend, atau coba lagi setelah log aktivitas pulih.';
     $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $kosong))
-        ->assertOk()->assertExactJson(['message' => 'data berhasil di hapus']);
-    $this->assertModelMissing($kosong);
+        ->assertStatus(503)->assertExactJson(['message' => $pesan]);
+    $this->actingAs($this->super)->from('/admin/user')->delete(route('admin.user.destroy', $kosong))
+        ->assertRedirect('/admin/user')->assertSessionHas('error', $pesan);
+
+    $this->assertModelExists($kosong);
 });
 
 test('tabel log yang tidak bisa dibaca tidak membuka penghapusan akun yang punya data terkait', function () {

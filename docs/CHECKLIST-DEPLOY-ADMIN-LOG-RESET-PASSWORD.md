@@ -331,6 +331,12 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
   dst.; kontrak T1 dari main). Penolakan dijawab **HTTP 409** `{"message": "Akun ini punya data terkait. Gunakan fitur Suspend."}` (bukan 422); penolakan super-admin
   aktif terakhir tetap 422. Pemeriksaan dan penghapusan satu transaksi dengan kunci baris super-admin; log `user_dihapus` hanya ditulis bila semua pemeriksaan lolos.
   FK `created_by` kini `SET NULL` (migrasi T1), jadi menghapus pembuat tidak lagi ikut menghapus promo/referral/surat; guard di atas tetap berlaku. Untuk akun seperti itu gunakan **Suspend**.
+- **Hapus permanen gagal tertutup bila log aktivitas tidak bisa dibaca.** Menulis log yang gagal tidak menggagalkan aksi (A.1c), tetapi hapus permanen tidak bisa
+  dibatalkan dan pengamannya membaca log: tabel `activity_log` yang hilang/rusak berarti jejak akun tidak bisa dipastikan kosong, jadi hapus ditolak **HTTP 503**
+  `{"message": "Riwayat aktivitas akun tidak bisa diperiksa saat ini, jadi hapus permanen ditolak demi keamanan. Gunakan Suspend, atau coba lagi setelah log aktivitas pulih."}`
+  (versi non-ajax: flash error yang sama). Akun yang jelas punya data lewat FK tetap dijawab 409. Kegagalan bacanya dilaporkan seperti kegagalan log lain:
+  satu baris `Log aktivitas gagal ditulis` di log aplikasi dengan `konteks` = `cek jejak aktivitas akun sebelum hapus` (kalimat "aksi bisnis tetap dilanjutkan" pada baris itu
+  tidak berlaku di sini: hapusnya justru ditolak). Uji di staging: ganti nama tabel `activity_log` sementara, coba hapus akun uji, harus 503 dan akunnya tetap ada; kembalikan nama tabel.
 - **Pengaman "super-admin aktif terakhir" tahan balapan di MySQL/MariaDB.** Hapus, suspend, dan ubah role berjalan dalam transaksi yang diawali **satu locking read** atas
   seluruh super-admin aktif (`User::kuerySuperAdminAktifTerkunci()`, join tanpa subquery, `FOR UPDATE`), lalu mengunci baris akun yang dituju; keputusan "terakhir" diambil dari daftar id hasil
   pembacaan terkunci itu. Alasannya: isolasi bawaan InnoDB (REPEATABLE READ) membentuk snapshot pada SELECT biasa pertama dalam transaksi. Versi sebelumnya memulai dengan SELECT biasa
