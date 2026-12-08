@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ActivityLogController;
 use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Models\User;
@@ -7,16 +8,20 @@ use App\Services\Payment\MidtransPaymentService;
 use App\Support\DashboardMetrics;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Midtrans\Config as MidtransConfig;
 use Mockery\MockInterface;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 
 /**
  * PR-8 (audit putaran 2, #50): "Tandai batal" massal pesanan menggantung.
  *
- * (a) Jejak audit: daftar id/order_id yang dibatalkan harus tertulis di log level warning
- *     (produksi memakai LOG_LEVEL=warning, jadi Log::info tidak pernah tersimpan).
+ * (a) Jejak audit: daftar id/order_id yang dibatalkan tercatat lewat AuditLog (muncul di halaman Log
+ *     Aktivitas super-admin). Bila log aktivitas gagal ditulis, rincian yang sama ditulis ke log aplikasi
+ *     level warning (produksi memakai LOG_LEVEL=warning, jadi Log::info tidak pernah tersimpan).
  * (b) Sinkron Midtrans sebelum membatalkan: pesanan yang dianggap menggantung bisa saja sudah
  *     dibayar di Midtrans (webhook terlewat dan cron sinkron hanya menjangkau 72 jam terakhir).
  *
@@ -130,20 +135,48 @@ function tbmCatatLogWarning(): string
     return $path;
 }
 
-/** Konteks (array) setiap entri log jejak audit tandai batal massal. */
-function tbmEntriAudit(string $path): array
+/** Properti setiap entri Log Aktivitas (AuditLog) 'pesanan_batal_massal', dari yang terlama. */
+function tbmEntriAudit(): array
+{
+    return tbmBarisAudit()->map(fn (Activity $a) => $a->properties->toArray())->all();
+}
+
+/** Baris Activity 'pesanan_batal_massal' lengkap (pelaku, jenis log, waktu). */
+function tbmBarisAudit(): Illuminate\Support\Collection
+{
+    return Activity::query()->where('event', 'pesanan_batal_massal')->orderBy('id')->get();
+}
+
+/**
+ * Konteks (array) setiap entri log APLIKASI cadangan batal massal (ditandai konteks 'aksi'). Baris lain yang ikut
+ * menyebut event itu (laporan kegagalan menulis Log Aktivitas dari AuditLog) sengaja tidak dihitung.
+ */
+function tbmEntriLogAplikasi(string $path): array
 {
     $hasil = [];
     foreach (file($path, FILE_IGNORE_NEW_LINES) ?: [] as $baris) {
-        if (! str_contains($baris, 'pesanan_batal_massal')) {
+        $awal = strpos($baris, '{"aksi"');
+        $akhir = strrpos($baris, '}');
+        if ($awal === false || $akhir === false || $akhir < $awal) {
             continue;
         }
-        $awal = strpos($baris, '{');
-        $akhir = strrpos($baris, '}');
-        $hasil[] = json_decode(substr($baris, $awal, $akhir - $awal + 1), true);
+        $konteks = json_decode(substr($baris, $awal, $akhir - $awal + 1), true);
+        if (is_array($konteks) && ($konteks['aksi'] ?? null) === 'pesanan_batal_massal') {
+            $hasil[] = $konteks;
+        }
     }
 
     return $hasil;
+}
+
+/** Rusakkan penulisan Log Aktivitas: SQLite (CI) menjatuhkan tabelnya, MySQL/MariaDB mengarahkan model ke tabel yang tidak ada. */
+function tbmRusakkanLogAktivitas(): void
+{
+    if (DB::connection()->getDriverName() === 'sqlite') {
+        Schema::drop('activity_log');
+    } else {
+        config(['activitylog.table_name' => 'activity_log_tidak_ada']);
+    }
 }
 
 /**
@@ -321,7 +354,6 @@ test('hanya kandidat menggantung yang ditanyakan ke Midtrans; kategori lain tida
 test('pesanan yang menjadi lunas di tengah proses tidak dibatalkan dan tidak masuk jejak audit', function () {
     $keduluan = tbmPesanan();
     $ditinggal = tbmPesanan();
-    $path = tbmCatatLogWarning();
     // Midtrans menjawab 404 untuk keduanya, tetapi webhook melunasi $keduluan sebelum pembatalan dijalankan
     tbmFakeMidtrans(
         [$keduluan->order_id => null, $ditinggal->order_id => null],
@@ -337,7 +369,7 @@ test('pesanan yang menjadi lunas di tengah proses tidak dibatalkan dan tidak mas
     expect($keduluan->fresh()->status)->toBe('paid_full')
         ->and($ditinggal->fresh()->status)->toBe('canceled');
 
-    $entri = tbmEntriAudit($path);
+    $entri = tbmEntriAudit();
     expect($entri)->toHaveCount(1)
         ->and($entri[0]['id'])->toBe([$ditinggal->id])
         ->and($entri[0]['order_id'])->toBe([$ditinggal->order_id]);
@@ -558,8 +590,8 @@ test('404 asli lewat SDK sungguhan tetap dianggap belum ada transaksi dan pesana
 // (a) Jejak audit di log level warning
 // ---------------------------------------------------------------------
 
-test('daftar id dan order_id yang dibatalkan tertulis di log level warning beserta pelaku dan waktu', function () {
-    $path = tbmCatatLogWarning();
+test('daftar id dan order_id yang dibatalkan tercatat di Log Aktivitas beserta pelaku dan waktu', function () {
+    Log::spy();
     $batal1 = tbmPesanan();
     $batal2 = tbmPesanan(['order_id' => null]);
     $dibayar = tbmPesanan();
@@ -567,14 +599,16 @@ test('daftar id dan order_id yang dibatalkan tertulis di log level warning beser
 
     tbmKlik()->assertSessionHas('success');
 
-    $entri = tbmEntriAudit($path);
-    expect($entri)->toHaveCount(1);
-    $log = $entri[0];
+    $baris = tbmBarisAudit();
+    expect($baris)->toHaveCount(1);
+    $catatan = $baris[0];
+    $log = $catatan->properties->toArray();
 
-    expect($log['aksi'])->toBe('pesanan_batal_massal')
-        ->and($log['pelaku_id'])->toBe($this->superAdmin->id)
-        ->and($log['pelaku_email'])->toBe('ceo@example.test')
-        ->and($log['waktu'])->toBe(Carbon::now()->toIso8601String())
+    // Pelaku dan waktu datang dari kolom log (causer dan created_at), bukan dari properti
+    expect($catatan->log_name)->toBe('admin')
+        ->and($catatan->causer_id)->toBe($this->superAdmin->id)
+        ->and($catatan->created_at->toIso8601String())->toBe(Carbon::now()->toIso8601String())
+        ->and($log)->not->toHaveKeys(['pelaku_id', 'pelaku_email', 'waktu', 'aksi'])
         ->and($log['jumlah'])->toBe(2)
         ->and($log['terpotong'])->toBeFalse()
         ->and($log['id'])->toEqualCanonicalizing([$batal1->id, $batal2->id])
@@ -582,10 +616,45 @@ test('daftar id dan order_id yang dibatalkan tertulis di log level warning beser
         ->and($log['order_id'])->toBe([$batal1->order_id])
         // Pesanan yang ternyata lunas dicatat terpisah: status-nya ikut berubah oleh aksi ini
         ->and($log['jadi_lunas_id'])->toBe([$dibayar->id]);
+
+    // Jejak sudah ada di Log Aktivitas, jadi log aplikasi tidak perlu menuliskannya lagi
+    Log::shouldNotHaveReceived('warning', fn ($pesan) => str_contains((string) $pesan, 'ditandai batal massal'));
+});
+
+test('catatan batal massal muncul di halaman Log Aktivitas super-admin dan bisa difilter lewat event-nya', function () {
+    $pesanan = tbmPesanan();
+    tbmFakeMidtrans([$pesanan->order_id => null]);
+    tbmKlik()->assertSessionHas('success');
+
+    expect(ActivityLogController::EVENTS)->toContain('pesanan_batal_massal');
+
+    $param = [
+        'draw' => 1, 'start' => 0, 'length' => 50, 'search' => ['value' => '', 'regex' => 'false'],
+        'order' => [['column' => 0, 'dir' => 'desc']],
+        'columns' => [
+            ['data' => 'created_at', 'name' => 'created_at', 'searchable' => 'true', 'orderable' => 'true'],
+            ['data' => 'pelaku', 'searchable' => 'false', 'orderable' => 'false'],
+            ['data' => 'jenis', 'name' => 'log_name', 'searchable' => 'true', 'orderable' => 'true'],
+            ['data' => 'event', 'name' => 'event', 'searchable' => 'true', 'orderable' => 'true'],
+            ['data' => 'objek', 'searchable' => 'false', 'orderable' => 'false'],
+            ['data' => 'ip_address', 'name' => 'ip_address', 'searchable' => 'true', 'orderable' => 'true'],
+            ['data' => 'detail', 'searchable' => 'false', 'orderable' => 'false'],
+        ],
+        'event' => 'pesanan_batal_massal',
+    ];
+
+    $json = $this->actingAs($this->superAdmin)
+        ->withHeaders(['X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json'])
+        ->get(route('admin.activity-log.index').'?'.http_build_query($param))
+        ->assertOk()->json();
+
+    expect($json['data'])->toHaveCount(1)
+        ->and($json['data'][0]['event'])->toBe('pesanan_batal_massal')
+        ->and($json['data'][0]['pelaku'])->toContain('ceo@example.test')
+        ->and(json_decode($json['data'][0]['detail'], true)['properties']['id'])->toBe([$pesanan->id]);
 });
 
 test('klik tanpa satu pun pesanan berubah (semua gagal dicek atau perlu ditinjau) tidak menulis entri jejak audit', function () {
-    $path = tbmCatatLogWarning();
     $gagal = tbmPesanan();
     $belumJelas = tbmPesanan();
     tbmFakeMidtrans([
@@ -596,19 +665,18 @@ test('klik tanpa satu pun pesanan berubah (semua gagal dicek atau perlu ditinjau
     tbmKlik()->assertSessionHas('success', '0 pesanan menggantung ditandai batal. 1 pesanan dilewati karena uang sudah masuk atau status di Midtrans belum jelas (cek manual). 1 pesanan dilewati karena gagal menghubungi Midtrans (coba lagi nanti).');
 
     // Entri "batal massal" dengan jumlah 0 menyesatkan saat audit: tidak ada yang dibatalkan
-    expect(tbmEntriAudit($path))->toBe([])
+    expect(tbmEntriAudit())->toBe([])
         ->and($gagal->fresh()->status)->toBe('process_full')
         ->and($belumJelas->fresh()->status)->toBe('process_full');
 });
 
 test('pesanan yang hanya disinkronkan jadi lunas (tanpa pembatalan) tetap tercatat di jejak audit', function () {
-    $path = tbmCatatLogWarning();
     $dibayar = tbmPesanan();
     tbmFakeMidtrans([$dibayar->order_id => tbmSettlement()]);
 
     tbmKlik()->assertSessionHas('success');
 
-    $entri = tbmEntriAudit($path);
+    $entri = tbmEntriAudit();
     expect($entri)->toHaveCount(1)
         ->and($entri[0]['jumlah'])->toBe(0)
         ->and($entri[0]['jadi_lunas_id'])->toBe([$dibayar->id])
@@ -616,7 +684,6 @@ test('pesanan yang hanya disinkronkan jadi lunas (tanpa pembatalan) tetap tercat
 });
 
 test('daftar id yang sangat banyak dipotong di log tetapi jumlah totalnya tetap utuh', function () {
-    $path = tbmCatatLogWarning();
     $total = DashboardMetrics::BATAS_ID_LOG + 20;
     foreach (range(1, $total) as $i) {
         tbmPesanan(['order_id' => null]); // tanpa transaksi Snap: tidak ada panggilan jaringan
@@ -626,16 +693,40 @@ test('daftar id yang sangat banyak dipotong di log tetapi jumlah totalnya tetap 
     $hasil = DashboardMetrics::tandaiBatalMenggantung($this->superAdmin, batas: $total);
 
     expect($hasil['dibatalkan'])->toBe($total);
-    $entri = tbmEntriAudit($path);
+    $entri = tbmEntriAudit();
     expect($entri)->toHaveCount(1)
         ->and($entri[0]['jumlah'])->toBe($total)
         ->and($entri[0]['terpotong'])->toBeTrue()
         ->and($entri[0]['id'])->toHaveCount(DashboardMetrics::BATAS_ID_LOG);
 });
 
-test('pembatalan dan catatan audit satu kesatuan: gagal mencatat jejak berarti tidak ada yang dibatalkan', function () {
+test('Log Aktivitas gagal ditulis: pembatalan tetap berjalan dan rincian yang sama ditulis ke log aplikasi', function () {
+    $path = tbmCatatLogWarning();
+    $batal = tbmPesanan();
+    $dibayar = tbmPesanan();
+    tbmFakeMidtrans([$batal->order_id => null, $dibayar->order_id => tbmSettlement()]);
+    tbmRusakkanLogAktivitas();
+
+    // Kontrak AuditLog (#39): log yang gagal tidak menggagalkan aksi bisnis (tidak ada 500, tidak ada pengulangan klik)
+    tbmKlik()->assertSessionHas('success');
+
+    expect($batal->fresh()->status)->toBe('canceled')
+        ->and($dibayar->fresh()->status)->toBe('paid_full');
+
+    $entri = tbmEntriLogAplikasi($path);
+    expect($entri)->toHaveCount(1)
+        ->and($entri[0]['aksi'])->toBe('pesanan_batal_massal')
+        ->and($entri[0]['pelaku_id'])->toBe($this->superAdmin->id)
+        ->and($entri[0]['jumlah'])->toBe(1)
+        ->and($entri[0]['id'])->toBe([$batal->id])
+        ->and($entri[0]['order_id'])->toBe([$batal->order_id])
+        ->and($entri[0]['jadi_lunas_id'])->toBe([$dibayar->id]);
+});
+
+test('Log Aktivitas dan log aplikasi sama-sama gagal: tidak ada pembatalan massal tanpa satu pun jejak', function () {
     $pesanan = tbmPesanan();
     tbmFakeMidtrans([$pesanan->order_id => null]);
+    tbmRusakkanLogAktivitas();
     Log::shouldReceive('warning')->andThrow(new RuntimeException('disk log penuh'));
     $this->withoutExceptionHandling();
 
@@ -650,7 +741,6 @@ test('pembatalan dan catatan audit satu kesatuan: gagal mencatat jejak berarti t
 
 test('admin biasa dan tamu ditolak tanpa menyentuh Midtrans maupun data', function () {
     $pesanan = tbmPesanan();
-    $path = tbmCatatLogWarning();
     $panggilan = tbmFakeMidtrans([$pesanan->order_id => null]);
 
     $this->actingAs($this->adminBiasa)
@@ -662,7 +752,7 @@ test('admin biasa dan tamu ditolak tanpa menyentuh Midtrans maupun data', functi
 
     expect($panggilan->count())->toBe(0)
         ->and($pesanan->fresh()->status)->toBe('process_full')
-        ->and(tbmEntriAudit($path))->toBe([]);
+        ->and(tbmEntriAudit())->toBe([]);
 });
 
 test('dialog konfirmasi menjelaskan pengecekan ke Midtrans dan pembatalan bertahap tanpa menjanjikan angka', function () {

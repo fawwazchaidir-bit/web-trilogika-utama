@@ -332,20 +332,18 @@ class DashboardMetrics
             $idBatal = array_keys($semuaBatal);
             $orderIdBatal = array_values(array_filter($semuaBatal, fn ($orderId) => filled($orderId)));
 
-            // Jejak audit: Log::warning (bukan info) karena produksi memakai LOG_LEVEL=warning, sehingga
-            // info tidak pernah tertulis. Ditulis di dalam transaksi: bila jejak gagal ditulis, pembatalan
-            // ikut dibatalkan; tidak ada pembatalan massal tanpa jejak.
+            // Jejak audit: AuditLog::record (tampil di halaman Log Aktivitas super-admin; pelakunya diisi dari $pelaku,
+            // waktunya dari created_at). Ditulis di dalam transaksi ini, tetapi mengikuti kontrak AuditLog: kegagalan
+            // menulis log tidak menggagalkan aksi (dilaporkan lewat report()), kecuali deadlock/koneksi putus yang
+            // memang mematikan transaksi dan dilempar ulang. Karena itu, bila log aktivitas gagal ditulis (record()
+            // mengembalikan null), rincian yang sama ditulis ke log aplikasi pada level warning (produksi memakai
+            // LOG_LEVEL=warning, jadi info tidak pernah tersimpan). Bila log aplikasinya pun gagal ditulis, exception
+            // merambat dan pembatalan dibatalkan: tidak ada pembatalan massal tanpa satu pun jejak.
             // Hanya ditulis bila ada pesanan yang benar-benar berubah (dibatalkan atau jadi lunas). Klik
             // yang semuanya dilewati (Midtrans error, perlu ditinjau) tidak mengubah apa pun, dan entri
             // "batal massal" berjumlah 0 hanya menyesatkan saat audit.
-            // TODO: setelah PR #39 (AuditLog) merge, ganti ke AuditLog::record('pesanan_batal_massal', null, [...])
-            // dengan isi yang sama.
             if ($semuaBatal !== [] || $periksa['jadi_lunas'] !== []) {
-                Log::warning('Dashboard: pesanan menggantung ditandai batal massal', [
-                    'aksi' => 'pesanan_batal_massal',
-                    'pelaku_id' => $pelaku->id,
-                    'pelaku_email' => $pelaku->email,
-                    'waktu' => now()->toIso8601String(),
+                $rincian = [
                     'jumlah' => count($semuaBatal),
                     'terpotong' => count($idBatal) > self::BATAS_ID_LOG || count($orderIdBatal) > self::BATAS_ID_LOG,
                     'id' => array_slice($idBatal, 0, self::BATAS_ID_LOG),
@@ -357,7 +355,16 @@ class DashboardMetrics
                     'jumlah_dilewati' => $periksa['perlu_dicek'] + $berubahDiTengah,
                     'jumlah_gagal_cek' => $periksa['gagal_cek'],
                     'jumlah_belum_diproses' => $belumDiproses,
-                ]);
+                ];
+
+                if (AuditLog::record('pesanan_batal_massal', null, $rincian, 'admin', $pelaku) === null) {
+                    Log::warning('Dashboard: pesanan menggantung ditandai batal massal (jejak di Log Aktivitas gagal ditulis)', [
+                        'aksi' => 'pesanan_batal_massal',
+                        'pelaku_id' => $pelaku->id,
+                        'pelaku_email' => $pelaku->email,
+                        'waktu' => now()->toIso8601String(),
+                    ] + $rincian);
+                }
             }
 
             return [$dibatalMassal, $berubahDiTengah];
