@@ -8,6 +8,7 @@ use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Models\ProgramSchedule;
 use App\Models\SertifikatKompetensi;
+use App\Models\User;
 use App\Services\Payment\MidtransPaymentService;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,7 +16,9 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Midtrans\Config as MidtransConfig;
 
 /**
  * Satu-satunya sumber definisi angka dashboard admin/super-admin.
@@ -71,6 +74,23 @@ class DashboardMetrics
 
     /** Form FB Ads dihitung dari lead sekian hari terakhir. */
     public const HARI_LEAD = 30;
+
+    /**
+     * Tandai batal massal: jumlah pesanan yang dicek ke Midtrans per satu klik (satu panggilan
+     * jaringan per pesanan). Sisanya menunggu klik berikutnya, bukan dibatalkan tanpa dicek.
+     */
+    public const BATAS_SINKRON_BATAL = 50;
+
+    /** Anggaran waktu (detik) seluruh pengecekan Midtrans dalam satu klik, di bawah batas waktu server web. */
+    public const ANGGARAN_DETIK_SINKRON_BATAL = 20.0;
+
+    /** Timeout (detik) satu panggilan status Midtrans: membuka koneksi dan keseluruhan. SDK-nya tanpa timeout bawaan. */
+    public const CONNECT_TIMEOUT_MIDTRANS = 3;
+
+    public const TIMEOUT_MIDTRANS = 8;
+
+    /** Jumlah maksimal id/order_id dalam satu entri jejak audit; jumlah total tetap dicatat utuh. */
+    public const BATAS_ID_LOG = 500;
 
     private const CACHE_PREFIX = 'dashboard:v2:';
 
@@ -244,18 +264,174 @@ class DashboardMetrics
     }
 
     /**
-     * Tandai batal semua pesanan menggantung (aksi super-admin).
-     * Hanya mengubah status ke canceled; kondisi menggantung dicek ulang di WHERE yang sama,
-     * jadi pesanan yang sempat lunas di antara klik dan eksekusi tidak tersentuh.
-     * Pesanan "perlu dicek" (uang sudah masuk di Midtrans) tidak ikut dibatalkan.
+     * Tandai batal pesanan menggantung (aksi super-admin), dengan pengaman uang yang sudah masuk.
+     *
+     * "Menggantung" memakai status LOKAL. Pesanan yang webhook-nya terlewat dan sudah lewat jendela
+     * sinkron (cron payments:sync-pending hanya menjangkau 72 jam terakhir) bisa saja sudah dibayar
+     * di Midtrans. Karena itu tiap kandidat ditanyakan dulu ke Midtrans lewat MidtransPaymentService::sync():
+     *  - sudah dibayar: status disinkronkan jadi lunas, TIDAK dibatalkan;
+     *  - Midtrans bilang gagal/kedaluwarsa: sync sendiri yang menandainya batal;
+     *  - belum ada transaksi (404), masih pending, atau pesanan gratis: aman dibatalkan massal;
+     *  - uang masuk tetapi tidak cocok, atau status belum jelas (authorize, refund, dst.): dilewati;
+     *  - Midtrans tidak terjangkau / error: dilewati, TIDAK dibatalkan (tidak tahu = jangan batalkan).
+     *
+     * Kerja jaringan dibatasi supaya satu request tidak menggantung: paling banyak $batas pesanan,
+     * anggaran waktu $anggaranDetik, dan timeout per panggilan. Yang belum sempat dicek tetap
+     * menggantung dan dilaporkan sebagai "belum diproses"; super-admin menekan tombolnya lagi.
+     *
+     * Pembatalan massal terjadi dalam satu transaksi: baris dikunci, kondisi menggantung dicek ulang
+     * (pesanan yang sempat lunas lewat webhook tidak tersentuh), update berdasarkan daftar id yang
+     * sama dengan yang dicatat ke jejak audit. Mass update tidak memicu observer, sama seperti sebelumnya.
+     *
+     * @return array{dibatalkan: int, jadi_lunas: int, perlu_dicek: int, gagal_cek: int, belum_diproses: int}
      */
-    public static function tandaiBatalMenggantung(): int
+    public static function tandaiBatalMenggantung(User $pelaku, ?int $batas = null, ?float $anggaranDetik = null): array
     {
-        $jumlah = self::menggantung()->update(['status' => MidtransPaymentService::STATUS_CANCELED]);
+        $batas = max(1, $batas ?? self::BATAS_SINKRON_BATAL);
+        $anggaranDetik ??= self::ANGGARAN_DETIK_SINKRON_BATAL;
 
+        $totalKandidat = self::menggantung()->count();
+        $kandidat = self::menggantung()
+            // Yang paling lama belum dicek didahulukan (pola yang sama dengan payments:sync-pending),
+            // sehingga klik berikutnya tidak mengulang pesanan yang baru saja dicek dan dilewati.
+            ->orderByRaw('payment_synced_at IS NOT NULL, payment_synced_at ASC')
+            ->orderBy('id')
+            ->limit($batas)
+            ->get();
+
+        $periksa = self::periksaKeMidtrans($kandidat, $anggaranDetik);
+        $belumDiproses = max(0, $totalKandidat - $periksa['diperiksa']);
+
+        [$dibatalMassal, $berubahDiTengah] = DB::transaction(function () use ($periksa, $pelaku, $belumDiproses) {
+            $dibatalMassal = [];
+
+            if ($periksa['aman'] !== []) {
+                // Dikunci dan dicek ulang di baris yang sama: pesanan yang sempat lunas di antara
+                // pengecekan dan pembatalan tidak ikut. Daftar yang dicatat = daftar yang diubah.
+                $baris = self::menggantung()
+                    ->whereIn('id', array_keys($periksa['aman']))
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get(['id', 'order_id']);
+
+                if ($baris->isNotEmpty()) {
+                    self::menggantung()
+                        ->whereIn('id', $baris->modelKeys())
+                        ->update(['status' => MidtransPaymentService::STATUS_CANCELED]);
+
+                    $dibatalMassal = $baris->pluck('order_id', 'id')->all();
+                }
+            }
+
+            // Kandidat aman yang statusnya berubah di tengah proses (mis. keburu lunas lewat webhook)
+            $berubahDiTengah = count($periksa['aman']) - count($dibatalMassal);
+
+            $semuaBatal = $dibatalMassal + $periksa['batal_midtrans'];
+            ksort($semuaBatal);
+            $idBatal = array_keys($semuaBatal);
+            $orderIdBatal = array_values(array_filter($semuaBatal, fn ($orderId) => filled($orderId)));
+
+            // Jejak audit: Log::warning (bukan info) karena produksi memakai LOG_LEVEL=warning, sehingga
+            // info tidak pernah tertulis. Ditulis di dalam transaksi: bila jejak gagal ditulis, pembatalan
+            // ikut dibatalkan; tidak ada pembatalan massal tanpa jejak.
+            // TODO: setelah PR #39 (AuditLog) merge, ganti ke AuditLog::record('pesanan_batal_massal', null, [...])
+            // dengan isi yang sama.
+            Log::warning('Dashboard: pesanan menggantung ditandai batal massal', [
+                'aksi' => 'pesanan_batal_massal',
+                'pelaku_id' => $pelaku->id,
+                'pelaku_email' => $pelaku->email,
+                'waktu' => now()->toIso8601String(),
+                'jumlah' => count($semuaBatal),
+                'terpotong' => count($idBatal) > self::BATAS_ID_LOG || count($orderIdBatal) > self::BATAS_ID_LOG,
+                'id' => array_slice($idBatal, 0, self::BATAS_ID_LOG),
+                'order_id' => array_slice($orderIdBatal, 0, self::BATAS_ID_LOG),
+                'jumlah_batal_massal' => count($dibatalMassal),
+                'jumlah_batal_midtrans' => count($periksa['batal_midtrans']),
+                'jadi_lunas_id' => array_slice(array_keys($periksa['jadi_lunas']), 0, self::BATAS_ID_LOG),
+                'jumlah_jadi_lunas' => count($periksa['jadi_lunas']),
+                'jumlah_dilewati' => $periksa['perlu_dicek'] + $berubahDiTengah,
+                'jumlah_gagal_cek' => $periksa['gagal_cek'],
+                'jumlah_belum_diproses' => $belumDiproses,
+            ]);
+
+            return [$dibatalMassal, $berubahDiTengah];
+        });
+
+        // Sinkron bisa mengubah pesanan jadi lunas/batal juga, bukan hanya pembatalan massal
         self::lupakanCache();
 
-        return $jumlah;
+        return [
+            'dibatalkan' => count($dibatalMassal) + count($periksa['batal_midtrans']),
+            'jadi_lunas' => count($periksa['jadi_lunas']),
+            'perlu_dicek' => $periksa['perlu_dicek'] + $berubahDiTengah,
+            'gagal_cek' => $periksa['gagal_cek'],
+            'belum_diproses' => $belumDiproses,
+        ];
+    }
+
+    /**
+     * Tanyakan kandidat ke Midtrans satu per satu (berurutan, dengan batas waktu) dan kelompokkan hasilnya.
+     * Tidak ada yang dibatalkan di sini kecuali yang sync() sendiri tandai batal karena Midtrans bilang gagal.
+     *
+     * @param  Collection<int, PesanProgram>  $kandidat
+     * @return array{aman: array<int, ?string>, batal_midtrans: array<int, ?string>, jadi_lunas: array<int, ?string>, perlu_dicek: int, gagal_cek: int, diperiksa: int}
+     */
+    private static function periksaKeMidtrans(Collection $kandidat, float $anggaranDetik): array
+    {
+        $layanan = app(MidtransPaymentService::class);
+        $hasil = ['aman' => [], 'batal_midtrans' => [], 'jadi_lunas' => [], 'perlu_dicek' => 0, 'gagal_cek' => 0, 'diperiksa' => 0];
+
+        // SDK Midtrans tanpa timeout bawaan, jadi jaringan yang macet bisa menahan request tanpa batas.
+        // Dipasang hanya selama aksi ini (alur pembayaran lain tidak terpengaruh) lalu dikembalikan.
+        // SDK mensyaratkan kunci CURLOPT_HTTPHEADER ada begitu opsi curl diisi.
+        $opsiAsli = MidtransConfig::$curlOptions;
+        MidtransConfig::$curlOptions = array_replace([CURLOPT_HTTPHEADER => []], $opsiAsli, [
+            CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_MIDTRANS,
+            CURLOPT_TIMEOUT => self::TIMEOUT_MIDTRANS,
+        ]);
+
+        $mulai = microtime(true);
+
+        try {
+            foreach ($kandidat->values() as $urutan => $pesanan) {
+                // Satu pesanan selalu dicoba supaya setiap klik pasti membuat kemajuan
+                if ($urutan > 0 && (microtime(true) - $mulai) >= $anggaranDetik) {
+                    break;
+                }
+
+                $hasil['diperiksa']++;
+
+                try {
+                    $status = $layanan->sync($pesanan);
+                } catch (\Throwable $e) {
+                    // Bukan hanya jaringan (sync() sudah menangkapnya): mis. baris hilang di tengah proses
+                    report($e);
+                    $hasil['gagal_cek']++;
+
+                    continue;
+                }
+
+                $idPesanan = $pesanan->getKey();
+
+                if (in_array($status, [MidtransPaymentService::RESULT_NOT_FOUND, MidtransPaymentService::RESULT_FREE], true)
+                    || ($status === MidtransPaymentService::RESULT_PENDING && $pesanan->midtrans_status === 'pending')) {
+                    $hasil['aman'][$idPesanan] = $pesanan->order_id;
+                } elseif ($status === MidtransPaymentService::RESULT_CANCELED) {
+                    $hasil['batal_midtrans'][$idPesanan] = $pesanan->order_id;
+                } elseif (in_array($status, [MidtransPaymentService::RESULT_PAID, MidtransPaymentService::RESULT_ALREADY_PAID], true)) {
+                    $hasil['jadi_lunas'][$idPesanan] = $pesanan->order_id;
+                } elseif ($status === MidtransPaymentService::RESULT_ERROR) {
+                    $hasil['gagal_cek']++;
+                } else {
+                    // Uang masuk tetapi nominal tidak cocok, perlu ditinjau, atau status Midtrans belum jelas
+                    $hasil['perlu_dicek']++;
+                }
+            }
+        } finally {
+            MidtransConfig::$curlOptions = $opsiAsli;
+        }
+
+        return $hasil;
     }
 
     /** Label Indonesia + kelas badge untuk status pesanan (D10). @return array{0: string, 1: string} */

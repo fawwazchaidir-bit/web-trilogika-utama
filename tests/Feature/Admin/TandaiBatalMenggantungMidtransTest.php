@@ -1,0 +1,463 @@
+<?php
+
+use App\Models\PesanProgram;
+use App\Models\Program;
+use App\Models\User;
+use App\Services\Payment\MidtransPaymentService;
+use App\Support\DashboardMetrics;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Midtrans\Config as MidtransConfig;
+use Mockery\MockInterface;
+use Spatie\Permission\Models\Role;
+
+/**
+ * PR-8 (audit putaran 2, #50): "Tandai batal" massal pesanan menggantung.
+ *
+ * (a) Jejak audit: daftar id/order_id yang dibatalkan harus tertulis di log level warning
+ *     (produksi memakai LOG_LEVEL=warning, jadi Log::info tidak pernah tersimpan).
+ * (b) Sinkron Midtrans sebelum membatalkan: pesanan yang dianggap menggantung bisa saja sudah
+ *     dibayar di Midtrans (webhook terlewat dan cron sinkron hanya menjangkau 72 jam terakhir).
+ *
+ * API Midtrans selalu dipalsukan lewat MidtransPaymentService::fetchStatus; tidak ada jaringan nyata.
+ * Waktu dibekukan di Selasa 15 Des 2026 10:00 WIB.
+ */
+beforeEach(function () {
+    Carbon::setTestNow(Carbon::parse('2026-12-15 10:00:00', 'Asia/Jakarta'));
+    Cache::flush();
+    config(['midtrans.server_key' => 'SB-Mid-server-TEST']);
+
+    foreach (['super-admin', 'admin', 'alumni', 'guest'] as $role) {
+        Role::findOrCreate($role);
+    }
+    $this->superAdmin = User::factory()->create(['email' => 'ceo@example.test']);
+    $this->superAdmin->assignRole('super-admin');
+    $this->adminBiasa = User::factory()->create();
+    $this->adminBiasa->assignRole('admin');
+
+    $this->berkasLog = null;
+});
+
+afterEach(function () {
+    Carbon::setTestNow();
+    MidtransConfig::$curlOptions = [];
+
+    if ($this->berkasLog !== null && is_file($this->berkasLog)) {
+        @unlink($this->berkasLog);
+    }
+});
+
+function tbmProgram(): Program
+{
+    return Program::firstOrCreate(['title' => 'Program Tandai Batal'], ['harga' => 3000000, 'content' => 'x', 'status' => 'active']);
+}
+
+/** Pesanan menggantung secara default: process_full, dibuat 10 hari lalu, punya order_id (transaksi Snap). */
+function tbmPesanan(array $atribut = []): PesanProgram
+{
+    static $urut = 0;
+    $urut++;
+
+    $atribut += [
+        'id_program' => tbmProgram()->id,
+        'nama' => 'Peserta TBM '.$urut, 'email' => 'tbm'.$urut.'@example.test', 'no_hp' => '0813000'.$urut,
+        'tempat_lahir' => 'Bandung', 'tgl_lahir' => '1995-03-04', 'jenis_kelamin' => 'Perempuan',
+        'alamat_ktp' => 'Jl. KTP 1', 'alamat_domisili' => 'Jl. Domisili 2', 'pendidikan' => 'S1',
+        'status' => 'process_full', 'harga' => 1000000, 'admin_fee' => 0,
+        'order_id' => 'tbm-order-'.$urut,
+        'created_at' => now()->subDays(10), 'updated_at' => now()->subDays(10),
+    ];
+
+    return PesanProgram::unguarded(fn () => PesanProgram::create($atribut));
+}
+
+/**
+ * Palsukan API Midtrans. $peta: order_id => array transaksi | null (404, belum ada transaksi) | Throwable.
+ * $saatDipanggil (opsional) dijalankan pada tiap panggilan, mis. untuk meniru perubahan di tengah jalan.
+ *
+ * @return ArrayObject daftar order_id yang ditanyakan ke Midtrans, berurutan
+ */
+function tbmFakeMidtrans(array $peta, ?Closure $saatDipanggil = null): ArrayObject
+{
+    $panggilan = new ArrayObject;
+
+    test()->partialMock(MidtransPaymentService::class, function (MockInterface $mock) use ($peta, $panggilan, $saatDipanggil) {
+        $mock->shouldReceive('fetchStatus')->andReturnUsing(function (string $orderId) use ($peta, $panggilan, $saatDipanggil) {
+            $panggilan[] = $orderId;
+            if ($saatDipanggil) {
+                $saatDipanggil($orderId);
+            }
+
+            // null berarti 404 (sah), jadi cek kunci, bukan nilainya
+            $jawaban = array_key_exists($orderId, $peta)
+                ? $peta[$orderId]
+                : new LogicException('Midtrans ditanya soal order tak terduga: '.$orderId);
+            if ($jawaban instanceof Throwable) {
+                throw $jawaban;
+            }
+
+            return $jawaban === null ? null : (object) $jawaban;
+        });
+    });
+
+    return $panggilan;
+}
+
+/** Jawaban Midtrans: uang masuk, nominal cocok dengan tagihan default (Rp1.000.000, tanpa biaya admin). */
+function tbmSettlement(array $ubah = []): array
+{
+    return $ubah + [
+        'transaction_status' => 'settlement', 'fraud_status' => 'accept',
+        'gross_amount' => '1000000.00', 'payment_type' => 'qris',
+        'settlement_time' => '2026-12-05 10:00:00',
+    ];
+}
+
+/** Arahkan log default ke berkas dengan level warning, seperti produksi (LOG_LEVEL=warning). */
+function tbmCatatLogWarning(): string
+{
+    $path = tempnam(sys_get_temp_dir(), 'tbm-log-');
+    $nama = 'tbm'.uniqid();
+    config(['logging.default' => $nama, 'logging.channels.'.$nama => ['driver' => 'single', 'path' => $path, 'level' => 'warning']]);
+    test()->berkasLog = $path;
+
+    return $path;
+}
+
+/** Konteks (array) setiap entri log jejak audit tandai batal massal. */
+function tbmEntriAudit(string $path): array
+{
+    $hasil = [];
+    foreach (file($path, FILE_IGNORE_NEW_LINES) ?: [] as $baris) {
+        if (! str_contains($baris, 'pesanan_batal_massal')) {
+            continue;
+        }
+        $awal = strpos($baris, '{');
+        $akhir = strrpos($baris, '}');
+        $hasil[] = json_decode(substr($baris, $awal, $akhir - $awal + 1), true);
+    }
+
+    return $hasil;
+}
+
+function tbmKlik(): Illuminate\Testing\TestResponse
+{
+    return test()->actingAs(test()->superAdmin)->post(route('admin.dashboard.tandai-batal-menggantung'));
+}
+
+// ---------------------------------------------------------------------
+// (b) Sinkron Midtrans sebelum membatalkan
+// ---------------------------------------------------------------------
+
+test('pesanan yang ternyata sudah dibayar di Midtrans tidak dibatalkan, disinkronkan jadi lunas', function () {
+    $dibayar = tbmPesanan();
+    $ditinggal = tbmPesanan();
+    $panggilan = tbmFakeMidtrans([
+        $dibayar->order_id => tbmSettlement(),
+        $ditinggal->order_id => null,
+    ]);
+
+    tbmKlik()
+        ->assertRedirect(route('dashboard'))
+        ->assertSessionHas('success', '1 pesanan menggantung ditandai batal. 1 pesanan ternyata sudah dibayar di Midtrans dan diubah menjadi lunas (tidak dibatalkan).');
+
+    $dibayar = $dibayar->fresh();
+    expect($dibayar->status)->toBe('paid_full')
+        ->and($dibayar->midtrans_status)->toBe('settlement')
+        ->and($dibayar->paid_at)->not->toBeNull()
+        ->and($ditinggal->fresh()->status)->toBe('canceled')
+        ->and($panggilan->getArrayCopy())->toEqualCanonicalizing([$dibayar->order_id, $ditinggal->order_id]);
+});
+
+test('uang sudah masuk tetapi status belum jelas: dilewati, tidak dibatalkan, dan dihitung di pesan', function (array $jawaban) {
+    $belumJelas = tbmPesanan();
+    $ditinggal = tbmPesanan();
+    tbmFakeMidtrans([
+        $belumJelas->order_id => $jawaban,
+        $ditinggal->order_id => null,
+    ]);
+
+    tbmKlik()->assertSessionHas('success', '1 pesanan menggantung ditandai batal. 1 pesanan dilewati karena uang sudah masuk atau status di Midtrans belum jelas (cek manual).');
+
+    expect($belumJelas->fresh()->status)->toBe('process_full')
+        ->and($ditinggal->fresh()->status)->toBe('canceled');
+})->with([
+    'settlement tetapi nominal tidak cocok' => [tbmSettlement(['gross_amount' => '1000.00'])],
+    'capture menunggu review fraud' => [tbmSettlement(['transaction_status' => 'capture', 'fraud_status' => 'challenge'])],
+    'authorize (dana ditahan)' => [['transaction_status' => 'authorize', 'gross_amount' => '1000000.00']],
+    'refund (pernah dibayar)' => [['transaction_status' => 'refund', 'gross_amount' => '1000000.00']],
+    'status tidak dikenal' => [['transaction_status' => 'aneh', 'gross_amount' => '1000000.00']],
+]);
+
+test('yang benar-benar ditinggal dibatalkan: belum ada transaksi, masih pending, atau sudah gagal di Midtrans', function () {
+    $belumAda = tbmPesanan();
+    $pending = tbmPesanan(['midtrans_status' => 'pending']);
+    $kedaluwarsa = tbmPesanan(['status' => 'process_dp']);
+    $ditolak = tbmPesanan();
+    $panggilan = tbmFakeMidtrans([
+        $belumAda->order_id => null,
+        $pending->order_id => ['transaction_status' => 'pending', 'gross_amount' => '1000000.00'],
+        $kedaluwarsa->order_id => ['transaction_status' => 'expire', 'gross_amount' => '1000000.00'],
+        $ditolak->order_id => ['transaction_status' => 'deny', 'gross_amount' => '1000000.00'],
+    ]);
+
+    tbmKlik()->assertSessionHas('success', '4 pesanan menggantung ditandai batal.');
+
+    foreach ([$belumAda, $pending, $kedaluwarsa, $ditolak] as $pesanan) {
+        expect($pesanan->fresh()->status)->toBe('canceled');
+    }
+    // Setiap kandidat ditanyakan tepat satu kali
+    expect($panggilan->getArrayCopy())->toEqualCanonicalizing([
+        $belumAda->order_id, $pending->order_id, $kedaluwarsa->order_id, $ditolak->order_id,
+    ]);
+    expect(DashboardMetrics::menggantung()->count())->toBe(0);
+});
+
+test('gagal menghubungi Midtrans: pesanan itu tidak dibatalkan, terhitung, dan yang lain tetap diproses', function () {
+    $gagal = tbmPesanan();
+    $ditinggal = tbmPesanan();
+    tbmFakeMidtrans([
+        $gagal->order_id => new RuntimeException('CURL Error: Operation timed out'),
+        $ditinggal->order_id => null,
+    ]);
+
+    tbmKlik()->assertSessionHas('success', '1 pesanan menggantung ditandai batal. 1 pesanan dilewati karena gagal menghubungi Midtrans (coba lagi nanti).');
+
+    expect($gagal->fresh()->status)->toBe('process_full')
+        ->and($ditinggal->fresh()->status)->toBe('canceled')
+        // Masih menggantung, jadi bisa dicoba lagi nanti
+        ->and(DashboardMetrics::menggantung()->count())->toBe(1);
+});
+
+test('kegagalan tak terduga pada satu pesanan (mis. baris hilang di tengah proses) tidak menghentikan pesanan lain', function () {
+    $hilang = tbmPesanan();
+    $ditinggal = tbmPesanan();
+    tbmFakeMidtrans(
+        [$hilang->order_id => tbmSettlement(), $ditinggal->order_id => null],
+        function (string $orderId) use ($hilang) {
+            // Baris terhapus permanen sesudah Midtrans dijawab: apply() gagal dengan ModelNotFoundException
+            if ($orderId === $hilang->order_id) {
+                PesanProgram::withTrashed()->whereKey($hilang->id)->forceDelete();
+            }
+        }
+    );
+
+    tbmKlik()->assertSessionHas('success', '1 pesanan menggantung ditandai batal. 1 pesanan dilewati karena gagal menghubungi Midtrans (coba lagi nanti).');
+
+    expect($ditinggal->fresh()->status)->toBe('canceled');
+});
+
+test('pesanan tanpa transaksi Snap (tanpa order_id) atau bertipe gratis dibatalkan tanpa memanggil Midtrans', function () {
+    $tanpaTransaksi = tbmPesanan(['order_id' => null]);
+    $gratis = tbmPesanan(['payment_type' => 'free']);
+    $panggilan = tbmFakeMidtrans([]);
+
+    tbmKlik()->assertSessionHas('success', '2 pesanan menggantung ditandai batal.');
+
+    expect($tanpaTransaksi->fresh()->status)->toBe('canceled')
+        ->and($gratis->fresh()->status)->toBe('canceled')
+        ->and($panggilan->count())->toBe(0);
+});
+
+test('hanya kandidat menggantung yang ditanyakan ke Midtrans; kategori lain tidak tersentuh', function () {
+    $menggantung = tbmPesanan();
+    $aktif = tbmPesanan(['created_at' => now()->subHours(5)]);
+    $lunas = tbmPesanan(['status' => 'paid_full', 'paid_at' => now()->subDays(9)]);
+    $perluDicek = tbmPesanan(['midtrans_status' => 'settlement']);
+    $sudahBatal = tbmPesanan(['status' => 'canceled']);
+    $terhapus = tbmPesanan();
+    $terhapus->delete();
+    $panggilan = tbmFakeMidtrans([$menggantung->order_id => null]);
+
+    tbmKlik()->assertSessionHas('success', '1 pesanan menggantung ditandai batal.');
+
+    expect($panggilan->getArrayCopy())->toBe([$menggantung->order_id])
+        ->and($aktif->fresh()->status)->toBe('process_full')
+        ->and($lunas->fresh()->status)->toBe('paid_full')
+        ->and($perluDicek->fresh()->status)->toBe('process_full')
+        ->and($sudahBatal->fresh()->status)->toBe('canceled')
+        ->and(PesanProgram::withTrashed()->find($terhapus->id)->status)->toBe('process_full');
+});
+
+test('pesanan yang menjadi lunas di tengah proses tidak dibatalkan dan tidak masuk jejak audit', function () {
+    $keduluan = tbmPesanan();
+    $ditinggal = tbmPesanan();
+    $path = tbmCatatLogWarning();
+    // Midtrans menjawab 404 untuk keduanya, tetapi webhook melunasi $keduluan sebelum pembatalan dijalankan
+    tbmFakeMidtrans(
+        [$keduluan->order_id => null, $ditinggal->order_id => null],
+        function (string $orderId) use ($keduluan) {
+            if ($orderId === $keduluan->order_id) {
+                PesanProgram::whereKey($keduluan->id)->update(['status' => 'paid_full', 'paid_at' => now()]);
+            }
+        }
+    );
+
+    tbmKlik()->assertSessionHas('success', '1 pesanan menggantung ditandai batal. 1 pesanan dilewati karena uang sudah masuk atau status di Midtrans belum jelas (cek manual).');
+
+    expect($keduluan->fresh()->status)->toBe('paid_full')
+        ->and($ditinggal->fresh()->status)->toBe('canceled');
+
+    $entri = tbmEntriAudit($path);
+    expect($entri)->toHaveCount(1)
+        ->and($entri[0]['id'])->toBe([$ditinggal->id])
+        ->and($entri[0]['order_id'])->toBe([$ditinggal->order_id]);
+});
+
+// ---------------------------------------------------------------------
+// Batas kerja per klik: jumlah pesanan, anggaran waktu, timeout per panggilan
+// ---------------------------------------------------------------------
+
+test('jumlah pesanan yang dicek ke Midtrans dibatasi per klik, sisanya dilanjutkan di klik berikutnya', function () {
+    $batas = DashboardMetrics::BATAS_SINKRON_BATAL;
+    $semua = collect(range(1, $batas + 3))->map(fn () => tbmPesanan());
+    $panggilan = tbmFakeMidtrans($semua->mapWithKeys(fn ($p) => [$p->order_id => null])->all());
+
+    tbmKlik()->assertSessionHas('success', $batas.' pesanan menggantung ditandai batal. 3 pesanan belum diproses karena melebihi batas per klik; tekan Tandai batal lagi untuk melanjutkan.');
+
+    expect($panggilan->count())->toBe($batas)
+        ->and(DashboardMetrics::menggantung()->count())->toBe(3);
+
+    // Klik kedua menyelesaikan sisanya
+    tbmKlik()->assertSessionHas('success', '3 pesanan menggantung ditandai batal.');
+    expect(DashboardMetrics::menggantung()->count())->toBe(0)
+        ->and($panggilan->count())->toBe($batas + 3);
+});
+
+test('anggaran waktu habis: pesanan yang belum sempat dicek tidak dibatalkan dan dihitung belum diproses', function () {
+    $a = tbmPesanan();
+    $b = tbmPesanan();
+    $c = tbmPesanan();
+    $panggilan = tbmFakeMidtrans(
+        [$a->order_id => null, $b->order_id => null, $c->order_id => null],
+        fn () => usleep(80_000) // tiap panggilan 80 ms, anggaran hanya 50 ms
+    );
+
+    $hasil = DashboardMetrics::tandaiBatalMenggantung($this->superAdmin, anggaranDetik: 0.05);
+
+    // Satu pesanan selalu dicoba (kemajuan terjamin), sisanya menunggu klik berikutnya
+    expect($panggilan->count())->toBe(1)
+        ->and($hasil['dibatalkan'])->toBe(1)
+        ->and($hasil['belum_diproses'])->toBe(2)
+        ->and(DashboardMetrics::menggantung()->count())->toBe(2);
+});
+
+test('panggilan Midtrans memakai timeout yang dibatasi, lalu opsi curl SDK dikembalikan seperti semula', function () {
+    $pesanan = tbmPesanan();
+    MidtransConfig::$curlOptions = [CURLOPT_HTTPHEADER => ['X-Uji: ya']];
+    $dilihat = [];
+    tbmFakeMidtrans([$pesanan->order_id => null], function () use (&$dilihat) {
+        $dilihat = MidtransConfig::$curlOptions;
+    });
+
+    tbmKlik()->assertSessionHas('success');
+
+    expect($dilihat[CURLOPT_CONNECTTIMEOUT])->toBe(DashboardMetrics::CONNECT_TIMEOUT_MIDTRANS)
+        ->and($dilihat[CURLOPT_TIMEOUT])->toBe(DashboardMetrics::TIMEOUT_MIDTRANS)
+        // Header bawaan yang sudah ada tidak hilang (SDK menggabungkannya dengan header sendiri)
+        ->and($dilihat[CURLOPT_HTTPHEADER])->toBe(['X-Uji: ya'])
+        // Di luar aksi ini, alur pembayaran lain tidak terkena timeout baru
+        ->and(MidtransConfig::$curlOptions)->toBe([CURLOPT_HTTPHEADER => ['X-Uji: ya']]);
+});
+
+// ---------------------------------------------------------------------
+// (a) Jejak audit di log level warning
+// ---------------------------------------------------------------------
+
+test('daftar id dan order_id yang dibatalkan tertulis di log level warning beserta pelaku dan waktu', function () {
+    $path = tbmCatatLogWarning();
+    $batal1 = tbmPesanan();
+    $batal2 = tbmPesanan(['order_id' => null]);
+    $dibayar = tbmPesanan();
+    tbmFakeMidtrans([$batal1->order_id => null, $dibayar->order_id => tbmSettlement()]);
+
+    tbmKlik()->assertSessionHas('success');
+
+    $entri = tbmEntriAudit($path);
+    expect($entri)->toHaveCount(1);
+    $log = $entri[0];
+
+    expect($log['aksi'])->toBe('pesanan_batal_massal')
+        ->and($log['pelaku_id'])->toBe($this->superAdmin->id)
+        ->and($log['pelaku_email'])->toBe('ceo@example.test')
+        ->and($log['waktu'])->toBe(Carbon::now()->toIso8601String())
+        ->and($log['jumlah'])->toBe(2)
+        ->and($log['terpotong'])->toBeFalse()
+        ->and($log['id'])->toEqualCanonicalizing([$batal1->id, $batal2->id])
+        // order_id yang kosong (pesanan tanpa transaksi Snap) tidak ikut sebagai nilai kosong
+        ->and($log['order_id'])->toBe([$batal1->order_id])
+        // Pesanan yang ternyata lunas dicatat terpisah: status-nya ikut berubah oleh aksi ini
+        ->and($log['jadi_lunas_id'])->toBe([$dibayar->id]);
+});
+
+test('daftar id yang sangat banyak dipotong di log tetapi jumlah totalnya tetap utuh', function () {
+    $path = tbmCatatLogWarning();
+    $total = DashboardMetrics::BATAS_ID_LOG + 20;
+    foreach (range(1, $total) as $i) {
+        tbmPesanan(['order_id' => null]); // tanpa transaksi Snap: tidak ada panggilan jaringan
+    }
+    tbmFakeMidtrans([]);
+
+    $hasil = DashboardMetrics::tandaiBatalMenggantung($this->superAdmin, batas: $total);
+
+    expect($hasil['dibatalkan'])->toBe($total);
+    $entri = tbmEntriAudit($path);
+    expect($entri)->toHaveCount(1)
+        ->and($entri[0]['jumlah'])->toBe($total)
+        ->and($entri[0]['terpotong'])->toBeTrue()
+        ->and($entri[0]['id'])->toHaveCount(DashboardMetrics::BATAS_ID_LOG);
+});
+
+test('pembatalan dan catatan audit satu kesatuan: gagal mencatat jejak berarti tidak ada yang dibatalkan', function () {
+    $pesanan = tbmPesanan();
+    tbmFakeMidtrans([$pesanan->order_id => null]);
+    Log::shouldReceive('warning')->andThrow(new RuntimeException('disk log penuh'));
+    $this->withoutExceptionHandling();
+
+    expect(fn () => tbmKlik())->toThrow(RuntimeException::class, 'disk log penuh');
+
+    expect($pesanan->fresh()->status)->toBe('process_full');
+});
+
+// ---------------------------------------------------------------------
+// Hak akses
+// ---------------------------------------------------------------------
+
+test('admin biasa dan tamu ditolak tanpa menyentuh Midtrans maupun data', function () {
+    $pesanan = tbmPesanan();
+    $path = tbmCatatLogWarning();
+    $panggilan = tbmFakeMidtrans([$pesanan->order_id => null]);
+
+    $this->actingAs($this->adminBiasa)
+        ->post(route('admin.dashboard.tandai-batal-menggantung'))
+        ->assertForbidden();
+
+    auth()->logout();
+    $this->post(route('admin.dashboard.tandai-batal-menggantung'))->assertRedirect(route('login'));
+
+    expect($panggilan->count())->toBe(0)
+        ->and($pesanan->fresh()->status)->toBe('process_full')
+        ->and(tbmEntriAudit($path))->toBe([]);
+});
+
+test('dialog konfirmasi menjelaskan pengecekan ke Midtrans dan pembatalan bertahap tanpa menjanjikan angka', function () {
+    tbmPesanan();
+
+    $html = $this->actingAs($this->superAdmin)->get(route('dashboard'))->assertOk()->getContent();
+
+    expect(preg_match("/onsubmit=\"return confirm\('(.*?)'\);\"/s", $html, $dialog))->toBe(1);
+    expect($dialog[1])->toContain('dicek dulu ke Midtrans')
+        ->toContain('tekan tombol ini lagi')
+        ->and(preg_match('/\d/', str_replace('72', '', $dialog[1])))->toBe(0);
+});
+
+test('pesan hasil yang panjang tampil lebih lama di toast dashboard agar sempat dibaca', function () {
+    $pendek = '2 pesanan menggantung ditandai batal.';
+    $panjang = $pendek.' 1 pesanan dilewati karena gagal menghubungi Midtrans (coba lagi nanti). 3 pesanan belum diproses karena melebihi batas per klik; tekan Tandai batal lagi untuk melanjutkan.';
+
+    $this->actingAs($this->superAdmin)->withSession(['success' => $pendek])->get(route('dashboard'))
+        ->assertOk()->assertSee('duration: 3000', false);
+    $this->actingAs($this->superAdmin)->withSession(['success' => $panjang])->get(route('dashboard'))
+        ->assertOk()->assertSee('duration: 15000', false)->assertDontSee('duration: 3000', false);
+});

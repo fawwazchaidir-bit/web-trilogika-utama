@@ -268,7 +268,7 @@
                                         @if ($superAdmin && $metrik['menggantung'] > 0)
                                             <form action="{{ route('admin.dashboard.tandai-batal-menggantung') }}" method="POST"
                                                 class="d-inline"
-                                                onsubmit="return confirm('Tandai batal semua pesanan menggantung (belum dibayar lebih dari {{ $jamAktif }} jam dan belum ada uang masuk di Midtrans)? Jumlahnya dihitung saat Anda menekan OK, bisa berbeda dari angka di dashboard yang disegarkan berkala. Hanya status yang berubah menjadi batal, data pesanan tidak dihapus.');">
+                                                onsubmit="return confirm('Tandai batal semua pesanan menggantung (belum dibayar lebih dari {{ $jamAktif }} jam dan belum ada uang masuk di Midtrans)? Setiap pesanan dicek dulu ke Midtrans; yang ternyata sudah dibayar tidak dibatalkan. Bila pesanannya banyak, pembatalan dilakukan bertahap: tekan tombol ini lagi sampai selesai. Jumlahnya dihitung saat Anda menekan OK, bisa berbeda dari angka di dashboard yang disegarkan berkala. Hanya status yang berubah menjadi batal, data pesanan tidak dihapus.');">
                                                 @csrf
                                                 <button type="submit" class="btn btn-sm btn-outline-secondary py-0">Tandai batal</button>
                                             </form>
@@ -517,7 +517,8 @@
             if (@json(session('success'))) {
                 Toastify({
                     text: @json(session('success')),
-                    duration: 3000, // Durasi toast dalam milidetik
+                    {{-- Pesan hasil yang panjang (mis. hasil Tandai batal dengan rincian) perlu waktu baca lebih lama --}}
+                    duration: {{ strlen((string) session('success')) > 100 ? 15000 : 3000 }}, // Durasi toast dalam milidetik
                     close: true, // Menampilkan tombol tutup
                     gravity: "top", // Posisi toast (top, center, bottom)
                     position: "right", // Posisi horizontal toast (left, center, right)

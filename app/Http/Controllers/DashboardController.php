@@ -11,7 +11,6 @@ use App\Models\ESertif;
 use App\Support\DashboardMetrics;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 
 class DashboardController extends Controller
 {
@@ -99,22 +98,44 @@ class DashboardController extends Controller
     }
 
     /**
-     * Tandai batal semua pesanan menggantung (pending lewat jendela sinkron 72 jam).
-     * Hanya super-admin; hanya mengubah status ke canceled, tidak menghapus data.
+     * Tandai batal pesanan menggantung (pending lewat jendela sinkron 72 jam).
+     * Hanya super-admin; hanya mengubah status ke canceled, tidak menghapus data. Tiap pesanan dicek
+     * dulu ke Midtrans (lihat DashboardMetrics::tandaiBatalMenggantung): yang ternyata sudah dibayar
+     * tidak dibatalkan, dan pesan hasil menyebut berapa yang dilewati atau belum sempat diproses.
      */
     public function tandaiBatalMenggantung(): RedirectResponse
     {
         abort_unless(auth()->user()->hasRole('super-admin'), 403);
 
-        $jumlah = DashboardMetrics::tandaiBatalMenggantung();
-
-        Log::info('Dashboard: pesanan menggantung ditandai batal massal', [
-            'user_id' => auth()->id(),
-            'jumlah' => $jumlah,
-        ]);
+        // Jejak audit (siapa, kapan, id/order_id) dicatat di DashboardMetrics di dalam transaksi pembatalan
+        $hasil = DashboardMetrics::tandaiBatalMenggantung(auth()->user());
 
         return redirect()->route('dashboard')
-            ->with('success', $jumlah.' pesanan menggantung ditandai batal.');
+            ->with('success', $this->pesanHasilTandaiBatal($hasil));
     }
 
+    /**
+     * Satu kalimat per kategori yang tidak nol, supaya super-admin tahu apa yang TIDAK dibatalkan dan mengapa.
+     *
+     * @param  array{dibatalkan: int, jadi_lunas: int, perlu_dicek: int, gagal_cek: int, belum_diproses: int}  $hasil
+     */
+    private function pesanHasilTandaiBatal(array $hasil): string
+    {
+        $pesan = $hasil['dibatalkan'].' pesanan menggantung ditandai batal.';
+
+        if ($hasil['jadi_lunas'] > 0) {
+            $pesan .= ' '.$hasil['jadi_lunas'].' pesanan ternyata sudah dibayar di Midtrans dan diubah menjadi lunas (tidak dibatalkan).';
+        }
+        if ($hasil['perlu_dicek'] > 0) {
+            $pesan .= ' '.$hasil['perlu_dicek'].' pesanan dilewati karena uang sudah masuk atau status di Midtrans belum jelas (cek manual).';
+        }
+        if ($hasil['gagal_cek'] > 0) {
+            $pesan .= ' '.$hasil['gagal_cek'].' pesanan dilewati karena gagal menghubungi Midtrans (coba lagi nanti).';
+        }
+        if ($hasil['belum_diproses'] > 0) {
+            $pesan .= ' '.$hasil['belum_diproses'].' pesanan belum diproses karena melebihi batas per klik; tekan Tandai batal lagi untuk melanjutkan.';
+        }
+
+        return $pesan;
+    }
 }
