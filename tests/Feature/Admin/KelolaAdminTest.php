@@ -150,6 +150,57 @@ test('email undangan gagal terkirim: user tetap dibuat, ada peringatan, dan terc
     expect(Activity::where('event', 'undangan_gagal_dikirim')->where('subject_id', $baru->id)->exists())->toBeTrue();
 });
 
+// Tombol di baris daftar user mengikuti role: staf (admin/super-admin) yang belum aktivasi punya "Kirim Ulang Undangan"
+// dan "Salin Link Undangan"; alumni/guest tidak punya keduanya (UserController::tolakUndangan menolak non-staf),
+// fallback mereka adalah "Salin Link Reset". Pesan gagal-email tidak boleh menunjuk tombol yang tidak ada di baris itu.
+test('email undangan gagal terkirim: pesan menunjuk tombol yang sesuai role akun baru', function (string $role, array $harusAda, array $tidakBoleh) {
+    Event::listen(NotificationSending::class, fn () => throw new RuntimeException('smtp mati'));
+
+    $this->actingAs($this->super)->post(route('admin.user.store'), [
+        'name' => 'Akun Baru', 'email' => 'baru-'.$role.'@example.test', 'role' => $role,
+    ])->assertRedirect(route('admin.user.index'))->assertSessionHas('error');
+
+    $pesan = session('error');
+    expect($pesan)->toContain('GAGAL terkirim');
+
+    foreach ($harusAda as $teks) {
+        expect($pesan)->toContain($teks);
+    }
+    foreach ($tidakBoleh as $teks) {
+        expect($pesan)->not->toContain($teks);
+    }
+
+    // Akunnya tetap dibuat dan kegagalan tercatat apa pun rolenya.
+    $baru = User::where('email', 'baru-'.$role.'@example.test')->firstOrFail();
+    expect($baru->hasRole($role))->toBeTrue()
+        ->and(Activity::where('event', 'undangan_gagal_dikirim')->where('subject_id', $baru->id)->exists())->toBeTrue();
+})->with([
+    'admin' => ['admin', ['"Salin Link Undangan"', '"Kirim Ulang Undangan"'], ['Salin Link Reset']],
+    'super-admin' => ['super-admin', ['"Salin Link Undangan"', '"Kirim Ulang Undangan"'], ['Salin Link Reset']],
+    'alumni' => ['alumni', ['"Salin Link Reset"'], ['Salin Link Undangan', 'Kirim Ulang Undangan']],
+    'guest' => ['guest', ['"Salin Link Reset"'], ['Salin Link Undangan', 'Kirim Ulang Undangan']],
+]);
+
+test('kirim ulang undangan yang gagal terkirim untuk staf menunjuk Salin Link Undangan', function () {
+    Event::listen(NotificationSending::class, fn () => throw new RuntimeException('smtp mati'));
+    $target = staffBelumAktivasi();
+
+    $this->actingAs($this->super)->postJson(route('admin.user.resend-invitation', $target))
+        ->assertStatus(422)
+        ->assertJsonPath('message', fn ($m) => str_contains($m, '"Salin Link Undangan"') && ! str_contains($m, 'Link Reset'));
+});
+
+test('kirim ulang dan salin link undangan tidak berlaku untuk alumni/guest (pesan khusus staf tidak pernah sampai ke mereka)', function (string $role) {
+    Notification::fake();
+    $target = userDenganRole($role);
+    $target->forceFill(['password_set_at' => null])->save();
+
+    $this->actingAs($this->super)->postJson(route('admin.user.resend-invitation', $target))->assertStatus(422);
+    $this->actingAs($this->super)->postJson(route('admin.user.invitation-link', $target))->assertStatus(422);
+
+    Notification::assertNothingSent();
+})->with(['alumni', 'guest']);
+
 // ---- link undangan: 24 jam ---------------------------------------------------------------------------
 
 test('link undangan valid dalam 24 jam, ditolak setelah 25 jam', function () {

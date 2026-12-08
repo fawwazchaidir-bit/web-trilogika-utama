@@ -159,7 +159,23 @@ class UserController extends Controller
         AuditLog::record('undangan_gagal_dikirim', $user, ['role' => $data['role']]);
 
         return redirect()->route('admin.user.index')
-            ->with('error', 'User ditambahkan, tetapi email undangan GAGAL terkirim. Gunakan tombol "Salin Link Undangan" pada baris user tersebut, atau "Kirim Ulang Undangan" setelah SMTP diperbaiki.');
+            ->with('error', $this->pesanUndanganGagal($data['role']));
+    }
+
+    /**
+     * Pesan saat email undangan gagal terkirim. Tombol yang disebut harus benar-benar ada di baris user itu:
+     * staf (admin/super-admin) yang belum aktivasi punya "Salin Link Undangan" dan "Kirim Ulang Undangan",
+     * sedangkan alumni/guest tidak (tolakUndangan() menolak non-staf), fallback mereka adalah "Salin Link Reset".
+     */
+    private function pesanUndanganGagal(string $role): string
+    {
+        $awal = 'User ditambahkan, tetapi email undangan GAGAL terkirim. ';
+
+        if (in_array($role, User::STAFF_ROLES, true)) {
+            return $awal.'Gunakan tombol "Salin Link Undangan" pada baris user tersebut, atau "Kirim Ulang Undangan" setelah SMTP diperbaiki.';
+        }
+
+        return $awal.'Gunakan tombol "Salin Link Reset" pada baris user tersebut, lalu sampaikan link-nya kepada pemilik akun lewat kanal yang aman.';
     }
 
     /**

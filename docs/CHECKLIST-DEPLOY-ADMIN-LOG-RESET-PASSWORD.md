@@ -290,7 +290,11 @@ tidak bisa mengaktifkan akunnya. Sebelum deploy:
 1. Isi `MAIL_*` di `.env` produksi (akun email cPanel, mis. `noreply@trilogikaedutama.id`, port 465/SSL atau 587/TLS) dan `MAIL_FROM_ADDRESS`.
 2. Uji kirim: `php artisan tinker` → `Mail::raw('uji', fn ($m) => $m->to('email-anda@...')->subject('Uji SMTP'));` dan pastikan masuk **Inbox**, bukan Spam.
 3. Pasang **SPF** dan **DKIM** untuk domain pengirim di cPanel (Email Deliverability). Tanpa itu email undangan sering masuk Spam.
-4. Fallback bila email tetap bermasalah: tombol **Salin Link Undangan** di daftar user (tampil sekali, berlaku 24 jam).
+4. Fallback bila email tetap bermasalah, **berbeda per role** (pesan peringatan setelah Tambah User menyebut tombol yang sesuai):
+   - staf (admin/super-admin): tombol **Salin Link Undangan** atau **Kirim Ulang Undangan** di daftar user (link tampil sekali, berlaku 24 jam);
+   - alumni/guest: tombol **Salin Link Reset** (link tampil sekali, berlaku 60 menit). Tombol ini datang bersama PR-C, jadi **PR-B dan PR-C
+     sebaiknya dideploy berurutan tanpa jeda**; selama PR-C belum live, akun alumni/guest yang undangannya gagal terkirim belum punya tombol
+     fallback di daftar user (undangan lewat email tetap berfungsi bila SMTP sehat).
 
 ### B.1 Migrasi (aditif; jalankan SEBELUM kode baru aktif)
 
@@ -309,6 +313,8 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
 
 - `/admin/user` sebagai super-admin: muncul kolom **Status** (Aktif / Belum aktivasi / Ter-suspend). Admin lama harus berstatus **Aktif**.
 - Tambah user uji (role `admin`, email Anda sendiri): email "Undangan Admin Trilogika Edutama" tiba, tombol **Atur Password** membuka halaman set password, setelah itu bisa login. Hapus akun uji sesudahnya.
+- Pesan gagal-email (uji di staging dengan SMTP dimatikan, atau lewat tes `KelolaAdminTest`): Tambah User role `admin`/`super-admin` menyebut
+  "Salin Link Undangan" dan "Kirim Ulang Undangan"; role `alumni`/`guest` menyebut "Salin Link Reset". Akunnya tetap dibuat.
 - **Link undangan mati setelah password diatur (uji sekali):** undang akun uji (email Anda sendiri), JANGAN klik tombol di email. Buka
   "Lupa Password" untuk email itu dan selesaikan reset dari email kedua. Lalu buka lagi link dari email pertama: harus tampil
   "Link undangan ini sudah tidak berlaku" tanpa form. Hapus akun uji sesudahnya.
