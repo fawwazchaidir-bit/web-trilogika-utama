@@ -55,6 +55,41 @@ final class LeakedDefaultPasswords
         // Nama peran/lembaga: orang cenderung memakai peran mereka sendiri sebagai password.
         'alumni', 'peserta', 'siswa', 'mahasiswa', 'student', 'guest', 'member', 'tamu',
         'trilogika', 'trilogikaedutama', 'edutama', 'alumnitrilogika', 'trilogikaalumni',
+        // Kata yang selalu ada di daftar tebakan teratas dan sering dipakai sebagai pembuka "kata + angka".
+        'hello', 'halo', 'testing', 'tester', 'sunshine', 'princess', 'football', 'baseball', 'soccer', 'shadow',
+        'superman', 'batman', 'freedom', 'whatever', 'computer', 'internet', 'changeme', 'default', 'system',
+        'cheese', 'flower', 'summer', 'winter', 'starwars', 'pokemon', 'trustno', 'ninja',
+        'sandi', 'katasandi', 'kunci', 'cinta', 'kamu', 'aku', 'selamat', 'selamatdatang', 'semangat', 'bahagia',
+        'sukses', 'mantap', 'jakarta', 'garuda', 'merdeka',
+    ];
+
+    /**
+     * Kata penyambung yang tidak cukup umum untuk ditolak sendirian, tetapi lazim dipakai merangkai kata dasar
+     * (Superpassword1, Ilovealumni1, Welcome-to-Trilogika-1). Hanya berlaku di dalam rangkaian (lihat rangkaianKataUmum()):
+     * rangkaian wajib memuat sedikitnya satu kata dari COMMON_BASES, jadi "My-New-Love-9" tidak ikut tertolak.
+     *
+     * @var array<int, string>
+     */
+    private const KATA_SAMBUNG = [
+        'ilove', 'love', 'my', 'to', 'the', 'is', 'you', 'me', 'super', 'mega', 'new', 'for', 'and', 'of', 'in',
+        'aku', 'saya', 'ini', 'dan', 'di', 'ke', 'world',
+    ];
+
+    /** Rangkaian kata umum paling banyak sepanjang ini; lebih dari itu bukan lagi "kata umum yang disambung". */
+    private const MAKS_KATA_RANGKAIAN = 4;
+
+    /** Panjang minimum potongan baris papan ketik yang dianggap pola (qwert, asdfg). Lebih pendek terlalu sering kebetulan. */
+    private const MIN_POTONGAN_PAPAN_KETIK = 5;
+
+    /**
+     * Baris papan ketik beserta kebalikannya. Password yang hanya berupa potongan lurus dari salah satunya
+     * (Qwertyui1, Asdfghj12, Poiuytre12) sama lemahnya dengan "qwerty", walau potongannya tidak ada di COMMON_BASES.
+     *
+     * @var array<int, string>
+     */
+    private const BARIS_PAPAN_KETIK = [
+        'qwertyuiop', 'asdfghjkl', 'zxcvbnm', 'qazwsxedcrfvtgbyhnujmikolp',
+        'poiuytrewq', 'lkjhgfdsa', 'mnbvcxz', 'plokimjunhybgtvfrcdexswzaq',
     ];
 
     /**
@@ -62,6 +97,9 @@ final class LeakedDefaultPasswords
      * Hanya dipakai untuk mencocokkan kata dasar; password aslinya tidak diubah.
      */
     private const LEET = ['@' => 'a', '4' => 'a', '0' => 'o', '$' => 's', '5' => 's', '3' => 'e', '7' => 't', '!' => 'i'];
+
+    /** @var array<int, string> Simbol di LEET yang juga bisa berarti pemisah antarkata (Admin@Trilogika1). */
+    private const LEET_SIMBOL = ['@', '$', '!'];
 
     /** @var array<int, string> Arti angka 1 yang dicoba: i (adm1n) atau l (1etmein). */
     private const LEET_SATU = ['i', 'l'];
@@ -102,7 +140,9 @@ final class LeakedDefaultPasswords
         }
 
         foreach (self::kandidatKataDasar($kecil) as $kata) {
-            if (in_array($kata, self::COMMON_BASES, true)) {
+            if (in_array($kata, self::COMMON_BASES, true)
+                || self::potonganBarisPapanKetik($kata)
+                || self::rangkaianKataUmum($kata)) {
                 return true;
             }
         }
@@ -112,8 +152,10 @@ final class LeakedDefaultPasswords
 
     /**
      * Bentuk-bentuk kata dasar yang mungkin dari password: buang ekor angka/simbol, ganti leetspeak (@ 4 0 $ 5 3 7 ! 1),
-     * lalu buang pemisah (spasi . _ -). "P@ssw0rd2026!" -> "password", "Trilogika-Edutama-2026" -> "trilogikaedutama",
+     * lalu buang pemisah (semua simbol dan spasi). "P@ssw0rd2026!" -> "password", "Trilogika-Edutama-2026" -> "trilogikaedutama",
      * "Pa55word123" -> "password".
+     *
+     * Simbol @ $ ! ambigu: huruf (P@ssword) atau pemisah (Admin@Trilogika). Keduanya dicoba, sama seperti angka 1.
      *
      * Ekor dibuang seluruhnya DAN dengan menyisakan 1-2 karakter pertamanya, karena kata dasar bisa berakhir dengan
      * karakter leetspeak ("Welc0m3" = welcome; "Tr1l0g1k42026" = trilogika + 2026, di mana "4" bagian dari katanya).
@@ -137,12 +179,79 @@ final class LeakedDefaultPasswords
             }
 
             foreach (self::LEET_SATU as $artiSatu) {
-                $tanpaLeet = strtr($calon, self::LEET + ['1' => $artiSatu]);
-                $kandidat[] = (string) preg_replace('/[\s._-]+/u', '', $tanpaLeet);
+                foreach ([true, false] as $simbolSebagaiHuruf) {
+                    $peta = $simbolSebagaiHuruf ? self::LEET : array_diff_key(self::LEET, array_flip(self::LEET_SIMBOL));
+                    $tanpaLeet = strtr($calon, $peta + ['1' => $artiSatu]);
+                    $kandidat[] = (string) preg_replace('/[^\p{L}\p{N}]+/u', '', $tanpaLeet);
+                }
             }
         }
 
         return array_values(array_unique($kandidat));
+    }
+
+    /**
+     * True bila seluruh kata dasar adalah potongan lurus (>= 5 huruf) dari satu baris papan ketik, ke kanan atau kiri.
+     * Hanya cocok bila SELURUH kandidat = potongan baris, jadi "Qwertyuix2026" atau "Qwerty-Kopi-Pagi-5" tetap lolos.
+     */
+    private static function potonganBarisPapanKetik(string $kata): bool
+    {
+        if (strlen($kata) < self::MIN_POTONGAN_PAPAN_KETIK || ! preg_match('/^[a-z]+$/', $kata)) {
+            return false;
+        }
+
+        foreach (self::BARIS_PAPAN_KETIK as $baris) {
+            if (str_contains($baris, $kata)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * True bila seluruh kata dasar tersusun HANYA dari kata umum yang disambung (Superpassword -> super + password,
+     * Welcometotrilogika -> welcome + to + trilogika), paling banyak MAKS_KATA_RANGKAIAN kata dan sedikitnya satu di
+     * antaranya kata dasar (COMMON_BASES, bukan sekadar penyambung). Daftar COMMON/COMMON_BASES tidak mungkin
+     * memuat semua gabungan dua-tiga kata umum, tetapi gabungannya sama mudah ditebak dengan kata-kata penyusunnya.
+     *
+     * Hanya cocok bila SELURUH kandidat habis tersusun; satu kata di luar daftar (Kopi-Admin-Susu) membuatnya lolos.
+     * Dihitung dengan program dinamis per posisi, jadi tidak ada ledakan kombinasi.
+     */
+    private static function rangkaianKataUmum(string $kata): bool
+    {
+        $panjang = strlen($kata);
+        $kataDasar = array_flip(self::COMMON_BASES);
+        $kataSambung = array_flip(self::KATA_SAMBUNG);
+        $terpanjang = max(array_map('strlen', array_merge(self::COMMON_BASES, self::KATA_SAMBUNG)));
+
+        // Satu kata utuh sudah dicek terpisah; rangkaian yang terlalu panjang pasti melebihi batas jumlah kata.
+        if ($panjang < 4 || $panjang > self::MAKS_KATA_RANGKAIAN * $terpanjang || ! preg_match('/^[a-z]+$/', $kata)) {
+            return false;
+        }
+
+        // $paling[$i][$punyaKataDasar] = jumlah kata paling sedikit untuk menyusun $i huruf pertama
+        $paling = array_fill(0, $panjang + 1, [PHP_INT_MAX, PHP_INT_MAX]);
+        $paling[0][0] = 0;
+
+        for ($i = 0; $i < $panjang; $i++) {
+            foreach ([0, 1] as $punya) {
+                if ($paling[$i][$punya] >= self::MAKS_KATA_RANGKAIAN) {
+                    continue;
+                }
+
+                for ($lebar = 1; $lebar <= min($terpanjang, $panjang - $i); $lebar++) {
+                    $potong = substr($kata, $i, $lebar);
+                    $jenis = isset($kataDasar[$potong]) ? 1 : (isset($kataSambung[$potong]) ? $punya : null);
+
+                    if ($jenis !== null) {
+                        $paling[$i + $lebar][$jenis] = min($paling[$i + $lebar][$jenis], $paling[$i][$punya] + 1);
+                    }
+                }
+            }
+        }
+
+        return $paling[$panjang][1] <= self::MAKS_KATA_RANGKAIAN;
     }
 
     /**

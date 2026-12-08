@@ -58,12 +58,24 @@ dataset('password lemah', [
     'kurang dari 8 karakter' => ['Ab1cd'],
     'tanpa angka' => ['sandiaman'],
     'tanpa huruf' => ['2026202620'],
+    // Celah putaran review: potongan baris papan ketik, kata umum yang belum terdaftar, dan kata umum yang disambung.
+    'potongan baris papan ketik (qwertyui)' => ['Qwertyui1'],
+    'kata umum hello + angka berurutan' => ['Hello1234'],
+    'kata umum testing + angka berurutan' => ['Testing123'],
+    'kata umum sunshine + angka berurutan' => ['Sunshine123'],
+    'dua kata umum disambung @' => ['Admin@Trilogika1'],
+    'kalimat pendek dari kata umum' => ['Welcome-to-Trilogika-1'],
+    'kata umum disambung tanpa pemisah (superpassword)' => ['Superpassword1'],
+    'ilove + nama peran' => ['Ilovealumni1'],
+    'dua kata dasar disambung (passwordalumni)' => ['Passwordalumni1'],
 ]);
 
 dataset('password kuat', [
     'kombinasi acak' => ['Sandi-Aman-2026x'],
     'frasa sandi' => ['Hujan-Turun-Sore-9'],
     'mengandung kata umum tetapi bukan pola umum' => ['Password-Kuat-Sekali-2026'],
+    'kata umum baru di tengah frasa' => ['Sunshine-Hujan-Sore-9'],
+    'dua kata umum diselingi kata bebas' => ['Welcome-Kopi-Susu-12'],
 ]);
 
 /** Siapkan akun + kirim form pada titik masuk $titik. Mengembalikan respons, email akun, dan error bag form itu. */
@@ -301,6 +313,41 @@ test('daftar password umum menolak pola kata umum + angka/simbol di belakang, ap
     'dua huruf + angka sama berulang' => ['Aa11111111'],
 ]);
 
+test('daftar password umum menolak celah putaran review: potongan baris papan ketik, kata umum baru, dan kata umum yang disambung', function (string $lemah) {
+    expect(LeakedDefaultPasswords::isLeaked($lemah))->toBeTrue();
+})->with([
+    // Tepat sembilan contoh dari review
+    'qwertyui' => ['Qwertyui1'],
+    'hello' => ['Hello1234'],
+    'testing' => ['Testing123'],
+    'sunshine' => ['Sunshine123'],
+    'admin@trilogika' => ['Admin@Trilogika1'],
+    'welcome-to-trilogika' => ['Welcome-to-Trilogika-1'],
+    'superpassword' => ['Superpassword1'],
+    'ilovealumni' => ['Ilovealumni1'],
+    'passwordalumni' => ['Passwordalumni1'],
+    // Varian di luar contoh review: celahnya harus tertutup sebagai pola, bukan sebagai sembilan string itu saja
+    'potongan baris tengah papan ketik' => ['Asdfghj12'],
+    'potongan baris bawah papan ketik' => ['Zxcvbn2026'],
+    'potongan baris atas dari tengah' => ['Wertyuio99'],
+    'potongan baris papan ketik dibaca terbalik' => ['Poiuytre12'],
+    'potongan baris dengan leetspeak' => ['Qw3rtyui9'],
+    'hello + brand' => ['Hello-Trilogika-2026'],
+    'welcome + admin' => ['Welcome-Admin-2026'],
+    'my + password' => ['Mypassword123'],
+    'ilove + brand' => ['Ilovetrilogika2026'],
+    'super + admin dengan leetspeak' => ['Sup3rAdm1n99'],
+    'tiga kata dasar disambung' => ['Admin-Alumni-Test-9'],
+    'hello + world' => ['Hello_World_Admin1'],
+    'empat kata umum disambung (batas atas rangkaian)' => ['Admin-Alumni-Test-Login-9'],
+    'potongan baris papan ketik 5 huruf (batas bawah)' => ['Sdfgh2026'],
+    'simbol # sebagai pemisah' => ['Admin#Trilogika1'],
+    'simbol ! sebagai pemisah' => ['Welcome!To!Trilogika9'],
+    'kata umum lain + tahun' => ['Football2026'],
+    'kata umum lain + angka berurutan' => ['Superman123'],
+    'kata umum Indonesia + tahun' => ['Selamatdatang2026'],
+]);
+
 test('daftar password umum tidak menolak password yang hanya kebetulan memuat kata umum', function (string $aman) {
     expect(LeakedDefaultPasswords::isLeaked($aman))->toBeFalse();
 })->with([
@@ -316,6 +363,20 @@ test('daftar password umum tidak menolak password yang hanya kebetulan memuat ka
     'frasa dengan angka berurutan tetapi banyak huruf' => ['Kopi-Susu-1234-Enak'],
     'acak dengan sedikit huruf tanpa deretan angka' => ['Zq83729164'],
     'brand di tengah dengan leetspeak' => ['Bel4jar-Tr1logika-Seru-9'],
+    // Pasangan kata umum + kata bebas, dan potongan baris papan ketik yang ditambah huruf lain, tetap diterima
+    'kata umum baru di tengah frasa' => ['Sunshine-Hujan-Sore-9'],
+    'hello di tengah frasa' => ['Hello-Dunia-Kita-2026'],
+    'dua kata umum diselingi kata bebas' => ['Welcome-Kopi-Susu-12'],
+    'testing + kata bebas' => ['Testing-Kopi-Susu-77x'],
+    'kata umum disambung kata bebas' => ['Superkopi-Admin-Pagi-3'],
+    'potongan baris papan ketik + huruf lain' => ['Qwertyuix2026'],
+    'potongan baris papan ketik di tengah frasa' => ['Qwerty-Kopi-Pagi-5'],
+    'potongan baris pendek (di bawah 5 huruf) + kata bebas' => ['Asdf-Kopi-Susu-5x'],
+    'ilove + kata bebas' => ['Ilovekopi-Susu-2026'],
+    // Batas aturan: rangkaian yang hanya berisi kata penyambung, lebih dari empat kata, atau potongan baris < 5 huruf
+    'hanya kata penyambung, tanpa satu pun kata dasar' => ['My-New-Love-2026'],
+    'lima kata umum disambung (lewat batas rangkaian)' => ['Admin-Alumni-Test-Login-Root-9'],
+    'potongan baris papan ketik 4 huruf (di bawah batas)' => ['Sdfg2026'],
 ]);
 
 // ---- penjaga: form baru tidak boleh punya aturan kekuatan sendiri -----------------------------------------------
