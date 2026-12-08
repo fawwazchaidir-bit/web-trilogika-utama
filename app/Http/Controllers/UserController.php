@@ -166,7 +166,11 @@ class UserController extends Controller
     /**
      * Pesan saat email undangan gagal terkirim. Tombol yang disebut harus benar-benar ada di baris user itu:
      * staf (admin/super-admin) yang belum aktivasi punya "Salin Link Undangan" dan "Kirim Ulang Undangan",
-     * sedangkan alumni/guest tidak (tolakUndangan() menolak non-staf), fallback mereka adalah "Salin Link Reset".
+     * sedangkan alumni/guest tidak (tolakUndangan() menolak non-staf).
+     *
+     * Untuk alumni/guest sengaja TIDAK menyebut "Salin Link Reset": tombol itu baru datang bersama PR-C, sehingga
+     * bila PR-B live lebih dulu admin dijanjikan tombol yang belum ada. Jalur yang pasti ada di kedua keadaan adalah
+     * halaman Lupa Password (pemilik akun mengatur password sendiri), yang tetap butuh SMTP sehat, maka SMTP disebut dulu.
      */
     private function pesanUndanganGagal(string $role): string
     {
@@ -176,7 +180,7 @@ class UserController extends Controller
             return $awal.'Gunakan tombol "Salin Link Undangan" pada baris user tersebut, atau "Kirim Ulang Undangan" setelah SMTP diperbaiki.';
         }
 
-        return $awal.'Gunakan tombol "Salin Link Reset" pada baris user tersebut, lalu sampaikan link-nya kepada pemilik akun lewat kanal yang aman.';
+        return $awal.'Periksa pengaturan SMTP, lalu minta pemilik akun mengatur password sendiri lewat "Lupa Password" di halaman login.';
     }
 
     /**

@@ -152,8 +152,10 @@ test('email undangan gagal terkirim: user tetap dibuat, ada peringatan, dan terc
 });
 
 // Tombol di baris daftar user mengikuti role: staf (admin/super-admin) yang belum aktivasi punya "Kirim Ulang Undangan"
-// dan "Salin Link Undangan"; alumni/guest tidak punya keduanya (UserController::tolakUndangan menolak non-staf),
-// fallback mereka adalah "Salin Link Reset". Pesan gagal-email tidak boleh menunjuk tombol yang tidak ada di baris itu.
+// dan "Salin Link Undangan"; alumni/guest tidak punya keduanya (UserController::tolakUndangan menolak non-staf).
+// Pesan gagal-email tidak boleh menunjuk tombol yang tidak ada di baris itu, termasuk "Salin Link Reset" yang baru
+// datang bersama PR-C: fallback alumni/guest di PR ini adalah halaman Lupa Password, yang selalu ada. Dengan begitu
+// pesannya benar walau PR-B live lebih dulu dari PR-C (tidak bergantung pada urutan deploy).
 test('email undangan gagal terkirim: pesan menunjuk tombol yang sesuai role akun baru', function (string $role, array $harusAda, array $tidakBoleh) {
     Event::listen(NotificationSending::class, fn () => throw new RuntimeException('smtp mati'));
 
@@ -178,9 +180,30 @@ test('email undangan gagal terkirim: pesan menunjuk tombol yang sesuai role akun
 })->with([
     'admin' => ['admin', ['"Salin Link Undangan"', '"Kirim Ulang Undangan"'], ['Salin Link Reset']],
     'super-admin' => ['super-admin', ['"Salin Link Undangan"', '"Kirim Ulang Undangan"'], ['Salin Link Reset']],
-    'alumni' => ['alumni', ['"Salin Link Reset"'], ['Salin Link Undangan', 'Kirim Ulang Undangan']],
-    'guest' => ['guest', ['"Salin Link Reset"'], ['Salin Link Undangan', 'Kirim Ulang Undangan']],
+    'alumni' => ['alumni', ['"Lupa Password"', 'SMTP'], ['Salin Link Undangan', 'Kirim Ulang Undangan', 'Salin Link Reset']],
+    'guest' => ['guest', ['"Lupa Password"', 'SMTP'], ['Salin Link Undangan', 'Kirim Ulang Undangan', 'Salin Link Reset']],
 ]);
+
+test('fallback alumni/guest yang undangannya gagal terkirim benar-benar jalan: Lupa Password mengirim link reset ke akun itu', function (string $role) {
+    // Pesan gagal-email menjanjikan jalur ini; buktikan jalurnya hidup untuk akun yang baru dibuat (password acak,
+    // password_set_at null), bukan hanya teks pesannya yang cocok.
+    Event::listen(NotificationSending::class, fn () => throw new RuntimeException('smtp mati'));
+
+    $this->actingAs($this->super)->post(route('admin.user.store'), [
+        'name' => 'Akun Baru', 'email' => 'fallback-'.$role.'@example.test', 'role' => $role,
+    ])->assertRedirect(route('admin.user.index'))->assertSessionHas('error');
+    $baru = User::where('email', 'fallback-'.$role.'@example.test')->firstOrFail();
+
+    // SMTP pulih; pemilik akun (belum login) membuka halaman yang disebut pesan.
+    Event::forget(NotificationSending::class);
+    Notification::fake();
+    auth()->forgetGuards();
+
+    $this->get(route('password.request'))->assertOk();
+    $this->post(route('password.email'), ['email' => $baru->email])->assertSessionHas('status');
+
+    Notification::assertSentTo($baru, ResetPassword::class);
+})->with(['alumni', 'guest']);
 
 test('kirim ulang undangan yang gagal terkirim untuk staf menunjuk Salin Link Undangan', function () {
     Event::listen(NotificationSending::class, fn () => throw new RuntimeException('smtp mati'));
@@ -205,13 +228,13 @@ test('kirim ulang dan salin link undangan tidak berlaku untuk alumni/guest (pesa
 test('pesan flash yang memuat tanda kutip tampil utuh di toast daftar user, bukan sebagai &quot; mentah', function () {
     // Pesan gagal-email memuat nama tombol bertanda kutip. Disisipkan ke string JavaScript lewat {{ }} kutipnya
     // menjadi &quot; dan tampil apa adanya di toast; @json menulisnya sebagai literal JavaScript yang aman.
-    $pesan = 'Gunakan tombol "Salin Link Reset" pada baris user tersebut.';
+    $pesan = 'Gunakan tombol "Salin Link Undangan" pada baris user tersebut.';
 
     $html = $this->actingAs($this->super)->withSession(['error' => $pesan, 'success' => 'Berhasil "ok"'])
         ->get(route('admin.user.index'))->assertOk()->getContent();
 
-    expect($html)->not->toContain('&quot;Salin Link Reset&quot;')
-        ->and($html)->toContain('\u0022Salin Link Reset\u0022')
+    expect($html)->not->toContain('&quot;Salin Link Undangan&quot;')
+        ->and($html)->toContain('\u0022Salin Link Undangan\u0022')
         ->and($html)->toContain('Berhasil \u0022ok\u0022');
 });
 
