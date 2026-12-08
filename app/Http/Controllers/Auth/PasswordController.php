@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Support\GantiPasswordAktif;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 
 class PasswordController extends Controller
@@ -20,9 +20,9 @@ class PasswordController extends Controller
             'password' => ['required', Password::defaults(), 'confirmed'],
         ]);
 
-        $request->user()->update([
-            'password' => Hash::make($validated['password']),
-        ]);
+        // Perangkat ini tetap masuk, perangkat lain terputus. Alasan tidak memanggil logoutOtherDevices()
+        // langsung (dan mengandalkan auth.session memperbarui hash sesi): lihat GantiPasswordAktif.
+        GantiPasswordAktif::terapkan($request, $validated['password']);
 
         return back()->with('status', 'password-updated');
     }

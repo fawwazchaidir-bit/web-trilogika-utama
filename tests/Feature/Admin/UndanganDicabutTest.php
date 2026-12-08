@@ -595,7 +595,10 @@ test('user yang mendaftar sendiri lalu dipromosikan jadi admin: bukan "Belum akt
     // Password pilihan pemiliknya sendiri, jadi dihitung sudah ditetapkan sejak mendaftar.
     expect($user->password_set_at)->not->toBeNull();
 
+    // Pendaftaran tadi menulis hash password pendaftar ke sesi tes (listener Login). Ganti pengguna lewat actingAs
+    // tidak memicu event Login, jadi sesi dikosongkan dulu supaya super-admin tidak dianggap berganti password.
     auth()->forgetGuards();
+    $this->flushSession();
     $this->actingAs($this->super)->patchJson(route('admin.user.update-role', $user->id), ['role' => 'admin'])
         ->assertOk();
 

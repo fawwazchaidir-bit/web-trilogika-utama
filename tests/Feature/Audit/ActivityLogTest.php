@@ -194,17 +194,20 @@ test('ubah role tercatat dengan role lama dan baru, hapus user tercatat', functi
     expect(Activity::where('event', 'user_dihapus')->where('subject_id', $this->alumni->id)->exists())->toBeTrue();
 });
 
-test('publish e-sertifikat dan reset password alumni tercatat tanpa password', function () {
+test('reset password alumni tercatat sebagai link terkirim, tanpa password atau token', function () {
+    \Illuminate\Support\Facades\Notification::fake();
     $this->actingAs($this->superAdmin);
 
     $response = $this->postJson(route('admin.alumni.reset-password', $this->alumni->id))->assertOk();
-    $baru = $response->json('password'); // perilaku lama; PR reset password menghilangkannya
 
+    expect($response->json())->not->toHaveKey('password');
+
+    $log = Activity::where('event', 'reset_password_dikirim')->where('subject_id', $this->alumni->id)->firstOrFail();
     $semua = DB::table('activity_log')->get()->map(fn ($r) => json_encode($r))->implode('');
-    expect(Activity::where('event', 'reset_password_alumni')->where('subject_id', $this->alumni->id)->exists())->toBeTrue();
-    if ($baru) {
-        expect($semua)->not->toContain($baru);
-    }
+
+    expect($log->causer_id)->toBe($this->superAdmin->id)
+        ->and($semua)->not->toContain('token')
+        ->and($semua)->not->toContain('/reset-password/');
 });
 
 // ---- halaman log --------------------------------------------------------------------------------------

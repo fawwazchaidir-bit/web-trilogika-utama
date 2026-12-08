@@ -20,6 +20,7 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -29,6 +30,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -283,22 +285,27 @@ test('config activitylog yang hilang (config:cache lama) dipulihkan dari berkas 
 
     expect(Setting::where('key', 'sertifikat_pejabat_nama')->value('value'))->toBe('Pejabat Cache Lama')
         ->and(Activity::where('event', 'created')->where('subject_type', Setting::class)->count())->toBe(1)
-        ->and(Activity::where('event', 'reset_password_alumni')->count())->toBe(1)
+        ->and(Activity::where('event', 'reset_password_dikirim')->count())->toBe(1)
         ->and($penangkap->laporan)->toBe([]);
 });
 
 // ---- aksi bisnis administrator ------------------------------------------------------------------------
 
-test('admin mereset password alumni tetap berhasil dan password benar-benar berganti walau log gagal', function (string $mode) {
+// PR-C (#41): reset password alumni oleh admin tidak lagi membuat password baru, melainkan mengirim LINK reset ke
+// email pemilik akun. Aksi bisnisnya kini "link terkirim"; kontrak PR-A yang diuji tetap sama: log yang gagal ditulis
+// tidak boleh menggagalkannya (dan tidak boleh membuat link yang sudah dikirim terlihat gagal bagi admin).
+test('admin mengirim link reset password alumni tetap berhasil dan link benar-benar terkirim walau log gagal', function (string $mode) {
+    Notification::fake();
     $this->actingAs($this->super);
     $penangkap = tangkapLaporan();
     rusakkanLog($mode);
 
     $res = $this->postJson(route('admin.alumni.reset-password', $this->alumni->id))->assertOk()->assertJson(['success' => true]);
 
-    expect(Hash::check('PasswordLamaAlumni1', $this->alumni->fresh()->password))->toBeFalse();
-    expect(Hash::check($res->json('password'), $this->alumni->fresh()->password))->toBeTrue();
-    expect($penangkap->laporan)->not->toBe([]);
+    Notification::assertSentTo($this->alumni, ResetPassword::class);
+    expect($res->json())->not->toHaveKey('password')
+        ->and(Hash::check('PasswordLamaAlumni1', $this->alumni->fresh()->password))->toBeTrue()
+        ->and($penangkap->laporan)->not->toBe([]);
 })->with('cara log gagal');
 
 // PR-B (#40): form kelola user hanya mengubah nama/email; field password diabaikan (ada tombol reset khusus).

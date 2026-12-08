@@ -292,11 +292,13 @@ tidak bisa mengaktifkan akunnya. Sebelum deploy:
 3. Pasang **SPF** dan **DKIM** untuk domain pengirim di cPanel (Email Deliverability). Tanpa itu email undangan sering masuk Spam.
 4. Fallback bila email tetap bermasalah, **berbeda per role** (pesan peringatan setelah Tambah User menyebut tombol yang sesuai):
    - staf (admin/super-admin): tombol **Salin Link Undangan** atau **Kirim Ulang Undangan** di daftar user (link tampil sekali, berlaku 24 jam);
-   - alumni/guest: pesan menyuruh memperbaiki SMTP lalu meminta pemilik akun mengatur password sendiri lewat **Lupa Password** di halaman
-     login. Pesan ini sengaja tidak menyebut tombol "Salin Link Reset" (tombol itu baru datang bersama PR-C), jadi pesannya benar
-     walau PR-B live lebih dulu dan **urutan deploy PR-B lalu PR-C tidak perlu tanpa jeda** untuk hal ini. Setelah PR-C live, tombol
-     Salin Link Reset / Kirim Link Reset di baris alumni/guest menjadi jalan pintas tambahan. Halaman "Link undangan ini sudah tidak berlaku"
-     (sama untuk semua role) tidak menjanjikan tombol khusus staf: arahannya netral, "hubungi administrator untuk meminta undangan baru".
+   - alumni/guest, **setelah PR-C live**: tombol **Salin Link Reset** (ikon tautan) di baris user itu (link tampil sekali, berlaku 60 menit). Pesan
+     peringatan menunjuk tombol ini karena link dibuat tanpa mengirim email, jadi tetap jalan saat SMTP mati. **Lupa Password** hanya jalur kedua
+     (pemilik akun mengatur password sendiri setelah SMTP pulih), sebab ia butuh SMTP yang sama dengan yang baru gagal;
+   - alumni/guest, **bila PR-B live lebih dulu dari PR-C**: tombol Salin Link Reset belum ada, jadi pesan versi PR-B hanya menyuruh memperbaiki SMTP lalu
+     meminta pemilik akun memakai **Lupa Password**. Pesan itu sengaja tidak menyebut tombol yang belum ada, sehingga **urutan deploy PR-B lalu PR-C
+     tidak perlu tanpa jeda** untuk hal ini. Halaman "Link undangan ini sudah tidak berlaku" (sama untuk semua role) tidak menjanjikan tombol khusus
+     staf: arahannya netral, "hubungi administrator untuk meminta undangan baru".
 
 ### B.1 Migrasi (aditif; jalankan SEBELUM kode baru aktif)
 
@@ -316,7 +318,8 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
 - `/admin/user` sebagai super-admin: muncul kolom **Status** (Aktif / Belum aktivasi / Ter-suspend). Admin lama harus berstatus **Aktif**.
 - Tambah user uji (role `admin`, email Anda sendiri): email "Undangan Admin Trilogika Edutama" tiba, tombol **Atur Password** membuka halaman set password, setelah itu bisa login. Hapus akun uji sesudahnya.
 - Pesan gagal-email (uji di staging dengan SMTP dimatikan, atau lewat tes `KelolaAdminTest`): Tambah User role `admin`/`super-admin` menyebut
-  "Salin Link Undangan" dan "Kirim Ulang Undangan"; role `alumni`/`guest` menyebut SMTP dan "Lupa Password" (bukan tombol). Akunnya tetap dibuat.
+  "Salin Link Undangan" dan "Kirim Ulang Undangan"; role `alumni`/`guest` menyebut tombol "Salin Link Reset" (setelah PR-C live; tombolnya benar-benar ada di baris akun baru itu
+  dan jalan saat SMTP mati) dan "Lupa Password" sebagai jalur kedua. Sebelum PR-C live, pesan alumni/guest hanya menyebut SMTP dan "Lupa Password". Akunnya tetap dibuat.
 - **Link undangan mati setelah password diatur (uji sekali):** undang akun uji (email Anda sendiri), JANGAN klik tombol di email. Buka
   "Lupa Password" untuk email itu dan selesaikan reset dari email kedua. Lalu buka lagi link dari email pertama: harus tampil
   "Link undangan ini sudah tidak berlaku" tanpa form. Hapus akun uji sesudahnya.
@@ -376,3 +379,52 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
 Rollback kode aman. Kolom/tabel baru boleh dibiarkan. Jika harus kembali: `php artisan migrate:rollback --step=2` (hanya bila PR-C belum
 dipasang). Ingat: setelah rollback, akun ter-suspend bisa login lagi; aktifkan kembali lewat database bila perlu
 (`UPDATE users SET suspended_at = NULL`).
+
+---
+
+## PR-C: Reset password aman
+
+PR ini ditumpuk di atas PR-B (memakai `password_set_at`, `isSuspended()`, dan pola link sekali tampil). Setelah PR-B merge, ganti base PR-C ke `main` sebelum merge.
+**Tidak ada migrasi baru di PR-C.**
+
+### C.0 Syarat sebelum live
+
+1. **SMTP produksi sudah jalan** (lihat B.0). Reset password mandiri dan tombol "Kirim link reset" sama-sama bergantung pada email.
+2. `php artisan config:clear && php artisan route:clear && php artisan view:clear && php artisan cache:clear`
+   (route baru, berkas bahasa baru `lang/`, view email baru di `resources/views/vendor/mail`).
+3. Pastikan `lang/id/*.php`, `lang/id.json`, dan `resources/views/vendor/mail/html/header.blade.php` ikut terunggah.
+4. **Throttle memakai IP.** Bila situs di belakang proxy/Cloudflare, `TRUSTED_PROXIES` harus benar (lihat A.1). Kalau tidak, semua pengunjung dianggap satu IP dan jatah 5 percobaan/menit habis bersama.
+
+### C.1 Yang berubah untuk pengguna
+
+- **Lupa password:** respons selalu "Jika email terdaftar, link reset sudah kami kirim." (email terdaftar atau tidak, ter-suspend atau tidak). Pengiriman dilakukan setelah respons dikirim, jadi waktu respons juga tidak membocorkan. Maksimal 5 permintaan/menit/IP (`forgot-password` dan `reset-password` punya jatah terpisah); kelebihan dibalas 429.
+- **Email dan halaman reset berbahasa Indonesia**, header email memakai logo Trilogika (`public/image/te-logo-1.png`). Pesan login (`auth.failed`, `auth.throttle`) dan validasi akun (wajib diisi, konfirmasi, min/max, aturan password) juga Indonesia. Terjemahan validasi bersifat sebagian; kunci lain tetap bahasa Inggris sampai ditambahkan di `lang/id/validation.php`.
+- **Aturan password baru (daftar, reset lewat link, aktivasi undangan, ganti password di Profil, dan ganti password di Pengaturan alumni):** minimal 8 karakter, mengandung huruf dan angka, dan bukan password bocor/umum (`password`, `password123`, tiga password bawaan lama, `trilogika123`, dst. di `App\Support\LeakedDefaultPasswords`). Daftar itu juga menolak pola kata umum/nama lembaga + angka atau simbol di belakang, apa pun kapitalnya, mis. `Trilogika2026`, `Qwerty12345`, `P@ssw0rd!`; termasuk varian leetspeak (`P4ssword`, `Pa55word123`), nama peran (`Alumni2026`), pola papan ketik (`1q2w3e4r`) dan potongan lurus baris papan ketik sepanjang 5 huruf atau lebih (`Qwertyui1`), kata umum yang disambung (`Superpassword1`, `Ilovealumni1`, `Admin@Trilogika1`, `Welcome-to-Trilogika-1`; paling banyak empat kata, sedikitnya satu kata dasar), dan password yang hanya 1-2 huruf dengan deretan angka (`Aa123456`, `12345678a`); frasa panjang yang kebetulan memuat kata umum tetap diterima. Daftarnya dikurasi, bukan jaminan: minimal 8 karakter sengaja tidak dinaikkan (sesuai spesifikasi); bila ingin lebih ketat, naikkan `Password::min()` di `AppServiceProvider`. Semua form memakai satu sumber aturan (`Password::defaults()` di `AppServiceProvider`); form Pengaturan alumni dulu hanya `min:8` sehingga `password123` lolos, kini sama dengan form lain. Pengecekan lokal, tanpa layanan luar. **Password lama pengguna tidak diperiksa ulang**; aturan berlaku saat password dibuat/diganti. Password acak buatan sistem (undangan, akun alumni baru) tidak melewati aturan ini. Pesan penolakan password umum berbahasa Indonesia dan menyebut alasannya (terlalu umum, mudah ditebak) beserta arahannya (kunci `validation.password.leaked` di `lang/id/validation.php`); tampil di kelima form dan dikunci oleh `tests/Feature/Auth/PesanPasswordUmumTest.php`.
+- **Tombol "Kirim Link Reset Password" (ikon kunci)** dan **"Salin Link Reset"** di daftar user: super-admin untuk semua akun, admin biasa hanya alumni/guest. Admin tidak membuat dan tidak melihat password. Akun ter-suspend atau belum aktivasi tidak ditawari (ada tombol Aktifkan / Kirim Ulang Undangan).
+- **Reset alumni** (halaman Kode Referral) sekarang mengirim link ke email alumni; modal "Password Baru" dihapus.
+- **Tidak ada layar admin yang menampilkan password sebagai teks.** Hasil penyapuan seluruh view dan controller; tiga tempat yang dulu menampilkan password kini diganti:
+  - **Jadikan Alumni** (halaman Pendaftar Program dan Pendaftar Webinar): akun baru dibuat dengan password acak 40 karakter yang tidak pernah ditampilkan atau dikirim. Alumni langsung menerima **email undangan** (tombol "Atur Password", berlaku 24 jam) dan mengatur passwordnya sendiri. Modal "Alumni Berhasil Dibuat!" kini hanya berisi email dan status undangan. **Bila email gagal terkirim**, modal menampilkan **link atur password** (token kedaluwarsa, bukan password) beserta tombol "Copy Pesan Siap Kirim"; link hanya tampil sekali dan dihapus dari halaman saat modal ditutup. Respons JSON tidak lagi memuat kunci `password` (dulu password 8 karakter). Tercatat di log: `user_dibuat`, `undangan_dikirim` atau `undangan_gagal_dikirim` + `undangan_link_disalin`, tanpa URL/token.
+  - **Buat Kode Referral dengan akun alumni baru**: pesan sukses dulu memuat "Email: ... | Password: ..." (tampil di toast dan banner). Kini akun baru diundang lewat email yang sama; bila email gagal, pesan menunjuk tombol "Salin Link Reset" di Daftar User.
+  - **LMS Enrollment** (kredensial user LMS): password dibuat dan dikelola sistem LMS sehingga **tetap harus sampai ke peserta**, tetapi sekarang tampil **tersamar** (titik-titik, tombol mata untuk melihat, tombol Copy tetap berfungsi). Baris teks polos "Password: ..." dihapus. Kredensial hanya hidup di flash sesi untuk satu tampilan (muat ulang = hilang), halaman itu dikirim dengan `Cache-Control: no-store` supaya tidak muncul lagi lewat tombol kembali, dan kredensial tidak masuk log aplikasi maupun log aktivitas.
+  - Penjaga regresi: `tests/Feature/Security/LayarPasswordTeksTest.php` memindai semua view dan controller (tidak boleh ada input teks bernama/ber-id password, teks "Password: {{ }}", respons JSON berisi `password`, atau pesan yang menempelkan password) dan `LayarPasswordBrowserTest.php` memeriksa tampilannya di Chromium.
+  - Di luar layar web (sengaja tidak diubah): perintah konsol `users:audit-default-passwords --rotate` dan `UserSeeder` mencetak password acak **sekali** ke terminal operator server.
+- **Reset password LMS**: password tetap dibuat sistem LMS, tetapi sekarang tampil tersamar (lihat di atas) dan log dipastikan tidak memuat `credentials`.
+- **Sesi lama putus** setelah password berubah (reset mandiri, reset lewat link, ganti password di profil, atau di pengaturan alumni): middleware `auth.session` dipasang di grup admin, alumni, dashboard, dan route login lainnya (verifikasi email, konfirmasi password, ganti password, logout). Tidak ada logout massal saat deploy: hash password di sesi baru disimpan pada request pertama setelah deploy. Yang terputus hanya sesi yang hash password-nya sudah tidak cocok dengan password akun. Hash password kini juga dicatat ke sesi pada saat login (`App\Listeners\CatatHashPasswordDiSesi`, event `Login`), jadi perangkat yang sudah login tetapi belum sempat membuka halaman terlindungi pun ikut terputus ketika pemilik mengganti password di perangkat lain; dulu perangkat seperti itu lolos karena hash yang dicatat pertama kali adalah hash password BARU. Pengecualian yang tersisa hanya sesi yang sudah login sebelum deploy dan belum membuka halaman apa pun sejak itu (hash-nya tercatat pada request pertama setelah deploy).
+- **Pemilik akun yang sedang ganti password tidak ikut terlempar** (profil dan pengaturan alumni, lewat `App\Support\GantiPasswordAktif`): hash di sesi perangkat ini diperbarui eksplisit, `remember_token` dirotasi, dan cookie "Ingat saya" perangkat ini dibuat ulang dengan token + hash baru. Perangkat lain (sesi maupun cookie "Ingat saya" lama) putus. Sebelumnya admin yang mengganti password di profil langsung dilempar ke halaman login, karena `Auth::logoutOtherDevices()` mengubah hash password sekali lagi sedangkan hash di sesi ini tetap hash lama.
+
+### C.2 Verifikasi setelah deploy
+
+1. Dari halaman login, "Lupa password" dengan email Anda: email berbahasa Indonesia tiba (cek Inbox, bukan Spam), tombol membuka halaman berbahasa Indonesia, password baru dengan huruf dan angka diterima, `password123` ditolak.
+2. Ulangi dengan email yang tidak terdaftar: pesan di layar harus **identik**, dan tidak ada email.
+3. Tekan Kirim 6 kali berturut-turut dalam semenit: percobaan ke-6 mendapat halaman 429.
+4. Login dua peramban dengan akun yang sama (satu kali dengan "Ingat saya" dicentang); ganti password di peramban A (Profil): peramban A **tidak** dilempar ke login (klik menu lain 2-3 kali), peramban B diminta login ulang pada klik berikutnya. Ulangi dengan akun alumni lewat menu Pengaturan alumni. Terakhir tutup peramban A lalu buka lagi (sesi habis, cookie "Ingat saya" tersisa): tetap masuk.
+5. Super-admin: klik ikon kunci pada akun alumni uji, email link reset tiba; **tidak ada** layar yang menampilkan password.
+6. Super-admin, halaman Pendaftar Program: klik **Jadikan Alumni** pada peserta uji (email Anda sendiri): modal hanya menampilkan email dan "Email undangan sudah dikirim" (**tanpa kolom password**), email "Undangan Akun Trilogika Edutama" tiba, tombol **Atur Password** membuka halaman set password, setelah itu alumni bisa login. Ulangi di halaman Pendaftar Webinar.
+7. Matikan SMTP sementara (atau pakai email palsu di server uji) lalu **Jadikan Alumni** peserta lain: modal menampilkan peringatan "gagal terkirim" dan **link atur password**; tutup modal lalu buka lagi: link sudah hilang. Link itu bisa dibuka di peramban lain untuk mengatur password.
+8. Halaman **LMS Enrollment**: Enroll peserta uji (atau Reset Password): kotak password tampil **titik-titik**, ikon mata menampilkan/menyembunyikan, Copy menyalin password asli, dan **tidak ada** teks "Password: ..." di halaman. Muat ulang halaman: kredensial hilang. Tekan tombol kembali peramban setelah pindah halaman: kredensial tidak muncul lagi.
+9. Buat Kode Referral dengan "Buat Akun Affiliate Baru": pesan sukses tidak memuat password; alumni menerima email undangan.
+10. `/admin/activity-log`: baris `reset_password_dikirim` (pelaku = admin, objek = akun target) dan `password_direset` (pelaku = pemilik akun) muncul, begitu pula `user_dibuat` dan `undangan_dikirim` untuk alumni baru, tanpa token, URL, atau password pada detail.
+
+### C.3 Rollback
+
+Rollback kode aman (tanpa migrasi). Efek samping: pesan dan email kembali ke bahasa Inggris, dan aturan password kembali ke bawaan Laravel.

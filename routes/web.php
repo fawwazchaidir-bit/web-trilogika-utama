@@ -103,9 +103,9 @@ Route::post('/api/promo-code/validate', PromoCodeValidationController::class)->m
 Route::get('auth/{provider}', [SocialiteController::class, 'redirectToProvider'])->middleware('noindex')->whereIn('provider', ['google']);
 Route::get('auth/{provider}/callback', [SocialiteController::class, 'handleProvideCallback'])->middleware('noindex')->whereIn('provider', ['google']);
 
-Route::get('/dashboard', [DashboardController::class, 'index'])->middleware(['noindex', 'auth', 'verified'])->name('dashboard');
+Route::get('/dashboard', [DashboardController::class, 'index'])->middleware(['noindex', 'auth', 'auth.session', 'verified'])->name('dashboard');
 
-Route::middleware(['noindex', 'auth'])->group(function () {
+Route::middleware(['noindex', 'auth', 'auth.session'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
@@ -136,7 +136,7 @@ Route::middleware(['noindex', 'auth'])->group(function () {
 | Urutan pendaftaran dipertahankan: route statis harus lebih dulu dari
 | resource yang punya segmen {param} di posisi yang sama.
 */
-Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'role:admin|super-admin'])->group(function () {
+Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.session', 'role:admin|super-admin'])->group(function () {
     Route::resource('card', CardController::class);
 
     // FilePond image upload for program content.
@@ -190,6 +190,9 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'role:adm
     Route::resource('unit-kompetensi', UnitKompetensiController::class)->except('index');
 
     Route::get('get-user', [UserController::class, 'getUsers'])->name('user.data');
+    // Reset password oleh admin: super-admin untuk semua akun, admin biasa hanya alumni/guest (UserPolicy@resetPassword).
+    Route::post('user/{user}/send-reset-link', [UserController::class, 'sendResetLink'])->middleware('throttle:10,1,user-reset-link')->name('user.send-reset-link');
+    Route::post('user/{user}/copy-reset-link', [UserController::class, 'copyResetLink'])->middleware('throttle:10,1,user-reset-copy')->name('user.copy-reset-link');
     Route::resource('user', UserController::class);
 
     Route::resource('partner', PartnerController::class)->except(['show']);
@@ -301,7 +304,7 @@ if (app()->environment('local')) {
 }
 
 // Alumni Dashboard Routes
-Route::prefix('alumni')->middleware(['noindex', 'auth', 'role:alumni'])->name('alumni.')->group(function () {
+Route::prefix('alumni')->middleware(['noindex', 'auth', 'auth.session', 'role:alumni'])->name('alumni.')->group(function () {
     Route::get('/', [AlumniController::class, 'dashboard'])->name('dashboard');
     Route::get('/settings', [AlumniController::class, 'settings'])->name('settings');
     Route::put('/update-password', [AlumniController::class, 'updatePassword'])->name('update-password');

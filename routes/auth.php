@@ -27,17 +27,22 @@ Route::middleware('guest')->group(function () {
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');
 
+    // Throttle per IP, dengan counter terpisah untuk tiap route (argumen ketiga = prefix).
     Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])
+        ->middleware('throttle:5,1,forgot-password')
         ->name('password.email');
 
     Route::get('reset-password/{token}', [NewPasswordController::class, 'create'])
         ->name('password.reset');
 
     Route::post('reset-password', [NewPasswordController::class, 'store'])
+        ->middleware('throttle:5,1,reset-password')
         ->name('password.store');
 });
 
-Route::middleware('auth')->group(function () {
+// auth.session: sesi yang dibuat dengan password lama (perangkat lain) ditolak juga di sini, bukan hanya di area
+// admin/alumni. Tanpa itu sesi basi masih bisa mengganti password (PUT /password) bila tahu password barunya.
+Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::get('verify-email', EmailVerificationPromptController::class)
         ->name('verification.notice');
 

@@ -80,4 +80,17 @@ class UserPolicy
 
         return ! $target->isLastActiveSuperAdmin();
     }
+
+    /**
+     * Mengirim link reset password: super-admin untuk semua akun; admin biasa hanya untuk
+     * akun non-staf (alumni/guest). Admin tidak pernah membuat atau melihat password.
+     */
+    public function resetPassword(User $actor, User $target): bool
+    {
+        if ($actor->hasRole('super-admin')) {
+            return true;
+        }
+
+        return $actor->hasRole('admin') && ! $target->hasAnyRole(User::STAFF_ROLES);
+    }
 }

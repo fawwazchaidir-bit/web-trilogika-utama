@@ -132,8 +132,8 @@
                                     <input type="email" name="email" class="form-control" id="edit_email" required>
                                 </div>
                                 <div class="alert alert-light-secondary mb-0">
-                                    Password tidak diubah dari sini. Untuk mengatur ulang password gunakan tombol
-                                    reset khusus (tersedia di pembaruan berikutnya).
+                                    Password tidak diubah dari sini. Untuk mengatur ulang password, gunakan tombol
+                                    <strong>Kirim Link Reset Password</strong> (ikon kunci) di daftar user.
                                 </div>
                             </div>
                             <div class="modal-footer">
@@ -193,24 +193,25 @@
         </div>
     @endif
 
-    @if($isSuperAdmin)
-        {{-- Modal Link Undangan (fallback bila email gagal) --}}
-        <div class="modal fade" id="modal-invite-link" tabindex="-1" aria-hidden="true">
+    @if($isSuperAdmin || $isAdmin)
+        {{-- Modal link sekali tampil (undangan/reset password): fallback bila email gagal --}}
+        <div class="modal fade" id="modal-action-link" tabindex="-1" aria-hidden="true">
             <div class="modal-dialog modal-dialog-centered">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title">Link Undangan <span id="invite-link-name"></span></h5>
+                        <h5 class="modal-title"><span id="action-link-title">Link</span> <span id="action-link-name"></span></h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
                         <p class="mb-2">Kirim link ini lewat kanal pribadi yang aman. Link hanya tampil <strong>sekali</strong>,
-                            berlaku <span id="invite-link-expire">24 jam</span>, dan hanya untuk mengatur password
-                            (bukan password itu sendiri). Membuat link baru mencabut link sebelumnya.</p>
-                        <input type="text" id="invite-link-url" class="form-control" readonly>
+                            berlaku <span id="action-link-expire">24 jam</span>, dan hanya untuk mengatur password
+                            (bukan password itu sendiri). Membuat link baru mencabut link sebelumnya.
+                            Jangan bagikan di tempat umum.</p>
+                        <input type="text" id="action-link-url" class="form-control" readonly>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-light-secondary" data-bs-dismiss="modal">Tutup</button>
-                        <button type="button" class="btn btn-primary" id="btn-copy-invite-link">Salin Link</button>
+                        <button type="button" class="btn btn-primary" id="btn-copy-action-link">Salin Link</button>
                     </div>
                 </div>
             </div>
@@ -352,7 +353,7 @@
                 });
             @endif
 
-            @if($isSuperAdmin)
+            @if($isSuperAdmin || $isAdmin)
                 var csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
 
                 function toast(text, ok) {
@@ -382,6 +383,40 @@
                     }).catch(function () { toast('Terjadi kesalahan jaringan.', false); });
                 }
 
+                function tampilkanLink(judul, nama, r) {
+                    if (!r.ok) { toast(r.body.message || r.body.error || 'Gagal membuat link.', false); return; }
+                    $('#action-link-title').text(judul);
+                    $('#action-link-name').text('— ' + nama);
+                    var mnt = r.body.expires_in_minutes || 60;
+                    $('#action-link-expire').text(mnt >= 120 ? Math.round(mnt / 60) + ' jam' : mnt + ' menit');
+                    $('#action-link-url').val(r.body.url);
+                    $('#modal-action-link').modal('show');
+                }
+
+                // Kirim link reset password ke email pemilik akun (admin tidak membuat/melihat password).
+                $('body').on('click', '.btn-send-reset', function () {
+                    var id = $(this).data('id'), nama = $(this).data('name');
+                    jalankan('/admin/user/' + id + '/send-reset-link',
+                        'Kirim link reset password ke ' + nama + '? Link berlaku 60 menit; link reset sebelumnya tidak berlaku lagi.');
+                });
+                $('body').on('click', '.btn-reset-link', function () {
+                    var id = $(this).data('id'), nama = $(this).data('name');
+                    if (!confirm('Buat link reset untuk ' + nama + '? Link sebelumnya tidak berlaku lagi dan hanya tampil sekali.')) { return; }
+                    aksiUser('/admin/user/' + id + '/copy-reset-link').then(function (r) {
+                        tampilkanLink('Link Reset Password', nama, r);
+                    }).catch(function () { toast('Terjadi kesalahan jaringan.', false); });
+                });
+                $('#btn-copy-action-link').on('click', function () {
+                    var el = document.getElementById('action-link-url');
+                    el.select();
+                    (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.resolve(document.execCommand('copy')))
+                        .then(function () { toast('Link disalin.', true); });
+                });
+                // Link tidak tersisa di DOM setelah modal ditutup.
+                $('#modal-action-link').on('hidden.bs.modal', function () { $('#action-link-url').val(''); });
+            @endif
+
+            @if($isSuperAdmin)
                 $('body').on('click', '.btn-suspend-user', function () {
                     var id = $(this).data('id'), nama = $(this).data('name');
                     jalankan('/admin/user/' + id + '/suspend',
@@ -399,21 +434,9 @@
                     var id = $(this).data('id'), nama = $(this).data('name');
                     if (!confirm('Buat link undangan untuk ' + nama + '? Link sebelumnya tidak berlaku lagi dan hanya tampil sekali.')) { return; }
                     aksiUser('/admin/user/' + id + '/invitation-link').then(function (r) {
-                        if (!r.ok) { toast(r.body.message || r.body.error || 'Gagal membuat link.', false); return; }
-                        $('#invite-link-name').text('— ' + nama);
-                        $('#invite-link-expire').text(Math.round((r.body.expires_in_minutes || 1440) / 60) + ' jam');
-                        $('#invite-link-url').val(r.body.url);
-                        $('#modal-invite-link').modal('show');
+                        tampilkanLink('Link Undangan', nama, r);
                     }).catch(function () { toast('Terjadi kesalahan jaringan.', false); });
                 });
-                $('#btn-copy-invite-link').on('click', function () {
-                    var el = document.getElementById('invite-link-url');
-                    el.select();
-                    (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.resolve(document.execCommand('copy')))
-                        .then(function () { toast('Link disalin.', true); });
-                });
-                // Link tidak tersisa di DOM setelah modal ditutup.
-                $('#modal-invite-link').on('hidden.bs.modal', function () { $('#invite-link-url').val(''); });
 
                 window.deleteUser = function (id) {
                     if (!confirm('Hapus permanen user ini? Hanya akun tanpa riwayat data yang bisa dihapus; selain itu gunakan Suspend.')) { return; }
