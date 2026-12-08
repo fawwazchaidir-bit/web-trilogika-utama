@@ -352,11 +352,11 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
   membuat kedua permintaan antre di kunci yang sama. DELETE ganda ke akun yang sama: yang kedua dijawab 404 "Akun ini sudah tidak ada ..." dan hanya satu baris `user_dihapus`.
   SQLite (tes otomatis) tidak punya kunci baris, jadi balapan sungguhan tidak ikut diuji di CI; tes otomatis menjaga bentuk kuerinya (satu SELECT, `FOR UPDATE`, pernyataan pertama transaksi)
   dan jalur penolakan 422.
-- Admin biasa tidak bisa lagi menghapus user atau menyunting admin/super-admin lain. **Keputusan produk, mohon dikonfirmasi pemilik.** Rinciannya terhadap `main`:
-  **hapus permanen**: tombolnya memang sudah tersembunyi untuk admin biasa, yang kini ditutup adalah jalur langsung (`DELETE /admin/user/{id}` dulu lolos policy untuk akun non-super-admin, kini 403);
-  **Edit nama/email akun admin lain**: tombol Edit dulu tampil untuk admin biasa dan kini hilang, supaya admin biasa tidak bisa mengganti email admin lain lalu mengambil alih akunnya lewat Lupa Password;
-  **Ubah Role**: tidak berubah (rutenya sudah khusus super-admin di `main`, tombolnya dulu tampil tetapi dijawab 403). Bila admin biasa harus boleh menghapus akun alumni/guest,
-  ubah `UserPolicy::delete` dan tampilkan tombolnya; selebihnya tidak ada tindakan.
+- Admin biasa tidak bisa menghapus user dan tidak bisa menyunting akun admin/super-admin lain. **Sudah diputuskan pemilik (8 Desember 2026): admin biasa tidak boleh menyunting akun admin lain.** Rinciannya terhadap `main`:
+  **Edit nama/email akun admin lain**: tombol Edit dulu tampil untuk admin biasa dan kini hilang. Alasannya keamanan: admin biasa yang bisa mengganti email admin lain dapat mengambil alih akunnya lewat Lupa Password;
+  **hapus permanen**: tombolnya memang sudah tersembunyi untuk admin biasa, yang kini ditutup adalah jalur langsung (`DELETE /admin/user/{id}` dulu lolos policy untuk akun non-super-admin, kini 403). Bila admin biasa kelak harus boleh menghapus akun alumni/guest,
+  ubah `UserPolicy::delete` dan tampilkan tombolnya di `UserController@index`;
+  **Ubah Role**: tidak berubah (rutenya sudah khusus super-admin di `main`, tombolnya dulu tampil tetapi dijawab 403). Admin biasa tetap boleh menyunting akun alumni/guest.
 - **Link undangan hanya hidup sampai password akun ditetapkan, lewat jalur apa pun** (link undangan itu sendiri, Lupa Password, ganti password di
   profil, link reset dari super-admin, tinker/command). Pencabutan dipasang di model `User` (event `updated`), jadi berlaku untuk semua jalur.
   Token undangan dan token Lupa Password atas email itu juga dicabut saat **email diganti**, akun **di-suspend**, atau akun **dihapus**.
