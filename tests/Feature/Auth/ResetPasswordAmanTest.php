@@ -101,6 +101,24 @@ test('email terdaftar dan tidak terdaftar mendapat respons yang identik', functi
     Notification::assertCount(1);
 });
 
+test('pengiriman link reset hanya jalan sekali: request berikutnya pada instance aplikasi yang sama tidak mengirim ulang', function () {
+    // Callback "setelah respons" didaftarkan ke container dan TIDAK dibuang setelah dijalankan. Di tes (satu instance
+    // aplikasi untuk banyak request) callback lama ikut jalan lagi saat request berikutnya selesai, lalu membuat token
+    // baru yang tidak diminta siapa pun. Itu persis yang merusak tes pencabutan token lupa-password saat password
+    // diganti lewat profil (PUT /password) setelah tumpukan PR digabung.
+    Notification::fake();
+
+    $this->post('/forgot-password', ['email' => $this->alumni->email]);
+    expect(DB::table('password_reset_tokens')->where('email', $this->alumni->email)->exists())->toBeTrue();
+
+    // Token dicabut (mis. password diganti), lalu request lain dilayani pada instance aplikasi yang sama.
+    DB::table('password_reset_tokens')->where('email', $this->alumni->email)->delete();
+    $this->get('/login');
+
+    expect(DB::table('password_reset_tokens')->where('email', $this->alumni->email)->exists())->toBeFalse();
+    Notification::assertSentToTimes($this->alumni, ResetPassword::class, 1);
+});
+
 test('email format salah tetap ditolak validasi tanpa membocorkan apa pun tentang akun', function () {
     $this->post('/forgot-password', ['email' => 'bukan-email'])->assertSessionHasErrors('email');
 });

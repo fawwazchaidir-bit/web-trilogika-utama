@@ -37,7 +37,20 @@ class PasswordResetLinkController extends Controller
 
         $email = (string) $request->input('email');
 
-        dispatch(function () use ($email) {
+        // Callback "setelah respons" disimpan container dan tidak dibuang usai dijalankan. Pada proses yang melayani
+        // beberapa request dengan satu instance aplikasi (tes, bukan produksi PHP-FPM) callback lama ikut jalan lagi
+        // saat request berikutnya selesai: token baru terbit tanpa ada yang meminta, bahkan setelah token dicabut
+        // karena password diganti. Penanda ini menjamin satu permintaan lupa-password hanya diproses satu kali.
+        // Sengaja memakai terminating() langsung, bukan dispatch()->afterResponse(): closure di dispatch()
+        // diserialisasi antrean sync, sehingga penanda by-reference-nya hilang dan tidak mencegah apa pun.
+        $sudahDiproses = false;
+
+        app()->terminating(function () use ($email, &$sudahDiproses) {
+            if ($sudahDiproses) {
+                return;
+            }
+            $sudahDiproses = true;
+
             $akun = User::where('email', $email)->first();
 
             // Akun ter-suspend tidak dikirimi email. Staf yang belum aktivasi tetap boleh (undangan
@@ -50,7 +63,7 @@ class PasswordResetLinkController extends Controller
                     report($e);
                 }
             }
-        })->afterResponse();
+        });
 
         return back()->with('status', __('passwords.sent'));
     }
