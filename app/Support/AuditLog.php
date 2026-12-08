@@ -16,10 +16,35 @@ use Spatie\Activitylog\Models\Activity;
  */
 final class AuditLog
 {
-    /** Nama kunci yang tidak boleh masuk log (tanpa membedakan huruf besar/kecil, di seluruh kedalaman array). */
-    public const SENSITIVE_KEY_PATTERN = '/(password|passwd|secret|token|api[_-]?key|server[_-]?key|client[_-]?key|credential)/i';
+    /**
+     * Nama kunci yang tidak boleh masuk log atau tampil di halaman log (tanpa membedakan huruf besar/kecil, di seluruh
+     * kedalaman array): rahasia/kredensial, serta data pribadi pendaftar (alamat, no. HP, NIK/KTP).
+     *
+     * Singkatan pendek (nik, hp, dsn, salt, otp) hanya cocok sebagai kata utuh supaya tidak ikut menyamarkan kunci
+     * yang sah seperti "unik", "teknik", atau "php". "email" sengaja TIDAK termasuk: log login memerlukannya.
+     */
+    public const SENSITIVE_KEY_PATTERN = '/(password|passwd|secret|token|api[_-]?key|server[_-]?key|client[_-]?key|credential'
+        .'|alamat|domisili|lahir|telepon|telp|phone|whatsapp|no[_-]?hp|nomor[_-]?hp|ktp'
+        .'|signature|authorization|bearer|cookie|session|private|cvv|card[_-]?number'
+        .'|midtrans[_-]?(response|payload|notification)'
+        .'|(?<![a-z])(?:nik|hp|dsn|salt|otp)(?![a-z]))/i';
 
-    /** Pengganti nilai pada kunci Setting yang sensitif. */
+    /**
+     * Daftar putih kunci Setting yang NILAInya boleh dicatat di log. Kunci lain tetap tercatat (siapa mengubah apa,
+     * kapan), tetapi nilainya diganti HIDDEN.
+     *
+     * Sengaja daftar putih, bukan pola kata sensitif: nilai Setting berupa teks bebas dan nama kuncinya bebas pula
+     * ("kunci_rahasia_bayar", "sandi_smtp" lolos dari pola berbahasa Inggris). Kunci baru dianggap rahasia sampai
+     * seseorang mendaftarkannya di sini dengan sengaja, setelah memastikan nilainya bukan rahasia atau data pribadi.
+     * Pencocokan persis (huruf besar/kecil dibedakan): salah ketik gagal ke sisi aman, yaitu disembunyikan.
+     */
+    public const LOGGABLE_SETTING_KEYS = [
+        'sertifikat_pejabat_nama',
+        'sertifikat_pejabat_instansi',
+        'referral_cashback_percentage',
+    ];
+
+    /** Pengganti nilai yang disamarkan. */
     public const HIDDEN = '[disembunyikan]';
 
     /**
@@ -56,13 +81,13 @@ final class AuditLog
         $activity->user_agent = self::userAgent();
     }
 
-    /** Buang kunci sensitif dari $data secara rekursif. */
+    /** Buang kunci sensitif dari $data secara rekursif (sisi tulis: nilainya tidak pernah disimpan). */
     public static function sanitize(array $data): array
     {
         $clean = [];
 
         foreach ($data as $key => $value) {
-            if (is_string($key) && preg_match(self::SENSITIVE_KEY_PATTERN, $key)) {
+            if (self::isSensitiveKey($key)) {
                 continue;
             }
 
@@ -70,6 +95,72 @@ final class AuditLog
         }
 
         return $clean;
+    }
+
+    /**
+     * Samarkan nilai pada kunci sensitif secara rekursif (sisi baca: untuk baris lama atau kekeliruan di masa depan).
+     * Kuncinya dipertahankan supaya auditor tahu ada data yang disembunyikan; baris di database tidak diubah.
+     */
+    public static function mask(array $data): array
+    {
+        $masked = [];
+
+        foreach ($data as $key => $value) {
+            if (self::isSensitiveKey($key)) {
+                $masked[$key] = self::HIDDEN;
+
+                continue;
+            }
+
+            $masked[$key] = is_array($value) ? self::mask($value) : $value;
+        }
+
+        return $masked;
+    }
+
+    public static function isSensitiveKey(int|string $key): bool
+    {
+        return is_string($key) && preg_match(self::SENSITIVE_KEY_PATTERN, $key) === 1;
+    }
+
+    /** Apakah NILAI Setting dengan kunci ini boleh dicatat? Hanya kunci di daftar putih; kunci kosong tidak termasuk. */
+    public static function isLoggableSettingKey(string $key): bool
+    {
+        return in_array($key, self::LOGGABLE_SETTING_KEYS, true);
+    }
+
+    /**
+     * Ganti 'value' di kantong attributes dan old dengan HIDDEN kecuali SEMUA kunci Setting yang bisa dinilai terdaftar
+     * di daftar putih. Dipakai di dua sisi dengan aturan yang sama: sisi tulis (sebelum baris disimpan) dan sisi baca
+     * (baris lama dari versi awal fitur ini, atau yang disisipkan langsung ke tabel, tidak lolos daftar putih tulis).
+     *
+     * Kunci dikumpulkan dari $kunciLain (kunci Setting saat ini/sebelumnya, dari model atau relasi subject) dan dari
+     * properties itu sendiri. Pada log "updated" yang hanya mengubah value, properties tidak memuat kunci, jadi
+     * $kunciLain-lah satu-satunya sumber. Satu saja kunci yang tidak terdaftar menyembunyikan semuanya (mengganti nama
+     * kunci tidak boleh membuka nilai lama maupun baru), dan tanpa kunci yang bisa dinilai bawaannya aman: disembunyikan.
+     *
+     * @param  array<string, mixed>  $properties
+     * @param  array<int, mixed>  $kunciLain
+     * @return array<string, mixed>
+     */
+    public static function maskSettingValues(array $properties, array $kunciLain = []): array
+    {
+        $kunci = array_filter(
+            [...$kunciLain, $properties['attributes']['key'] ?? null, $properties['old']['key'] ?? null],
+            'is_string'
+        );
+
+        if ($kunci !== [] && collect($kunci)->every(fn (string $k) => self::isLoggableSettingKey($k))) {
+            return $properties;
+        }
+
+        foreach (['attributes', 'old'] as $kantong) {
+            if (isset($properties[$kantong]) && is_array($properties[$kantong]) && array_key_exists('value', $properties[$kantong])) {
+                $properties[$kantong]['value'] = self::HIDDEN;
+            }
+        }
+
+        return $properties;
     }
 
     public static function ip(): ?string

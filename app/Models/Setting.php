@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\AuditsChanges;
+use App\Support\AuditLog;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -17,23 +18,14 @@ class Setting extends Model
     }
 
     /**
-     * Setting yang kuncinya mengandung key/secret/token/password (kunci API, rahasia integrasi) tidak boleh
-     * menyimpan NILAInya di log: yang tercatat hanya bahwa kunci itu diubah.
+     * Nilai Setting hanya dicatat bila kuncinya ada di daftar putih (lihat AuditLog::LOGGABLE_SETTING_KEYS); untuk kunci
+     * lain, yang tercatat hanya bahwa kunci itu diubah. Kunci lama ikut diperiksa supaya mengganti nama kunci tidak
+     * membuka nilai lama maupun baru: satu saja kunci yang tidak terdaftar menyembunyikan seluruhnya.
      */
     protected function sanitizeAuditProperties(array $properties): array
     {
-        $key = (string) ($this->key ?? '');
-        if (! preg_match('/(key|secret|token|password)/i', $key)) {
-            return $properties;
-        }
-
-        foreach (['attributes', 'old'] as $bag) {
-            if (isset($properties[$bag]) && array_key_exists('value', $properties[$bag])) {
-                $properties[$bag]['value'] = \App\Support\AuditLog::HIDDEN;
-            }
-        }
-
-        return $properties;
+        // Aturannya satu tempat dengan sisi baca halaman Log Aktivitas (AuditLog::maskSettingValues).
+        return AuditLog::maskSettingValues($properties, [$this->key, $this->getOriginal('key')]);
     }
 
     protected $fillable = [
