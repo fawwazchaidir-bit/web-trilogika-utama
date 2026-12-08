@@ -587,7 +587,7 @@ test('404 asli lewat SDK sungguhan tetap dianggap belum ada transaksi dan pesana
 });
 
 // ---------------------------------------------------------------------
-// (a) Jejak audit di log level warning
+// (a) Jejak audit di Log Aktivitas (cadangan: log aplikasi level warning)
 // ---------------------------------------------------------------------
 
 test('daftar id dan order_id yang dibatalkan tercatat di Log Aktivitas beserta pelaku dan waktu', function () {
@@ -619,6 +619,48 @@ test('daftar id dan order_id yang dibatalkan tercatat di Log Aktivitas beserta p
 
     // Jejak sudah ada di Log Aktivitas, jadi log aplikasi tidak perlu menuliskannya lagi
     Log::shouldNotHaveReceived('warning', fn ($pesan) => str_contains((string) $pesan, 'ditandai batal massal'));
+});
+
+test('rincian jejak mencatat tiap hasil pengecekan, dan pelaku adalah yang diteruskan walau tidak ada yang sedang login', function () {
+    $batalMassal = tbmPesanan();                              // Midtrans: belum ada transaksi (404) -> dibatalkan massal
+    $batalMidtrans = tbmPesanan();                            // Midtrans: expire -> dibatalkan oleh sinkron
+    $lunas = tbmPesanan();                                    // Midtrans: settlement -> jadi lunas
+    $perluDicek = tbmPesanan();                               // Midtrans: authorize -> dilewati, perlu ditinjau
+    $gagalCek = tbmPesanan();                                 // Midtrans: error jaringan -> dilewati
+    $sisa1 = tbmPesanan();                                    // di luar batas per klik
+    $sisa2 = tbmPesanan();
+    tbmFakeMidtrans([
+        $batalMassal->order_id => null,
+        $batalMidtrans->order_id => ['transaction_status' => 'expire', 'gross_amount' => '1000000.00'],
+        $lunas->order_id => tbmSettlement(),
+        $perluDicek->order_id => ['transaction_status' => 'authorize', 'gross_amount' => '1000000.00'],
+        $gagalCek->order_id => new RuntimeException('CURL Error: Operation timed out'),
+    ]);
+    auth()->logout();
+
+    // Dipanggil langsung (seperti dari console atau job): pelakunya argumen, bukan user yang sedang login
+    $hasil = DashboardMetrics::tandaiBatalMenggantung($this->superAdmin, batas: 5);
+
+    expect($hasil)->toBe(['dibatalkan' => 2, 'jadi_lunas' => 1, 'perlu_dicek' => 1, 'gagal_cek' => 1, 'belum_diproses' => 2]);
+
+    $baris = tbmBarisAudit();
+    expect($baris)->toHaveCount(1)
+        ->and($baris[0]->causer_id)->toBe($this->superAdmin->id)
+        ->and($baris[0]->causer_type)->toBe(User::class);
+
+    $log = $baris[0]->properties->toArray();
+    expect($log['jumlah'])->toBe(2)
+        ->and($log['id'])->toEqualCanonicalizing([$batalMassal->id, $batalMidtrans->id])
+        ->and($log['jumlah_batal_massal'])->toBe(1)
+        ->and($log['jumlah_batal_midtrans'])->toBe(1)
+        ->and($log['jumlah_jadi_lunas'])->toBe(1)
+        ->and($log['jadi_lunas_id'])->toBe([$lunas->id])
+        ->and($log['jumlah_dilewati'])->toBe(1)
+        ->and($log['jumlah_gagal_cek'])->toBe(1)
+        ->and($log['jumlah_belum_diproses'])->toBe(2);
+
+    expect($sisa1->fresh()->status)->toBe('process_full')
+        ->and($sisa2->fresh()->status)->toBe('process_full');
 });
 
 test('catatan batal massal muncul di halaman Log Aktivitas super-admin dan bisa difilter lewat event-nya', function () {

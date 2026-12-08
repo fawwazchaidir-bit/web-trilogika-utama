@@ -338,7 +338,11 @@ class DashboardMetrics
             // memang mematikan transaksi dan dilempar ulang. Karena itu, bila log aktivitas gagal ditulis (record()
             // mengembalikan null), rincian yang sama ditulis ke log aplikasi pada level warning (produksi memakai
             // LOG_LEVEL=warning, jadi info tidak pernah tersimpan). Bila log aplikasinya pun gagal ditulis, exception
-            // merambat dan pembatalan dibatalkan: tidak ada pembatalan massal tanpa satu pun jejak.
+            // merambat dan pembatalan massal di transaksi ini ikut dibatalkan.
+            // Batasnya: jaminan "tanpa jejak = rollback" hanya mencakup update massal pesanan 'aman' di transaksi ini.
+            // Perubahan yang sudah dikerjakan sync() sebelum transaksi dibuka (dibatalkan oleh Midtrans, atau jadi
+            // lunas) sudah ter-commit dan tidak ikut di-rollback; itu pembaruan status yang memang benar menurut
+            // Midtrans, dan klik berikutnya tidak lagi melihatnya sebagai pesanan menggantung.
             // Hanya ditulis bila ada pesanan yang benar-benar berubah (dibatalkan atau jadi lunas). Klik
             // yang semuanya dilewati (Midtrans error, perlu ditinjau) tidak mengubah apa pun, dan entri
             // "batal massal" berjumlah 0 hanya menyesatkan saat audit.
