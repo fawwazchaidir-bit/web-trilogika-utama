@@ -91,6 +91,9 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
   pemiliknya) dulu bisa sama-sama berhasil dan password terakhir menang. Sekarang pemakaian token berjalan dalam satu transaksi: baris akun dikunci,
   lalu token diambil lewat satu `DELETE` yang hasilnya diperiksa. Berlaku untuk link undangan dan link Lupa Password. Diuji dengan 6 request
   serentak ke MariaDB: tepat 1 yang berhasil.
+- **Batasan yang diketahui:** `password_set_at` kosong berarti pemilik belum pernah memilih password sendiri. Akun yang mendaftar sendiri sudah
+  diisi saat mendaftar. Akun alumni yang dibuat sistem dengan password acak, dan akun yang hanya pernah masuk lewat Google (tanpa password), tetap kosong:
+  bila dinaikkan jadi admin mereka tampil **Belum aktivasi** dan bisa dibuatkan link undangan, itu disengaja karena memang belum punya password pilihan sendiri.
 - **Catatan operasional:** mengubah password lewat SQL mentah / query builder (`UPDATE users SET password = ...`) TIDAK memicu event model. Bila
   terpaksa, isi juga `password_set_at` dan hapus barisnya: `DELETE FROM admin_invitation_tokens WHERE email = '...'` (juga `password_reset_tokens`).
 - Akun ter-suspend dicek di setiap request web (middleware `EnsureUserIsActive` di grup `web`): berlaku untuk admin, alumni, login Google, dan "ingat saya". Token API (Sanctum) dicabut saat suspend.

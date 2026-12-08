@@ -578,3 +578,27 @@ test('token diambil request lain tepat sebelum klaim: password tidak boleh berub
     'link undangan' => ['undangan', 'admin_invitation_tokens'],
     'link Lupa Password' => ['lupa', 'password_reset_tokens'],
 ]);
+
+// ---- akun yang mendaftar sendiri sudah punya password pilihannya ------------------------------------------
+
+test('user yang mendaftar sendiri lalu dipromosikan jadi admin: bukan "Belum aktivasi" dan tidak bisa dibuatkan undangan', function () {
+    $this->post('/register', [
+        'name' => 'Pendaftar Mandiri', 'email' => 'mandiri@example.test',
+        'password' => SANDI_ADMIN, 'password_confirmation' => SANDI_ADMIN,
+    ])->assertSessionHasNoErrors();
+    $user = User::where('email', 'mandiri@example.test')->firstOrFail();
+
+    // Password pilihan pemiliknya sendiri, jadi dihitung sudah ditetapkan sejak mendaftar.
+    expect($user->password_set_at)->not->toBeNull();
+
+    auth()->forgetGuards();
+    $this->actingAs($this->super)->patchJson(route('admin.user.update-role', $user->id), ['role' => 'admin'])
+        ->assertOk();
+
+    expect($user->fresh()->isAwaitingActivation())->toBeFalse();
+
+    // Tanpa ini super-admin bisa membuat link yang menimpa password yang sudah dipilih pemiliknya.
+    $this->actingAs($this->super)->postJson(route('admin.user.invitation-link', $user->id))
+        ->assertStatus(422);
+    expect(undanganTokenAda($user->email))->toBeFalse();
+});
