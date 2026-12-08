@@ -105,6 +105,13 @@ class MidtransPaymentService
      * Mengembalikan null jika transaksi belum ada di Midtrans (HTTP 404),
      * yaitu ketika user belum memilih metode pembayaran di popup Snap.
      *
+     * "Belum ada" hanya dikenali dari KODE exception, tidak dari isi pesannya. SDK memberi kode 404
+     * untuk dua bentuk 404 asli (HTTP 404, atau HTTP 200 dengan status_code "404" di body), sedangkan
+     * pesan exception memuat body respons dan pesan curl mentah, yang bisa memuat angka 404 secara
+     * kebetulan (UUID, Ray ID, nomor port, jumlah byte). Pencocokan teks membuat error 401/5xx atau
+     * jaringan gagal terbaca sebagai "belum ada transaksi", padahal hasil ini dipakai sebagai gerbang
+     * aman pembatalan pesanan (DashboardMetrics::tandaiBatalMenggantung).
+     *
      * @throws \Throwable untuk error jaringan/otentikasi (agar bisa di-retry)
      */
     public function fetchStatus(string $orderId): ?object
@@ -112,7 +119,7 @@ class MidtransPaymentService
         try {
             $response = MidtransTransaction::status($orderId);
         } catch (\Throwable $e) {
-            if ((int) $e->getCode() === 404 || str_contains($e->getMessage(), '404')) {
+            if ((int) $e->getCode() === 404) {
                 return null;
             }
             throw $e;

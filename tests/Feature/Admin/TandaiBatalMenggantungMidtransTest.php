@@ -37,14 +37,19 @@ beforeEach(function () {
     $this->adminBiasa->assignRole('admin');
 
     $this->berkasLog = null;
+    $this->berkasJawaban = null;
+    $this->kunciServerAsli = MidtransConfig::$serverKey;
 });
 
 afterEach(function () {
     Carbon::setTestNow();
     MidtransConfig::$curlOptions = [];
+    MidtransConfig::$serverKey = $this->kunciServerAsli;
 
-    if ($this->berkasLog !== null && is_file($this->berkasLog)) {
-        @unlink($this->berkasLog);
+    foreach ([$this->berkasLog, $this->berkasJawaban] as $berkas) {
+        if ($berkas !== null && is_file($berkas)) {
+            @unlink($berkas);
+        }
     }
 });
 
@@ -139,6 +144,39 @@ function tbmEntriAudit(string $path): array
     }
 
     return $hasil;
+}
+
+/**
+ * Pakai SDK Midtrans dan curl SUNGGUHAN (fetchStatus tidak dipalsukan), tetapi arahkan ke $url lokal.
+ * SDK menimpa CURLOPT_URL dengan Config::$curlOptions, dan proxy lingkungan dimatikan agar tidak ada
+ * jaringan sungguhan yang tersentuh. file:// meniru body respons Midtrans; port tertutup meniru jaringan gagal.
+ */
+function tbmArahkanSdk(string $url): void
+{
+    MidtransConfig::$serverKey = 'SB-Mid-server-TEST';
+    MidtransConfig::$curlOptions = [CURLOPT_HTTPHEADER => [], CURLOPT_URL => $url, CURLOPT_PROXY => ''];
+}
+
+/** Respons Midtrans palsu berisi body JSON $isi (status_code di dalam body menentukan error SDK). */
+function tbmSdkMenjawab(string $isi): void
+{
+    $path = tempnam(sys_get_temp_dir(), 'tbm-jawab-');
+    file_put_contents($path, $isi);
+    test()->berkasJawaban = $path;
+
+    tbmArahkanSdk('file://'.$path);
+}
+
+/** Exception yang dilempar fetchStatus (null bila tidak melempar). */
+function tbmTangkapFetchStatus(string $orderId): ?Throwable
+{
+    try {
+        app(MidtransPaymentService::class)->fetchStatus($orderId);
+    } catch (Throwable $e) {
+        return $e;
+    }
+
+    return null;
 }
 
 function tbmKlik(): Illuminate\Testing\TestResponse
@@ -359,6 +397,76 @@ test('panggilan Midtrans memakai timeout yang dibatasi, lalu opsi curl SDK dikem
         ->and($dilihat[CURLOPT_HTTPHEADER])->toBe(['X-Uji: ya'])
         // Di luar aksi ini, alur pembayaran lain tidak terkena timeout baru
         ->and(MidtransConfig::$curlOptions)->toBe([CURLOPT_HTTPHEADER => ['X-Uji: ya']]);
+});
+
+// ---------------------------------------------------------------------
+// (c) Gerbang pengaman: hanya 404 ASLI yang berarti "belum ada transaksi"
+// ---------------------------------------------------------------------
+
+test('404 asli dari Midtrans (status_code 404 di body) berarti belum ada transaksi', function () {
+    tbmSdkMenjawab('{"status_code":"404","status_message":"Transaction doesn\'t exist."}');
+
+    expect(app(MidtransPaymentService::class)->fetchStatus('tbm-order-x'))->toBeNull();
+});
+
+test('error non-404 yang pesannya kebetulan memuat angka 404 dilempar ulang, bukan dianggap belum ada transaksi', function (string $body) {
+    tbmSdkMenjawab($body);
+
+    $error = tbmTangkapFetchStatus('tbm-order-x');
+
+    expect($error)->toBeInstanceOf(Exception::class)
+        ->and($error->getMessage())->toContain('404')
+        ->and($error->getCode())->not->toBe(404);
+})->with([
+    'otentikasi 401, id request berisi 404' => ['{"status_code":"401","status_message":"Access denied","id":"3b1f0404-aa11-4c33-9d2e-5a7b1c0e1f22"}'],
+    'gateway 502, Ray ID berisi 404' => ['{"status_code":"502","status_message":"Bad gateway","ray_id":"8f2404ab"}'],
+]);
+
+test('jaringan gagal dengan pesan curl yang memuat 404 (port 404) dilempar ulang, bukan dianggap belum ada transaksi', function () {
+    // Tidak ada yang mendengarkan di port 404 loopback: curl gagal tersambung, pesannya memuat "port 404"
+    tbmArahkanSdk('http://127.0.0.1:404/');
+
+    $error = tbmTangkapFetchStatus('tbm-order-x');
+
+    expect($error)->toBeInstanceOf(Exception::class)
+        ->and($error->getMessage())->toContain('CURL Error')->toContain('404')
+        ->and($error->getCode())->not->toBe(404);
+});
+
+test('sync() menganggap error non-404 yang memuat angka 404 sebagai gagal cek: pesanan tidak diubah', function () {
+    $pesanan = tbmPesanan();
+    tbmSdkMenjawab('{"status_code":"401","status_message":"Access denied","id":"3b1f0404-aa11-4c33-9d2e-5a7b1c0e1f22"}');
+
+    expect(app(MidtransPaymentService::class)->sync($pesanan))->toBe(MidtransPaymentService::RESULT_ERROR);
+
+    $pesanan = $pesanan->fresh();
+    expect($pesanan->status)->toBe('process_full')
+        ->and($pesanan->payment_synced_at)->toBeNull();
+});
+
+test('kegagalan sistemik Midtrans yang pesannya memuat 404 tidak membatalkan pesanan menggantung mana pun', function (string $url, ?string $body) {
+    $a = tbmPesanan();
+    $b = tbmPesanan();
+    $body === null ? tbmArahkanSdk($url) : tbmSdkMenjawab($body);
+
+    tbmKlik()->assertSessionHas('success', '0 pesanan menggantung ditandai batal. 2 pesanan dilewati karena gagal menghubungi Midtrans (coba lagi nanti).');
+
+    expect($a->fresh()->status)->toBe('process_full')
+        ->and($b->fresh()->status)->toBe('process_full')
+        ->and(DashboardMetrics::menggantung()->count())->toBe(2);
+})->with([
+    'otentikasi 401, id request berisi 404' => ['', '{"status_code":"401","status_message":"Access denied","id":"3b1f0404-aa11-4c33-9d2e-5a7b1c0e1f22"}'],
+    'gateway 502, Ray ID berisi 404' => ['', '{"status_code":"502","status_message":"Bad gateway","ray_id":"8f2404ab"}'],
+    'jaringan gagal, pesan curl memuat port 404' => ['http://127.0.0.1:404/', null],
+]);
+
+test('404 asli lewat SDK sungguhan tetap dianggap belum ada transaksi dan pesanannya dibatalkan', function () {
+    $pesanan = tbmPesanan();
+    tbmSdkMenjawab('{"status_code":"404","status_message":"Transaction doesn\'t exist."}');
+
+    tbmKlik()->assertSessionHas('success', '1 pesanan menggantung ditandai batal.');
+
+    expect($pesanan->fresh()->status)->toBe('canceled');
 });
 
 // ---------------------------------------------------------------------
