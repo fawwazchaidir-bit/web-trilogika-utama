@@ -7,7 +7,6 @@ use App\DataTables\PesanProgramDataTable;
 use App\Exports\PesanProgramExport;
 use App\Models\PesanProgram;
 use App\Models\Peserta;
-use App\Models\Program;
 use App\Services\Payment\MidtransPaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -76,7 +75,7 @@ class PesanProgramController extends Controller
     public function show(PesanProgram $pesanProgram)
     {
         // Eager load schedule relationship
-        $pesanProgram->load('schedule');
+        $pesanProgram->load('schedule', 'program');
 
         // Sinkronkan status ke Midtrans setiap kali detail dibuka, sehingga
         // admin tidak perlu verifikasi manual bila webhook terlambat.
@@ -87,7 +86,8 @@ class PesanProgramController extends Controller
         }
         $midtransStatus = $pesanProgram->midtrans_status ?? 'empty';
 
-        $program = Program::where('id', $pesanProgram->id_program)->first();
+        // Relasi program memuat program yang sudah dihapus (withTrashed); null hanya bila barisnya hilang.
+        $program = $pesanProgram->program;
         return view('pesan_program.show', compact(['pesanProgram', 'program', 'midtransStatus']));
         // return json_encode($pesanProgram);
     }
@@ -132,7 +132,15 @@ class PesanProgramController extends Controller
         ]);
 
         // Update status pendaftaran (status bukan $fillable, jadi forceFill)
-        $pesanProgram->forceFill($validatedData)->save();
+        $pesanProgram->forceFill($validatedData);
+
+        // Ditandai lunas manual: isi tanggal lunas bila masih kosong (laporan/ekspor memakai paid_at).
+        // Tanggal dari Midtrans yang sudah ada tidak ditimpa.
+        if (in_array($validatedData['status'], MidtransPaymentService::PAID_STATUSES, true) && empty($pesanProgram->paid_at)) {
+            $pesanProgram->paid_at = now();
+        }
+
+        $pesanProgram->save();
 
         // Sinkronisasi tags jika ada
         // if ($request->tags) {

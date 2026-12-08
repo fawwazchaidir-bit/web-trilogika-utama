@@ -10,7 +10,9 @@ use App\Models\User;
  * Prinsipnya: super-admin mengelola semua akun (dengan pengaman), admin biasa hanya boleh
  * menyunting akun alumni/guest. Aksi yang memengaruhi akses staf (tambah, suspend, ubah role,
  * hapus, undangan) hanya untuk super-admin. Pengaman "super-admin aktif terakhir" ada di sini
- * dan diulang di controller di dalam transaksi (menahan balapan antar-permintaan).
+ * (penolakan dini, 403) dan diulang di UserController di dalam transaksi dengan locking read, yang
+ * menjadi penjaga sebenarnya saat dua permintaan serentak: pembacaan di sini tidak terkunci, jadi
+ * dua permintaan bisa sama-sama lolos policy (lihat User::kuerySuperAdminAktifTerkunci).
  */
 class UserPolicy
 {

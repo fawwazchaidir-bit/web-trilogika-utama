@@ -2,15 +2,19 @@
 
 namespace App\Models;
 
+use App\Exceptions\JejakAktivitasTidakTerbacaException;
 use App\Models\Concerns\AuditsChanges;
 use App\Support\AdminInvitations;
+use App\Support\AuditLog;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use Spatie\Permission\Guard;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
@@ -129,6 +133,54 @@ class User extends Authenticatable
             ->count();
     }
 
+    /**
+     * Locking read atas super-admin aktif: SATU pernyataan (join users, model_has_roles, roles; tanpa subquery) yang
+     * harus menjadi pernyataan PERTAMA di dalam transaksi pengaman.
+     *
+     * Mengapa begini. MySQL/MariaDB memakai REPEATABLE READ: snapshot dibentuk oleh SELECT biasa pertama dalam
+     * transaksi, bukan saat BEGIN, dan SELECT biasa sesudahnya memakai snapshot itu. Scope role() milik Spatie memulai
+     * dengan SELECT biasa atas tabel roles, dan whereHas-nya menjadi subquery exists yang dibaca tanpa kunci. Akibatnya
+     * snapshot sudah terbentuk SEBELUM FOR UPDATE sempat menunggu, dan sesudah menunggu pembacaan lanjutan (refresh,
+     * COUNT) melihat data lama: dua super-admin yang saling menghapus/suspend sama-sama lolos dan yang tersisa nol.
+     * Dengan join, setiap tabel dibaca terkunci, jadi snapshot baru terbentuk SESUDAH kunci didapat. Pembacaan
+     * terkunci selalu membaca data terbaru yang sudah di-commit.
+     */
+    public static function kuerySuperAdminAktifTerkunci(): QueryBuilder
+    {
+        $contoh = new static;
+        $pivot = config('permission.table_names.model_has_roles');
+        $roles = config('permission.table_names.roles');
+        $kunciModel = config('permission.column_names.model_morph_key', 'model_id');
+        $kunciRole = config('permission.column_names.role_pivot_key') ?: 'role_id';
+
+        return DB::table($contoh->getTable())
+            ->join($pivot, function ($join) use ($pivot, $kunciModel, $contoh) {
+                $join->on("{$pivot}.{$kunciModel}", '=', $contoh->getQualifiedKeyName())
+                    ->where("{$pivot}.model_type", '=', $contoh->getMorphClass());
+            })
+            ->join($roles, "{$roles}.id", '=', "{$pivot}.{$kunciRole}")
+            ->where("{$roles}.name", 'super-admin')
+            ->where("{$roles}.guard_name", Guard::getDefaultName($contoh))
+            ->whereNull($contoh->qualifyColumn('suspended_at'))
+            ->orderBy($contoh->getQualifiedKeyName())
+            ->lockForUpdate();
+    }
+
+    /**
+     * Kunci semua baris super-admin aktif dan kembalikan id-nya (berurutan) dari pembacaan terkunci itu sendiri.
+     * Keputusan "terakhir atau bukan" harus diambil dari daftar ini, bukan dari COUNT/refresh biasa sesudahnya.
+     * Hanya bermakna di dalam DB::transaction, sebagai pernyataan pertamanya (lihat kuerySuperAdminAktifTerkunci).
+     *
+     * @return array<int, int>
+     */
+    public static function kunciSuperAdminAktif(): array
+    {
+        return static::kuerySuperAdminAktifTerkunci()
+            ->pluck((new static)->getQualifiedKeyName())
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
     /** True bila akun ini satu-satunya super-admin aktif (aksi yang menghilangkannya harus ditolak). */
     public function isLastActiveSuperAdmin(): bool
     {
@@ -138,9 +190,10 @@ class User extends Authenticatable
     }
 
     /**
-     * Akun yang sudah dipakai sebagai pembuat/pemilik data tidak boleh dihapus permanen:
-     * FK created_by bersifat cascade, jadi menghapus user ikut menghapus promo, referral, dan surat
-     * miliknya. Aktivitas non-auth di log aktivitas juga dihitung (jejak audit yang tidak boleh yatim).
+     * Akun yang sudah dipakai sebagai pembuat/pemilik data tidak boleh dihapus permanen: FK created_by memang
+     * SET NULL (promo, referral, dan surat tidak ikut terhapus), tetapi riwayatnya jadi yatim tanpa pembuat.
+     * Aktivitas non-auth di log aktivitas juga dihitung (jejak audit yang tidak boleh yatim). Kaitan tanpa FK
+     * (order lewat email, sertifikat lewat peserta) dicek terpisah oleh DataTerkaitAkun::ada().
      * Untuk akun seperti ini gunakan Suspend.
      */
     public function hasTransactionalData(): bool
@@ -162,13 +215,23 @@ class User extends Authenticatable
             }
         }
 
-        return DB::table(config('activitylog.table_name', 'activity_log'))
+        // Beda dengan MENULIS log (gagal = dilaporkan, aksi jalan terus), membaca log di sini adalah pengaman aksi yang
+        // tidak bisa dibatalkan: log yang tidak terbaca berarti jejak audit akun tidak bisa dipastikan kosong, jadi
+        // hapus ditolak (fail-closed) dan kegagalannya tetap dilaporkan. Guard berbasis FK di atas tidak bergantung
+        // pada log, sehingga akun yang jelas punya data tetap dijawab 409 walau log rusak.
+        $adaJejak = AuditLog::tahanGagal(fn () => DB::table(config('activitylog.table_name', 'activity_log'))
             ->where('causer_type', $this->getMorphClass())
             ->where('causer_id', $id)
             ->where(function ($q) {
                 $q->whereNull('log_name')->orWhere('log_name', '!=', 'auth');
             })
-            ->exists();
+            ->exists(), 'cek jejak aktivitas akun sebelum hapus');
+
+        if ($adaJejak === null) {
+            throw new JejakAktivitasTidakTerbacaException;
+        }
+
+        return $adaJejak;
     }
 
 

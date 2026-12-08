@@ -9,6 +9,7 @@ use Illuminate\Validation\Rules\Password;
 use App\Models\PesanProgram;
 use App\Models\ReferralCode;
 use App\Models\Program;
+use App\Services\Payment\MidtransPaymentService;
 use App\Support\GantiPasswordAktif;
 
 class AlumniController extends Controller
@@ -33,7 +34,7 @@ class AlumniController extends Controller
             
             // Base query for transactions using this referral code
             $baseQuery = PesanProgram::where('referral_code_id', $referralCode->id)
-                ->whereIn('status', ['paid_full', 'paid_dp']);
+                ->whereIn('status', MidtransPaymentService::PAID_STATUSES);
                 
             // Update total usage if db count is higher
             $totalTransactions = $baseQuery->count();
@@ -72,10 +73,16 @@ class AlumniController extends Controller
      */
     public function updatePassword(Request $request)
     {
+        // Akun tanpa password (masuk lewat Google) tidak punya "password saat ini" untuk dicocokkan. Dicek SEBELUM
+        // validasi supaya arahan ke lupa password yang tampil; kalau tidak, aturan 'current_password' di bawah
+        // menolaknya dengan pesan generik "password saat ini salah" yang tidak memberi jalan keluar.
+        if (blank(Auth::user()->password)) {
+            return back()->withErrors(['current_password' => 'Akun Anda belum memiliki password karena masuk lewat Google. Untuk membuat password, keluar lalu gunakan tautan lupa password di halaman login.']);
+        }
+
         // Aturan kekuatan password SAMA dengan form lain (Password::defaults(), dipasang di AppServiceProvider),
         // jangan menulis aturan sendiri di sini: dulu 'min:8' saja meloloskan "password123". Pesan galat datang
-        // dari lang/id/validation.php. Password saat ini diperiksa dengan aturan bawaan 'current_password'
-        // (guard web), jadi akun tanpa password (login Google) otomatis ditolak tanpa error server.
+        // dari lang/id/validation.php. Password saat ini diperiksa dengan aturan bawaan 'current_password' (guard web).
         $request->validate([
             'current_password' => ['required', 'current_password'],
             'password' => ['required', Password::defaults(), 'confirmed'],

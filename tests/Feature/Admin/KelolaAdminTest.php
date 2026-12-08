@@ -1,8 +1,10 @@
 <?php
 
+use App\Exceptions\JejakAktivitasTidakTerbacaException;
 use App\Models\User;
 use App\Notifications\AdminInvitation;
 use App\Support\AuditLog;
+use App\Support\DataTerkaitAkun;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Support\Facades\DB;
@@ -147,6 +149,93 @@ test('email undangan gagal terkirim: user tetap dibuat, ada peringatan, dan terc
 
     $baru = User::where('email', 'baru@example.test')->firstOrFail();
     expect(Activity::where('event', 'undangan_gagal_dikirim')->where('subject_id', $baru->id)->exists())->toBeTrue();
+});
+
+// Tombol di baris daftar user mengikuti role: staf (admin/super-admin) yang belum aktivasi punya "Kirim Ulang Undangan"
+// dan "Salin Link Undangan"; alumni/guest tidak punya keduanya (UserController::tolakUndangan menolak non-staf).
+// Pesan gagal-email tidak boleh menunjuk tombol yang tidak ada di baris itu, termasuk "Salin Link Reset" yang baru
+// datang bersama PR-C: fallback alumni/guest di PR ini adalah halaman Lupa Password, yang selalu ada. Dengan begitu
+// pesannya benar walau PR-B live lebih dulu dari PR-C (tidak bergantung pada urutan deploy).
+test('email undangan gagal terkirim: pesan menunjuk tombol yang sesuai role akun baru', function (string $role, array $harusAda, array $tidakBoleh) {
+    Event::listen(NotificationSending::class, fn () => throw new RuntimeException('smtp mati'));
+
+    $this->actingAs($this->super)->post(route('admin.user.store'), [
+        'name' => 'Akun Baru', 'email' => 'baru-'.$role.'@example.test', 'role' => $role,
+    ])->assertRedirect(route('admin.user.index'))->assertSessionHas('error');
+
+    $pesan = session('error');
+    expect($pesan)->toContain('GAGAL terkirim');
+
+    foreach ($harusAda as $teks) {
+        expect($pesan)->toContain($teks);
+    }
+    foreach ($tidakBoleh as $teks) {
+        expect($pesan)->not->toContain($teks);
+    }
+
+    // Akunnya tetap dibuat dan kegagalan tercatat apa pun rolenya.
+    $baru = User::where('email', 'baru-'.$role.'@example.test')->firstOrFail();
+    expect($baru->hasRole($role))->toBeTrue()
+        ->and(Activity::where('event', 'undangan_gagal_dikirim')->where('subject_id', $baru->id)->exists())->toBeTrue();
+})->with([
+    'admin' => ['admin', ['"Salin Link Undangan"', '"Kirim Ulang Undangan"'], ['Salin Link Reset']],
+    'super-admin' => ['super-admin', ['"Salin Link Undangan"', '"Kirim Ulang Undangan"'], ['Salin Link Reset']],
+    'alumni' => ['alumni', ['"Lupa Password"', 'SMTP'], ['Salin Link Undangan', 'Kirim Ulang Undangan', 'Salin Link Reset']],
+    'guest' => ['guest', ['"Lupa Password"', 'SMTP'], ['Salin Link Undangan', 'Kirim Ulang Undangan', 'Salin Link Reset']],
+]);
+
+test('fallback alumni/guest yang undangannya gagal terkirim benar-benar jalan: Lupa Password mengirim link reset ke akun itu', function (string $role) {
+    // Pesan gagal-email menjanjikan jalur ini; buktikan jalurnya hidup untuk akun yang baru dibuat (password acak,
+    // password_set_at null), bukan hanya teks pesannya yang cocok.
+    Event::listen(NotificationSending::class, fn () => throw new RuntimeException('smtp mati'));
+
+    $this->actingAs($this->super)->post(route('admin.user.store'), [
+        'name' => 'Akun Baru', 'email' => 'fallback-'.$role.'@example.test', 'role' => $role,
+    ])->assertRedirect(route('admin.user.index'))->assertSessionHas('error');
+    $baru = User::where('email', 'fallback-'.$role.'@example.test')->firstOrFail();
+
+    // SMTP pulih; pemilik akun (belum login) membuka halaman yang disebut pesan.
+    Event::forget(NotificationSending::class);
+    Notification::fake();
+    auth()->forgetGuards();
+
+    $this->get(route('password.request'))->assertOk();
+    $this->post(route('password.email'), ['email' => $baru->email])->assertSessionHas('status');
+
+    Notification::assertSentTo($baru, ResetPassword::class);
+})->with(['alumni', 'guest']);
+
+test('kirim ulang undangan yang gagal terkirim untuk staf menunjuk Salin Link Undangan', function () {
+    Event::listen(NotificationSending::class, fn () => throw new RuntimeException('smtp mati'));
+    $target = staffBelumAktivasi();
+
+    $this->actingAs($this->super)->postJson(route('admin.user.resend-invitation', $target))
+        ->assertStatus(422)
+        ->assertJsonPath('message', fn ($m) => str_contains($m, '"Salin Link Undangan"') && ! str_contains($m, 'Link Reset'));
+});
+
+test('kirim ulang dan salin link undangan tidak berlaku untuk alumni/guest (pesan khusus staf tidak pernah sampai ke mereka)', function (string $role) {
+    Notification::fake();
+    $target = userDenganRole($role);
+    $target->forceFill(['password_set_at' => null])->save();
+
+    $this->actingAs($this->super)->postJson(route('admin.user.resend-invitation', $target))->assertStatus(422);
+    $this->actingAs($this->super)->postJson(route('admin.user.invitation-link', $target))->assertStatus(422);
+
+    Notification::assertNothingSent();
+})->with(['alumni', 'guest']);
+
+test('pesan flash yang memuat tanda kutip tampil utuh di toast daftar user, bukan sebagai &quot; mentah', function () {
+    // Pesan gagal-email memuat nama tombol bertanda kutip. Disisipkan ke string JavaScript lewat {{ }} kutipnya
+    // menjadi &quot; dan tampil apa adanya di toast; @json menulisnya sebagai literal JavaScript yang aman.
+    $pesan = 'Gunakan tombol "Salin Link Undangan" pada baris user tersebut.';
+
+    $html = $this->actingAs($this->super)->withSession(['error' => $pesan, 'success' => 'Berhasil "ok"'])
+        ->get(route('admin.user.index'))->assertOk()->getContent();
+
+    expect($html)->not->toContain('&quot;Salin Link Undangan&quot;')
+        ->and($html)->toContain('\u0022Salin Link Undangan\u0022')
+        ->and($html)->toContain('Berhasil \u0022ok\u0022');
 });
 
 // ---- link undangan: 24 jam ---------------------------------------------------------------------------
@@ -491,7 +580,7 @@ test('hapus permanen ditolak untuk akun yang punya riwayat data, dengan arahan S
     ]);
 
     $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $pembuat))
-        ->assertStatus(422)->assertJsonPath('error', fn ($e) => str_contains($e, 'Suspend'));
+        ->assertStatus(409)->assertExactJson(['message' => DataTerkaitAkun::PESAN]);
 
     $this->assertModelExists($pembuat);
     expect(DB::table('promo_codes')->where('code', 'HEMAT')->exists())->toBeTrue();
@@ -507,11 +596,56 @@ test('akun yang pernah melakukan aksi admin tidak bisa dihapus, tetapi riwayat l
     $hanyaLogin = userDenganRole('admin', 'Hanya Login');
     AuditLog::record('login', $hanyaLogin, [], 'auth', $hanyaLogin);
 
-    $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $pernahAksi))->assertStatus(422);
+    $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $pernahAksi))
+        ->assertStatus(409)->assertExactJson(['message' => DataTerkaitAkun::PESAN]);
     $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $hanyaLogin))->assertOk();
 
     $this->assertModelExists($pernahAksi);
     $this->assertModelMissing($hanyaLogin);
+});
+
+test('tabel log yang tidak bisa dibaca: hapus permanen ditolak 503 (fail-closed), kegagalan dilaporkan, akun tetap ada', function () {
+    // Menulis log tidak boleh menggagalkan aksi bisnis (kontrak PR-A), tetapi hapus permanen tidak bisa dibatalkan dan
+    // pengamannya justru membaca log: log yang tidak terbaca berarti jejak audit akun TIDAK bisa dipastikan kosong,
+    // jadi hapus ditolak (bukan dianggap aman, yang membuat causer_id di log menjadi yatim). Kegagalannya tetap dilaporkan.
+    $kosong = staffBelumAktivasi();
+    $penangkap = new class(app()) extends \Illuminate\Foundation\Exceptions\Handler
+    {
+        public array $laporan = [];
+
+        public function report(Throwable $e): void
+        {
+            $this->laporan[] = $e;
+        }
+    };
+    app()->instance(\Illuminate\Contracts\Debug\ExceptionHandler::class, $penangkap);
+    config(['activitylog.table_name' => 'activity_log_tidak_ada']);
+
+    expect(fn () => $kosong->hasTransactionalData())->toThrow(JejakAktivitasTidakTerbacaException::class);
+    expect($penangkap->laporan)->not->toBe([]);
+
+    $pesan = 'Riwayat aktivitas akun tidak bisa diperiksa saat ini, jadi hapus permanen ditolak demi keamanan. Gunakan Suspend, atau coba lagi setelah log aktivitas pulih.';
+    $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $kosong))
+        ->assertStatus(503)->assertExactJson(['message' => $pesan]);
+    $this->actingAs($this->super)->from('/admin/user')->delete(route('admin.user.destroy', $kosong))
+        ->assertRedirect('/admin/user')->assertSessionHas('error', $pesan);
+
+    $this->assertModelExists($kosong);
+});
+
+test('tabel log yang tidak bisa dibaca tidak membuka penghapusan akun yang punya data terkait', function () {
+    // Penolakan lewat kode promo (FK) tidak bergantung pada log, jadi tetap 409 walau log rusak.
+    $pembuat = userDenganRole('admin', 'Pembuat Promo Log Rusak');
+    DB::table('promo_codes')->insert([
+        'code' => 'LOGRUSAK', 'name' => 'Log Rusak', 'value' => 10, 'is_percentage' => true,
+        'created_by' => $pembuat->id, 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    config(['activitylog.table_name' => 'activity_log_tidak_ada']);
+
+    $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $pembuat))
+        ->assertStatus(409)->assertExactJson(['message' => DataTerkaitAkun::PESAN]);
+
+    $this->assertModelExists($pembuat);
 });
 
 test('hapus akun tanpa riwayat berhasil dan tercatat', function () {

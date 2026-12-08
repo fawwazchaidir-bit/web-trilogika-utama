@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Exceptions\SuratGagalDipublishException;
 use App\Models\Surat;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
@@ -54,21 +56,8 @@ class SuratService
         if (!empty($customNumber)) {
             $newNumber = str_pad($customNumber, 3, '0', STR_PAD_LEFT);
         } else {
-            // Get last surat number for this year
-            $lastSurat = Surat::whereYear('created_at', $year)
-                ->where('tipe', $tipe)
-                ->whereNotNull('nomor_surat')
-                ->orderByRaw("CAST(SUBSTRING_INDEX(nomor_surat, '/', 1) AS UNSIGNED) DESC")
-                ->lockForUpdate()
-                ->first();
-
-            if ($lastSurat && preg_match('/^(\d+)\//', $lastSurat->nomor_surat, $matches)) {
-                $lastNumber = (int) $matches[1];
-            } else {
-                $lastNumber = 0;
-            }
-
-            $newNumber = str_pad($lastNumber + 1, 3, '0', STR_PAD_LEFT);
+            // Nomor urut terakhir untuk tipe ini pada tahun surat (dengan lock)
+            $newNumber = str_pad($this->nomorUrutTerakhir($tipe, $year, true) + 1, 3, '0', STR_PAD_LEFT);
         }
 
         // Jika tidak ada custom sequence, gunakan format tanpa sequence
@@ -96,20 +85,8 @@ class SuratService
         if (!empty($customNumber)) {
             $newNumber = str_pad($customNumber, 3, '0', STR_PAD_LEFT);
         } else {
-            // Get last surat number for this year (Read only)
-            $lastSurat = Surat::whereYear('created_at', $year)
-                ->where('tipe', $tipe)
-                ->whereNotNull('nomor_surat')
-                ->orderByRaw("CAST(SUBSTRING_INDEX(nomor_surat, '/', 1) AS UNSIGNED) DESC")
-                ->first();
-
-            if ($lastSurat && preg_match('/^(\d+)\//', $lastSurat->nomor_surat, $matches)) {
-                $lastNumber = (int) $matches[1];
-            } else {
-                $lastNumber = 0;
-            }
-
-            $newNumber = str_pad($lastNumber + 1, 3, '0', STR_PAD_LEFT);
+            // Nomor urut terakhir untuk tipe ini pada tahun surat (read only)
+            $newNumber = str_pad($this->nomorUrutTerakhir($tipe, $year) + 1, 3, '0', STR_PAD_LEFT);
         }
 
         // Jika tidak ada custom sequence, gunakan format tanpa sequence
@@ -119,6 +96,33 @@ class SuratService
 
         // Format dengan custom sequence
         return "{$newNumber}/{$kode}/{$customSequence}/{$romanMonth}/{$year}";
+    }
+
+    /**
+     * Nomor urut terbesar yang sudah terpakai untuk tipe dan tahun surat tertentu (0 bila belum ada).
+     *
+     * Tahun mengikuti tanggal_surat, sama dengan tahun yang tercetak pada nomor, BUKAN created_at:
+     * draf yang dibuat Desember tetapi bertanggal Januari tetap dihitung sebagai surat tahun baru.
+     * Nomor yang berakhiran /{tahun} ikut dihitung sebagai pengaman bila tanggal_surat dan nomor
+     * tidak sejalan. Nomor terbesar dicari di PHP (bukan SUBSTRING_INDEX di SQL) supaya hasilnya
+     * sama di MySQL dan SQLite.
+     */
+    protected function nomorUrutTerakhir(string $tipe, int $year, bool $kunci = false): int
+    {
+        $query = Surat::where('tipe', $tipe)
+            ->whereNotNull('nomor_surat')
+            ->where(function ($q) use ($year) {
+                $q->whereYear('tanggal_surat', $year)
+                    ->orWhere('nomor_surat', 'like', '%/' . $year);
+            });
+
+        if ($kunci) {
+            $query->lockForUpdate();
+        }
+
+        return (int) $query->pluck('nomor_surat')
+            ->map(fn ($nomor) => preg_match('/^(\d+)\//', $nomor, $matches) ? (int) $matches[1] : 0)
+            ->max();
     }
 
     /**
@@ -179,11 +183,17 @@ class SuratService
             $surat = Surat::lockForUpdate()->findOrFail($id);
 
             if ($surat->isPublished()) {
-                throw new \Exception('Surat sudah dipublish sebelumnya.');
+                throw new SuratGagalDipublishException('Surat sudah dipublish sebelumnya.');
             }
 
             // Generate nomor surat dengan sequence dari surat (jika ada) dan custom number (jika ada)
             $nomorSurat = $this->generateNomorSurat($surat->tipe, $surat->sequence, $surat->custom_number, $surat->tanggal_surat);
+
+            // Nomor sudah dipakai surat lain (mis. nomor manual yang bentrok): beri tahu penyebabnya,
+            // jangan biarkan unique-violation menjadi pesan umum "Gagal mempublish surat".
+            if (Surat::where('nomor_surat', $nomorSurat)->where('id', '!=', $surat->id)->exists()) {
+                throw $this->nomorBentrok($nomorSurat, $surat);
+            }
 
             // Generate UUID
             $uuid = $this->generateUUID();
@@ -192,15 +202,35 @@ class SuratService
             $qrCodePath = $this->generateQRCode($uuid);
 
             // Update surat
-            $surat->update([
-                'nomor_surat' => $nomorSurat,
-                'uuid' => $uuid,
-                'qr_code_path' => $qrCodePath,
-                'status' => 'published',
-            ]);
+            try {
+                $surat->update([
+                    'nomor_surat' => $nomorSurat,
+                    'uuid' => $uuid,
+                    'qr_code_path' => $qrCodePath,
+                    'status' => 'published',
+                ]);
+            } catch (UniqueConstraintViolationException $e) {
+                // Dua surat dipublish bersamaan dan keduanya mengambil nomor yang sama.
+                Storage::disk('public')->delete($qrCodePath);
+
+                throw $this->nomorBentrok($nomorSurat, $surat, $e);
+            }
 
             return $surat->fresh();
         });
+    }
+
+    /**
+     * Pesan untuk admin saat nomor surat bentrok. Nomor manual bentrok karena pilihan admin sendiri,
+     * nomor otomatis hanya bentrok bila dua surat dipublish bersamaan.
+     */
+    protected function nomorBentrok(string $nomorSurat, Surat $surat, ?\Throwable $sebelumnya = null): SuratGagalDipublishException
+    {
+        $pesan = ! empty($surat->custom_number)
+            ? "Nomor surat {$nomorSurat} sudah dipakai surat lain. Ubah nomor manual atau sequence pada draf ini, lalu publish ulang."
+            : "Nomor surat {$nomorSurat} bentrok dengan surat lain (kemungkinan dua surat dipublish bersamaan). Silakan publish ulang.";
+
+        return new SuratGagalDipublishException($pesan, 0, $sebelumnya);
     }
 
     /**

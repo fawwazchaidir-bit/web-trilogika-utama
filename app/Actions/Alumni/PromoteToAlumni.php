@@ -8,8 +8,9 @@ use App\Support\AuditLog;
 use Illuminate\Support\Str;
 
 /**
- * Satu-satunya tempat aturan "jadikan alumni": akun harus punya role alumni,
- * dan akun baru dibuat dengan password acak yang TIDAK PERNAH ditampilkan atau dikirim ke siapa pun.
+ * Satu-satunya tempat aturan "jadikan alumni": akun non-admin harus punya role alumni
+ * (akun admin/super-admin sengaja tidak diberi role itu, lihat ensureRole), dan akun baru
+ * dibuat dengan password acak yang TIDAK PERNAH ditampilkan atau dikirim ke siapa pun.
  * Pemilik akun mengatur sendiri passwordnya lewat link undangan (lihat undang()).
  *
  * Dipakai oleh promosi pendaftar (PesanProgramController) dan pembuatan kode
@@ -46,9 +47,16 @@ class PromoteToAlumni
         return [$user, true];
     }
 
-    /** Pastikan akun yang sudah ada punya role alumni. */
+    /**
+     * Pastikan akun yang sudah ada punya role alumni. Akun admin/super-admin tidak diberi role
+     * alumni: dulu akun admin yang dipakai uji pesan jadi selalu mendarat di /alumni saat login.
+     */
     public function ensureRole(User $user): User
     {
+        if ($user->hasAnyRole(['admin', 'super-admin'])) {
+            return $user;
+        }
+
         if (! $user->hasRole('alumni')) {
             $user->assignRole('alumni');
         }

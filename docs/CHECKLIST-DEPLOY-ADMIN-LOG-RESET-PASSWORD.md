@@ -10,7 +10,9 @@ Server: cPanel, `QUEUE_CONNECTION=sync`, cron `schedule:run` aktif.
 ### A.0 URUTAN WAJIB: `migrate` SEBELUM kode baru aktif
 
 Kode baru menulis ke tabel `activity_log` setiap ada perubahan data penting, **termasuk dari webhook Midtrans dan LMS** (perubahan
-status `PesanProgram`). Bila kode aktif lebih dulu dari migrasinya, webhook pembayaran bisa gagal 500 sampai migrasi selesai.
+status `PesanProgram`). Bila kode aktif lebih dulu dari migrasinya, aksinya tetap berhasil (kegagalan menulis log tidak menggagalkan
+aksi, lihat A.1c), **tetapi baris log untuk aksi di jendela itu hilang** dan tiap aksi menambah laporan error di log aplikasi. Log
+yang hilang tidak bisa dipulihkan, jadi urutan `migrate` dulu tetap wajib.
 
 Migrasi PR-A **aditif** (tabel baru), jadi menjalankannya lebih dulu aman untuk kode lama. Keempat migrasi **mandiri**: tidak
 membaca `config/activitylog.php`, tidak memakai kelas paket `spatie/laravel-activitylog` maupun kelas aplikasi, dan nama tabelnya
@@ -86,12 +88,14 @@ gagal di MySQL/MariaDB dengan error 1103 `Incorrect table name ''`.)
      tetap menampilkan keempat migrasi log berstatus **Ran**.
 7. `php artisan config:clear && php artisan route:clear && php artisan view:clear` (config baru `activitylog`). Langkah ini **wajib**
    bila config pernah di-cache (`config:cache`), dan **harus menyusul langkah 6 tanpa jeda**. Config lama yang ter-cache tidak punya
-   bagian `activitylog`, sehingga selama kode baru sudah aktif dan cache belum dibersihkan, **setiap penulisan log melempar error**
-   (bukan sekadar log yang tidak lengkap). Simulasi kode baru + `bootstrap/cache/config.php` tanpa bagian `activitylog`: di SQLite,
-   menyimpan satu `Setting` gagal dengan `ErrorException: Trying to access array offset on null`; di MariaDB (simulasi review)
-   gagal dengan `QueryException 1146 Table 'activities' doesn't exist`. Setelah `config:clear` penyimpanan yang sama berhasil.
-   Karena log ditulis dari webhook Midtrans/LMS dan semua aksi admin, webhook pembayaran dan aksi admin bisa menjawab 500 sampai
-   langkah ini selesai.
+   bagian `activitylog` (paket melewati `mergeConfigFrom` saat config ter-cache). Sebelum perbaikan putaran 2, selama kode baru sudah
+   aktif dan cache belum dibersihkan, **setiap penulisan log melempar error** yang ikut menggagalkan aksinya (simulasi: di SQLite,
+   menyimpan satu `Setting` gagal dengan `ErrorException: Trying to access array offset on null`; di MariaDB, simulasi review,
+   `QueryException 1146 Table 'activities' doesn't exist`). **Sekarang** `AppServiceProvider` mengisi bagian `activitylog` yang
+   hilang dari `config/activitylog.php` (diuji: config `activitylog` dikosongkan, `Setting` dan reset password alumni tetap berhasil dan
+   barisnya tertulis ke `activity_log`), dan kegagalan menulis log apa pun tidak lagi menggagalkan aksi (A.1c). Jadi jendela antara
+   `git pull` dan `config:clear` tidak lagi membuat webhook pembayaran atau aksi admin menjawab 500. `config:clear` tetap wajib:
+   `config/audit.php` dan perubahan `.env` hanya terbaca setelah cache dibersihkan.
    Supaya jendela itu hilang: jalankan langkah 6 dan 7 sebagai satu rantai perintah dan, bila memungkinkan, di dalam mode
    pemeliharaan (pengunjung dan webhook mendapat 503, bukan 500):
 
@@ -207,6 +211,64 @@ di `.env`:
   filter event `login_gagal_ditekan` di halaman log. Banyak baris dengan `cakupan = global` berarti ada serangan dari banyak IP,
   atau batas global terlalu kecil untuk trafik Anda.
 
+### A.1c Kegagalan menulis log tidak menggagalkan aksi (perilaku dan cara memeriksa)
+
+**Perilaku.** Log ditulis SESUDAH aksinya terjadi (password sudah berganti, sertifikat sudah terbit, pengguna sudah login). Karena itu
+kegagalan menulis log (tabel hilang, database menolak INSERT, hook gagal, cache pembatas rusak, config rusak) **tidak boleh** berujung
+error 500 atau membatalkan transaksi aksinya (satu pengecualian, lihat di bawah: deadlock dan koneksi putus pada transaksi bisnis). Yang dijamin: aksi bisnis tetap berhasil dan tersimpan, tidak ada baris log setengah
+jadi, dan kegagalannya **dilaporkan** (bukan ditelan diam-diam). Yang **tidak** dijamin: baris log yang gagal ditulis itu hilang
+(tidak ada antrean ulang), sehingga jejak audit bisa bolong. Karena itu laporan di bawah harus diperiksa, bukan diabaikan.
+
+**Mekanisme (satu penjaga per jalur tulis).**
+
+| Jalur tulis | Penjaga |
+|---|---|
+| Log otomatis model (`Program`, `PesanProgram`, `PromoCode`, `Setting`, `ESertif`, `User`, dst.), termasuk yang jalan di dalam `DB::transaction` (mis. publish sertifikat) | `App\Support\ActivityLoggerAman` (menggantikan `ActivityLogger` paket di `AppServiceProvider`) membungkus `log()`: `tapActivity`, hook `saving`, dan INSERT; serta `getActivity()`: pembuatan model `Activity` dan penentuan pelaku (callback pelaku yang melempar, `activity_model` tidak valid) |
+| `AuditLog::record()` (reset password, hapus user, publish surat, ekspor, dst.) | `AuditLog::tahanGagal()` |
+| Listener otentikasi (login, logout, login gagal, terkunci, reset password) beserta pembatas penulisannya | Setiap handler `LogAuthActivity` dibungkus `AuditLog::tahanGagal()` |
+
+Kegagalan di dalam transaksi bisnis hanya menggagalkan satu statement INSERT log: transaksi aksinya jalan terus sampai commit (diuji di
+SQLite dan MariaDB 10.11: statement sebelum dan sesudah log yang gagal tetap tersimpan, level transaksi tidak berubah). **Pengecualian:
+deadlock dan koneksi putus.** Pada deadlock InnoDB (SQLSTATE `40001`, MySQL 1213) server membatalkan SELURUH transaksi korban, dan pada
+koneksi putus transaksinya hilang bersama koneksinya. Bila INSERT log menjadi korban di dalam transaksi bisnis, kegagalannya
+**dilempar ulang** (`AuditLog::mematikanTransaksi()`), bukan ditelan: Laravel membatalkan transaksinya dengan bersih (tidak ada tulis
+separuh) dan, bila `DB::transaction()` dipanggil dengan argumen `$attempts` di tingkat terluar, mengulangnya. Dampaknya bagi pengguna:
+aksi itu menjawab error (bukan sukses semu) dan cukup diulang, sama seperti deadlock pada statement bisnis mana pun. Bila ditelan, yang
+terjadi (direproduksi di MariaDB 10.11 dengan dua proses): update sebelum log hilang, update sesudah log tersimpan tanpa transaksi, lalu
+commit gagal `There is no active transaction`. Di luar transaksi, dan untuk lock wait timeout (1205, bawaan hanya membatalkan statement
+itu), kegagalan log tetap ditelan. Kegagalan
+**sanitasi** properti (`tapActivity`) sengaja tidak ditelan di tempat: bila ditelan, spatie tetap menyimpan baris dengan properti
+mentah (nilai rahasia Setting akan masuk log). Penjaga di `log()` membatalkan seluruh baris itu (gagal tertutup).
+Kegagalan **sebelum** tahap tulis (pelaku tidak bisa ditentukan, `activity_model` salah) diperlakukan sama pada kedua jalur: seluruh baris
+dibatalkan (bukan ditulis tanpa pelaku, yang tampak seperti aksi sistem), kegagalannya dilaporkan satu kali, dan aksi bisnisnya jalan terus.
+
+**Cara memeriksa (rutin, dan SEGERA setelah deploy A.0):**
+
+```bash
+# Setiap kegagalan menulis log meninggalkan satu baris WARNING berpenanda tetap, diikuti exception-nya (ERROR) dengan jejak lengkap.
+grep -c "Log aktivitas gagal ditulis" storage/logs/laravel-*.log
+grep -h -A3 "Log aktivitas gagal ditulis" storage/logs/laravel-$(date +%F).log | head -40
+```
+
+- Hasil yang benar setelah deploy normal: **0** baris. Angka di atas 0 berarti ada baris log yang hilang; baca exception yang menyusul
+  baris penanda. Penyebab yang lazim: tabel `activity_log` belum ada atau namanya salah (migrasi A.0 belum jalan), akun database tanpa hak
+  `INSERT` pada tabel itu, `CACHE_DRIVER=database` tanpa tabel cache (pembatas log gagal login), atau disk penuh.
+- Tabel yang rusak tetap memunculkan satu baris peringatan per aksi, jadi angkanya bisa besar; itu tanda untuk memperbaiki penyebabnya,
+  bukan menaikkan batas. `LOG_LEVEL=warning` (bawaan `.env.example`) sudah cukup untuk mencatat keduanya.
+- Penanda `konteks` pada baris peringatan menyebut event yang gagal (mis. `event updated`, `event reset_password_alumni`,
+  `otentikasi: login_gagal`).
+
+**Uji di staging (bukan produksi):** ganti nama tabel sementara, jalankan satu aksi admin, lalu kembalikan.
+
+```sql
+RENAME TABLE activity_log TO activity_log_sementara;
+-- Di aplikasi: ganti password alumni, atau publish satu surat draf. Aksinya harus BERHASIL (bukan error 500).
+RENAME TABLE activity_log_sementara TO activity_log;
+```
+
+Setelah itu `grep` di atas harus menunjukkan baris baru, dan halaman Log Aktivitas tidak memuat baris untuk aksi yang baru kamu jalankan
+(itu yang dimaksud "jejak bolong").
+
 ### A.2 Rollback
 
 Rollback kode aman. Tabel `activity_log` boleh dibiarkan (data audit). Hanya bila benar-benar perlu membuang tabelnya:
@@ -228,7 +290,13 @@ tidak bisa mengaktifkan akunnya. Sebelum deploy:
 1. Isi `MAIL_*` di `.env` produksi (akun email cPanel, mis. `noreply@trilogikaedutama.id`, port 465/SSL atau 587/TLS) dan `MAIL_FROM_ADDRESS`.
 2. Uji kirim: `php artisan tinker` → `Mail::raw('uji', fn ($m) => $m->to('email-anda@...')->subject('Uji SMTP'));` dan pastikan masuk **Inbox**, bukan Spam.
 3. Pasang **SPF** dan **DKIM** untuk domain pengirim di cPanel (Email Deliverability). Tanpa itu email undangan sering masuk Spam.
-4. Fallback bila email tetap bermasalah: tombol **Salin Link Undangan** di daftar user (tampil sekali, berlaku 24 jam).
+4. Fallback bila email tetap bermasalah, **berbeda per role** (pesan peringatan setelah Tambah User menyebut tombol yang sesuai):
+   - staf (admin/super-admin): tombol **Salin Link Undangan** atau **Kirim Ulang Undangan** di daftar user (link tampil sekali, berlaku 24 jam);
+   - alumni/guest: pesan menyuruh memperbaiki SMTP lalu meminta pemilik akun mengatur password sendiri lewat **Lupa Password** di halaman
+     login. Pesan ini sengaja tidak menyebut tombol "Salin Link Reset" (tombol itu baru datang bersama PR-C), jadi pesannya benar
+     walau PR-B live lebih dulu dan **urutan deploy PR-B lalu PR-C tidak perlu tanpa jeda** untuk hal ini. Setelah PR-C live, tombol
+     Salin Link Reset / Kirim Link Reset di baris alumni/guest menjadi jalan pintas tambahan. Halaman "Link undangan ini sudah tidak berlaku"
+     (sama untuk semua role) tidak menjanjikan tombol khusus staf: arahannya netral, "hubungi administrator untuk meminta undangan baru".
 
 ### B.1 Migrasi (aditif; jalankan SEBELUM kode baru aktif)
 
@@ -247,6 +315,8 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
 
 - `/admin/user` sebagai super-admin: muncul kolom **Status** (Aktif / Belum aktivasi / Ter-suspend). Admin lama harus berstatus **Aktif**.
 - Tambah user uji (role `admin`, email Anda sendiri): email "Undangan Admin Trilogika Edutama" tiba, tombol **Atur Password** membuka halaman set password, setelah itu bisa login. Hapus akun uji sesudahnya.
+- Pesan gagal-email (uji di staging dengan SMTP dimatikan, atau lewat tes `KelolaAdminTest`): Tambah User role `admin`/`super-admin` menyebut
+  "Salin Link Undangan" dan "Kirim Ulang Undangan"; role `alumni`/`guest` menyebut SMTP dan "Lupa Password" (bukan tombol). Akunnya tetap dibuat.
 - **Link undangan mati setelah password diatur (uji sekali):** undang akun uji (email Anda sendiri), JANGAN klik tombol di email. Buka
   "Lupa Password" untuk email itu dan selesaikan reset dari email kedua. Lalu buka lagi link dari email pertama: harus tampil
   "Link undangan ini sudah tidak berlaku" tanpa form. Hapus akun uji sesudahnya.
@@ -258,7 +328,27 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
 ### B.3 Perubahan perilaku yang perlu diketahui tim
 
 - Form **Tambah User** tidak punya field password lagi (semua role, termasuk alumni/guest, menerima undangan). Form **Edit User** juga tidak lagi bisa mengganti password; reset ada di PR-C.
-- **Hapus permanen** hanya super-admin dan hanya untuk akun yang tidak punya data: promo/referral/surat buatannya, pendaftaran alumni, data sertifikasi, atau aktivitas non-login di log. FK `created_by` bersifat `cascade`, jadi menghapus pembuat akan ikut menghapus promo/referral/surat miliknya. Untuk akun seperti itu gunakan **Suspend**.
+- **Hapus permanen** hanya super-admin dan hanya untuk akun yang tidak punya data terkait. Ditolak bila `User::hasTransactionalData()` (promo/referral/surat buatannya,
+  pendaftaran alumni, data sertifikasi, atau aktivitas non-login di log) **atau** `DataTerkaitAkun::ada()` (order yang cocok lewat email, sertifikat lewat data peserta,
+  dst.; kontrak T1 dari main). Penolakan dijawab **HTTP 409** `{"message": "Akun ini punya data terkait. Gunakan fitur Suspend."}` (bukan 422); penolakan super-admin
+  aktif terakhir tetap 422. Pemeriksaan dan penghapusan satu transaksi dengan kunci baris super-admin; log `user_dihapus` hanya ditulis bila semua pemeriksaan lolos.
+  FK `created_by` kini `SET NULL` (migrasi T1), jadi menghapus pembuat tidak lagi ikut menghapus promo/referral/surat; guard di atas tetap berlaku. Untuk akun seperti itu gunakan **Suspend**.
+- **Hapus permanen gagal tertutup bila log aktivitas tidak bisa dibaca.** Menulis log yang gagal tidak menggagalkan aksi (A.1c), tetapi hapus permanen tidak bisa
+  dibatalkan dan pengamannya membaca log: tabel `activity_log` yang hilang/rusak berarti jejak akun tidak bisa dipastikan kosong, jadi hapus ditolak **HTTP 503**
+  `{"message": "Riwayat aktivitas akun tidak bisa diperiksa saat ini, jadi hapus permanen ditolak demi keamanan. Gunakan Suspend, atau coba lagi setelah log aktivitas pulih."}`
+  (versi non-ajax: flash error yang sama). Akun yang jelas punya data lewat FK tetap dijawab 409. Kegagalan bacanya dilaporkan seperti kegagalan log lain:
+  satu baris `Log aktivitas gagal ditulis` di log aplikasi dengan `konteks` = `cek jejak aktivitas akun sebelum hapus` (kalimat "aksi bisnis tetap dilanjutkan" pada baris itu
+  tidak berlaku di sini: hapusnya justru ditolak). Uji di staging: ganti nama tabel `activity_log` sementara, coba hapus akun uji, harus 503 dan akunnya tetap ada; kembalikan nama tabel.
+- **Pengaman "super-admin aktif terakhir" tahan balapan di MySQL/MariaDB.** Hapus, suspend, dan ubah role berjalan dalam transaksi yang diawali **satu locking read** atas
+  seluruh super-admin aktif (`User::kuerySuperAdminAktifTerkunci()`, join tanpa subquery, `FOR UPDATE`), lalu mengunci baris akun yang dituju; keputusan "terakhir" diambil dari daftar id hasil
+  pembacaan terkunci itu (dua pengaman yang masing-masing sudah cukup; di MariaDB invarian baru pecah lagi bila KEDUANYA dilepas, 8 dari 8 percobaan). Alasannya: isolasi bawaan InnoDB (REPEATABLE READ) membentuk snapshot pada SELECT biasa pertama dalam transaksi. Versi sebelumnya memulai dengan SELECT biasa
+  (scope `role()` mencari tabel `roles`), sehingga setelah menunggu kunci, `refresh()` dan `COUNT` membaca data lama. Diuji di MariaDB 10.11 dengan `php -S` 6 worker dan sesi nyata
+  (dua super-admin aktif saling hapus/suspend/turunkan role bersamaan, dua DELETE ke akun bersih yang sama, dan permintaan yang menunggu kunci saat sesi lain menghapus aktornya):
+  sebelum perbaikan saling hapus melanggar invarian 6 dari 8 percobaan, saling suspend 6 dari 6, saling turunkan role 6 dari 6, permintaan yang menunggu kunci 6 dari 6
+  (semuanya berakhir dengan **0 super-admin aktif**), dan DELETE ganda ke akun bersih 5 dari 6 (`user_dihapus` ganda); sesudahnya 0 dari 8 pada semua skenario, termasuk varian yang
+  membuat kedua permintaan antre di kunci yang sama. DELETE ganda ke akun yang sama: yang kedua dijawab 404 "Akun ini sudah tidak ada ..." dan hanya satu baris `user_dihapus`.
+  SQLite (tes otomatis) tidak punya kunci baris, jadi balapan sungguhan tidak ikut diuji di CI; tes otomatis menjaga bentuk kuerinya (satu SELECT, `FOR UPDATE`, pernyataan pertama transaksi)
+  dan jalur penolakan 422.
 - Admin biasa tidak bisa lagi menghapus user atau menyunting admin/super-admin lain (sebelumnya policy mengizinkan; tombolnya memang sudah disembunyikan).
 - **Link undangan hanya hidup sampai password akun ditetapkan, lewat jalur apa pun** (link undangan itu sendiri, Lupa Password, ganti password di
   profil, link reset dari super-admin, tinker/command). Pencabutan dipasang di model `User` (event `updated`), jadi berlaku untuk semua jalur.

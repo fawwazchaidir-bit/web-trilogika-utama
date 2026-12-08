@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\JejakAktivitasTidakTerbacaException;
 use App\Models\User;
 use App\Support\AdminInvitations;
 use App\Support\AuditLog;
 use App\Support\DataTableOrder;
+use App\Support\DataTerkaitAkun;
 use App\Support\PasswordResetLinks;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -166,7 +168,27 @@ class UserController extends Controller
         AuditLog::record('undangan_gagal_dikirim', $user, ['role' => $data['role']]);
 
         return redirect()->route('admin.user.index')
-            ->with('error', 'User ditambahkan, tetapi email undangan GAGAL terkirim. Gunakan tombol "Salin Link Undangan" pada baris user tersebut, atau "Kirim Ulang Undangan" setelah SMTP diperbaiki.');
+            ->with('error', $this->pesanUndanganGagal($data['role']));
+    }
+
+    /**
+     * Pesan saat email undangan gagal terkirim. Tombol yang disebut harus benar-benar ada di baris user itu:
+     * staf (admin/super-admin) yang belum aktivasi punya "Salin Link Undangan" dan "Kirim Ulang Undangan",
+     * sedangkan alumni/guest tidak (tolakUndangan() menolak non-staf).
+     *
+     * Untuk alumni/guest sengaja TIDAK menyebut "Salin Link Reset": tombol itu baru datang bersama PR-C, sehingga
+     * bila PR-B live lebih dulu admin dijanjikan tombol yang belum ada. Jalur yang pasti ada di kedua keadaan adalah
+     * halaman Lupa Password (pemilik akun mengatur password sendiri), yang tetap butuh SMTP sehat, maka SMTP disebut dulu.
+     */
+    private function pesanUndanganGagal(string $role): string
+    {
+        $awal = 'User ditambahkan, tetapi email undangan GAGAL terkirim. ';
+
+        if (in_array($role, User::STAFF_ROLES, true)) {
+            return $awal.'Gunakan tombol "Salin Link Undangan" pada baris user tersebut, atau "Kirim Ulang Undangan" setelah SMTP diperbaiki.';
+        }
+
+        return $awal.'Periksa pengaturan SMTP, lalu minta pemilik akun mengatur password sendiri lewat "Lupa Password" di halaman login.';
     }
 
     /**
@@ -220,38 +242,59 @@ class UserController extends Controller
 
     /**
      * Hapus permanen: hanya super-admin, bukan diri sendiri, bukan super-admin aktif terakhir,
-     * dan hanya untuk akun TANPA data transaksi/riwayat (selebihnya: gunakan Suspend).
+     * dan hanya untuk akun TANPA data transaksi/riwayat/data terkait (selebihnya: gunakan Suspend).
+     * Penolakan karena data terkait dijawab 409 (kontrak T1); super-admin terakhir 422; log aktivitas yang tidak
+     * bisa dibaca 503 (fail-closed, hapus tidak bisa dibatalkan); akun yang keburu dihapus permintaan lain 404.
      */
     public function destroy(Request $request, User $user)
     {
         $this->authorize('delete', $user);
 
-        $hasil = DB::transaction(function () use ($user) {
-            $this->kunciSuperAdmin();
-            $user->refresh();
+        // Penjaga super-admin terakhir dan guard data terkait dicek dalam satu transaksi dengan kunci baris,
+        // supaya dua permintaan serentak tidak sama-sama lolos. Tiap penolakan membawa kode HTTP-nya:
+        // 409 untuk akun yang masih punya data terkait (kontrak PR #43/T1), 422 untuk super-admin terakhir.
+        $tolak = DB::transaction(function () use ($user) {
+            $terakhir = $this->kunciDanCekTerakhir($user);
 
-            if ($user->isLastActiveSuperAdmin()) {
-                return 'Super-admin aktif terakhir tidak bisa dihapus.';
+            if ($terakhir === null) {
+                return [404, 'Akun ini sudah tidak ada (mungkin baru saja dihapus). Muat ulang daftar user.'];
+            }
+            if ($terakhir) {
+                return [422, 'Super-admin aktif terakhir tidak bisa dihapus.'];
             }
 
-            if ($user->hasTransactionalData()) {
-                return 'Akun ini punya riwayat data (promo, referral, surat, sertifikat, atau aktivitas). Gunakan Suspend, bukan hapus.';
+            // hasTransactionalData() menutup jejak aktivitas log dan kode/surat/order lewat FK;
+            // DataTerkaitAkun::ada() menutup kaitan tanpa FK (order lewat email, sertifikat lewat peserta).
+            try {
+                $punyaData = $user->hasTransactionalData() || DataTerkaitAkun::ada($user);
+            } catch (JejakAktivitasTidakTerbacaException $e) {
+                return [503, $e->getMessage()];
             }
 
+            if ($punyaData) {
+                return [409, DataTerkaitAkun::PESAN];
+            }
+
+            // Dicatat SETELAH semua guard dan SEBELUM delete(): hapus yang ditolak tidak boleh tampil di log
+            // sebagai penghapusan, dan nama/email/role harus dibaca selagi akunnya masih ada.
             AuditLog::record('user_dihapus', $user, ['nama' => $user->name, 'email' => $user->email, 'role' => $user->getRoleNames()->first()]);
             $user->delete();
 
             return null;
         });
 
-        if ($hasil !== null) {
+        if ($tolak !== null) {
+            [$status, $pesan] = $tolak;
+
             return $request->expectsJson()
-                ? response()->json(['success' => false, 'error' => $hasil, 'message' => $hasil], 422)
-                : redirect()->back()->with('error', $hasil);
+                ? response()->json(['message' => $pesan], $status)
+                : redirect()->back()->with('error', $pesan);
         }
 
+        // fetch DELETE dari halaman daftar user tidak mengikuti redirect sebagai GET,
+        // jadi permintaan JSON dijawab 200 agar tidak dianggap gagal oleh JS.
         return $request->expectsJson()
-            ? response()->json(['success' => true, 'message' => 'Data berhasil dihapus'])
+            ? response()->json(['message' => 'data berhasil di hapus'])
             : redirect()->back()->with('success', 'data berhasil di hapus');
     }
 
@@ -274,10 +317,12 @@ class UserController extends Controller
         $this->authorize('changeRole', $user);
 
         $hasil = DB::transaction(function () use ($user, $request) {
-            $this->kunciSuperAdmin();
-            $user->refresh();
+            $terakhir = $this->kunciDanCekTerakhir($user);
 
-            if ($user->isLastActiveSuperAdmin()) {
+            if ($terakhir === null) {
+                return 'Akun ini sudah tidak ada. Muat ulang daftar user.';
+            }
+            if ($terakhir) {
                 return 'Super-admin aktif terakhir tidak bisa diturunkan rolenya.';
             }
 
@@ -307,13 +352,15 @@ class UserController extends Controller
         $this->authorize('suspend', $user);
 
         $hasil = DB::transaction(function () use ($user, $request) {
-            $this->kunciSuperAdmin();
-            $user->refresh();
+            $terakhir = $this->kunciDanCekTerakhir($user);
 
+            if ($terakhir === null) {
+                return 'Akun ini sudah tidak ada. Muat ulang daftar user.';
+            }
             if ($user->isSuspended()) {
                 return 'Akun ini sudah ter-suspend.';
             }
-            if ($user->isLastActiveSuperAdmin()) {
+            if ($terakhir) {
                 return 'Super-admin aktif terakhir tidak bisa di-suspend.';
             }
 
@@ -434,10 +481,39 @@ class UserController extends Controller
         return null;
     }
 
-    /** Kunci baris super-admin aktif supaya dua permintaan serentak tidak sama-sama lolos pengecekan "terakhir". */
-    private function kunciSuperAdmin(): void
+    /**
+     * Pembuka transaksi pengaman untuk aksi yang bisa mengurangi super-admin aktif (hapus, suspend, ubah role).
+     * Harus dipanggil sebagai hal PERTAMA di dalam DB::transaction.
+     *
+     * Dua kunci diambil dengan urutan tetap: seluruh super-admin aktif dulu (User::kunciSuperAdminAktif, SELECT biasa
+     * tidak boleh mendahuluinya, lihat alasannya di sana), baru baris target. Urutan yang sama di tiga aksi mencegah
+     * dua permintaan saling menunggu melingkar (deadlock). Kunci super-admin saja sudah membuat tiga aksi ini
+     * berurutan satu sama lain (termasuk dua DELETE serentak ke akun yang sama: yang kedua menunggu, lalu mendapati
+     * akunnya sudah hilang). Kunci target melindungi dari aksi lain yang mengubah akun yang sama tanpa mengambil kunci
+     * super-admin (aktivasi, edit, hapus akun sendiri), dan memastikan keadaan target dibaca segar sebelum diputuskan.
+     *
+     * Keputusan "terakhir" diambil dari daftar id hasil pembacaan terkunci itu, bukan dari COUNT/refresh biasa.
+     * Dua pengaman yang masing-masing sudah cukup untuk invarian ini dipertahankan bersama (diuji di MariaDB):
+     * kunci sebagai pernyataan pertama (snapshot baru terbentuk sesudah kunci didapat, jadi SELECT biasa berikutnya
+     * pun segar) dan keputusan dari daftar terkunci (segar apa pun yang terbaca sebelumnya).
+     *
+     * @return bool|null null = target sudah tidak ada; true = target adalah super-admin aktif terakhir
+     */
+    private function kunciDanCekTerakhir(User $user): ?bool
     {
-        User::role('super-admin')->whereNull('users.suspended_at')->lockForUpdate()->pluck('users.id');
+        $aktif = User::kunciSuperAdminAktif();
+
+        $segar = User::whereKey($user->getKey())->lockForUpdate()->first();
+        if ($segar === null) {
+            return null;
+        }
+
+        // $user datang dari luar transaksi (route binding): isinya disegarkan dari pembacaan terkunci, relasi
+        // (role) dibuang supaya terbaca ulang. Pemanggil dan kode sesudah transaksi memakai instance yang sama.
+        $user->setRawAttributes($segar->getAttributes(), true);
+        $user->unsetRelations();
+
+        return $aktif === [(int) $user->getKey()];
     }
 
     private function balasan(?string $galat, string $sukses): JsonResponse

@@ -22,6 +22,10 @@ use Illuminate\Support\Facades\Cache;
  *
  * login_gagal dan login_terkunci bisa dipicu siapa pun tanpa login, jadi penulisannya dibatasi (lihat
  * AuthLogLimiter dan config/audit.php): percobaan di atas batas dihitung di baris ringkasan, bukan ditulis satu per satu.
+ *
+ * Listener ini jalan di tengah proses login/logout/reset password: kegagalan APA PUN di sini (INSERT log, pembatas
+ * yang memakai cache, pencarian akun) tidak boleh menggagalkan otentikasinya, jadi setiap handler dibungkus
+ * AuditLog::tahanGagal(): kegagalan dilaporkan lewat report(), pengguna tetap bisa login/logout.
  */
 class LogAuthActivity
 {
@@ -40,15 +44,30 @@ class LogAuthActivity
 
     public function handleLogin(Login $event): void
     {
-        $this->recordForStaff('login', $event->user);
+        AuditLog::tahanGagal(fn () => $this->recordForStaff('login', $event->user), 'otentikasi: login');
     }
 
     public function handleLogout(Logout $event): void
     {
-        $this->recordForStaff('logout', $event->user);
+        AuditLog::tahanGagal(fn () => $this->recordForStaff('logout', $event->user), 'otentikasi: logout');
     }
 
     public function handleFailed(Failed $event): void
+    {
+        AuditLog::tahanGagal(fn () => $this->catatLoginGagal($event), 'otentikasi: login_gagal');
+    }
+
+    public function handleLockout(Lockout $event): void
+    {
+        AuditLog::tahanGagal(fn () => $this->catatLockout($event), 'otentikasi: login_terkunci');
+    }
+
+    public function handlePasswordReset(PasswordReset $event): void
+    {
+        AuditLog::tahanGagal(fn () => $this->recordForStaff('password_direset', $event->user), 'otentikasi: password_direset');
+    }
+
+    private function catatLoginGagal(Failed $event): void
     {
         $akunStaff = $event->user instanceof User && $this->isStaff($event->user);
 
@@ -63,7 +82,7 @@ class LogAuthActivity
         ], 'auth', null);
     }
 
-    public function handleLockout(Lockout $event): void
+    private function catatLockout(Lockout $event): void
     {
         $input = $event->request->input('email', '');
         $email = is_string($input) && strlen($input) <= 255 ? $input : '';
@@ -87,11 +106,6 @@ class LogAuthActivity
         if (AuthLogLimiter::reserve(AuthLogLimiter::KELOMPOK_STAFF, $ip)) {
             AuditLog::record('login_terkunci', $user, ['email' => AuthLogLimiter::emailUntukLog($email)], 'auth', $user);
         }
-    }
-
-    public function handlePasswordReset(PasswordReset $event): void
-    {
-        $this->recordForStaff('password_direset', $event->user);
     }
 
     private function recordForStaff(string $name, $user): void

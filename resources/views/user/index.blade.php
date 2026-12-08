@@ -473,18 +473,18 @@
 
 
         document.addEventListener('DOMContentLoaded', function () {
-            if ("{{ session('success') }}") {
+            if (@json(session('success'))) {
                 Toastify({
-                    text: "{{ session('success') }}",
+                    text: @json(session('success')),
                     duration: 3000,
                     close: true,
                     gravity: "top",
                     position: "right",
                 }).showToast();
             }
-            if ("{{ session('error') }}") {
+            if (@json(session('error'))) {
                 Toastify({
-                    text: "{{ session('error') }}",
+                    text: @json(session('error')),
                     duration: 3000,
                     close: true,
                     gravity: "top",
@@ -495,7 +495,7 @@
             @if ($errors->any())
                 @foreach ($errors->all() as $error)
                     Toastify({
-                        text: "{{ $error }}",
+                        text: @json($error),
                         duration: 5000,
                         close: true,
                         gravity: "top",

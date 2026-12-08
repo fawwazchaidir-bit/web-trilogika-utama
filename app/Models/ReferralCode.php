@@ -90,7 +90,8 @@ class ReferralCode extends Model
     public function calculateDiscount($price)
     {
         if ($this->is_percentage) {
-            return ceil($price * ($this->value / 100));
+            // Persen di atas 100 (data lama) tidak boleh menghasilkan diskon/cashback melebihi harga
+            return min(ceil($price * ($this->value / 100)), $price);
         }
         return min($this->value, $price); // Tidak boleh lebih dari harga
     }

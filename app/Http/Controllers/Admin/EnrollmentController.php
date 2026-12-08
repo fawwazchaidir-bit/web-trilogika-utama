@@ -24,7 +24,10 @@ class EnrollmentController extends Controller
             ->orderBy('created_at', 'desc')
             ->paginate(15);
 
-        $response = response()->view('enrollment.index', compact('payments'));
+        // Teks "Copy Semua" kredensial harus menunjuk ke LMS (bukan ke web utama).
+        $lmsLoginUrl = (new LmsService())->loginUrl();
+
+        $response = response()->view('enrollment.index', compact('payments', 'lmsLoginUrl'));
 
         // Halaman yang baru saja memuat kredensial (password LMS, tersamar di layar) tidak boleh disimpan
         // cache atau dipulihkan dari riwayat peramban lewat tombol kembali. Flash sesi sendiri hilang

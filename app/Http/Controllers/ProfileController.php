@@ -45,6 +45,10 @@ class ProfileController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
+        // T1: admin/super-admin tidak boleh menghapus akunnya sendiri lewat jalur ini
+        // (melewati UserPolicy: larangan hapus diri sendiri dan proteksi super-admin terakhir).
+        abort_if($request->user()->hasAnyRole(['admin', 'super-admin']), 403);
+
         $request->validateWithBag('userDeletion', [
             'password' => ['required', 'current_password'],
         ]);
