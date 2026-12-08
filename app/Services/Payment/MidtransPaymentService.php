@@ -245,11 +245,22 @@ class MidtransPaymentService
             return self::RESULT_AMOUNT_MISMATCH;
         }
 
-        $order->status = $order->status === self::STATUS_PROCESS_DP
-            ? self::STATUS_PAID_DP
-            : self::STATUS_PAID_FULL;
+        // Nominal sudah cocok (pengecekan di atas tidak diubah). Pembayaran dicatat sebagai baris riwayat di transaksi
+        // apply() yang sama (baris pesanan sudah terkunci di sana; PembayaranService memakai kunci yang sama tanpa
+        // menunggu dirinya sendiri), dan status/paid_at DITURUNKAN dari pembayaran oleh PembayaranService::hitungUlang,
+        // bukan ditulis di sini. Idempoten lewat midtrans_order_id yang unik.
+        $pembayaran = app(PembayaranService::class)->catatDariMidtrans($order, $transaction);
 
-        $order->paid_at = $this->parseTime($transaction->settlement_time ?? $transaction->transaction_time ?? null);
+        if ($pembayaran?->isVoid()) {
+            // Midtrans mengabarkan uang masuk untuk transaksi yang pembayarannya sudah di-void super-admin: jangan
+            // menghidupkannya lagi diam-diam; status tidak berubah dan perlu ditinjau.
+            Log::warning('Midtrans: pembayaran sudah di-void manual tetapi Midtrans masih mengabarkan settlement, perlu dicek admin', [
+                'order_id' => $order->order_id,
+                'pembayaran_id' => $pembayaran->getKey(),
+            ]);
+
+            return self::RESULT_NEEDS_REVIEW;
+        }
 
         return self::RESULT_PAID;
     }
@@ -300,7 +311,8 @@ class MidtransPaymentService
         $order->syncOriginalAttribute('code_usage_counted_at');
     }
 
-    private function parseTime(?string $value): Carbon
+    /** Waktu transaksi Midtrans (zona Asia/Jakarta) dalam zona aplikasi; sekarang bila kosong atau tak terbaca. */
+    public static function parseTime(?string $value): Carbon
     {
         if (! $value) {
             return now();

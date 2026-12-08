@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Certificate;
 use App\Models\ESertif;
+use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Models\PromoCode;
@@ -41,6 +42,10 @@ class ActivityLogController extends Controller
         'sertifikat_dipublish', 'surat_dipublish', 'export_data', 'pesanan_batal_massal',
         'reset_password_dikirim', 'reset_password_gagal_dikirim', 'reset_password_link_disalin',
         'reset_password_alumni', 'reset_password_lms',
+        // Riwayat pembayaran (PembayaranService::EVENTS)
+        'pembayaran_dicatat', 'pembayaran_dibatalkan', 'pembayaran_refund', 'pembayaran_anggap_lunas',
+        'pembayaran_dikoreksi', 'pembayaran_dikonfirmasi', 'pembayaran_backfill',
+        'status_pesanan_diturunkan', 'pesanan_dibatalkan',
     ];
 
     /**
@@ -69,6 +74,7 @@ class ActivityLogController extends Controller
         Certificate::class => ['certificate_number'],
         Setting::class => ['key'],
         PesanProgram::class => [],
+        PembayaranPesanan::class => [],
         Surat::class => [],
     ];
 
