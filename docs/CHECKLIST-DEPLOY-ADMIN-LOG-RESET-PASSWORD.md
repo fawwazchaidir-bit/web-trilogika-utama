@@ -294,7 +294,8 @@ tidak bisa mengaktifkan akunnya. Sebelum deploy:
    - staf (admin/super-admin): tombol **Salin Link Undangan** atau **Kirim Ulang Undangan** di daftar user (link tampil sekali, berlaku 24 jam);
    - alumni/guest: tombol **Salin Link Reset** (link tampil sekali, berlaku 60 menit). Tombol ini datang bersama PR-C, jadi **PR-B dan PR-C
      sebaiknya dideploy berurutan tanpa jeda**; selama PR-C belum live, akun alumni/guest yang undangannya gagal terkirim belum punya tombol
-     fallback di daftar user (undangan lewat email tetap berfungsi bila SMTP sehat).
+     fallback di daftar user (undangan lewat email tetap berfungsi bila SMTP sehat). Halaman "Link undangan ini sudah tidak berlaku" (sama untuk semua role)
+     tidak menjanjikan tombol khusus staf: arahannya netral, "hubungi administrator untuk meminta undangan baru".
 
 ### B.1 Migrasi (aditif; jalankan SEBELUM kode baru aktif)
 

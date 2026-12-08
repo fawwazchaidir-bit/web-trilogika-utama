@@ -9,7 +9,7 @@
             <ul class="mt-2 list-disc ps-5">
                 <li>{{ __('Jika Anda sudah mengatur password, silakan') }} <a class="underline" href="{{ route('login') }}">{{ __('masuk') }}</a>.</li>
                 <li>{{ __('Jika lupa password, gunakan') }} <a class="underline" href="{{ route('password.request') }}">{{ __('Lupa Password') }}</a>.</li>
-                <li>{{ __('Jika belum pernah mengatur password, minta super-admin mengirim ulang undangan.') }}</li>
+                <li>{{ __('Jika belum pernah mengatur password, hubungi administrator untuk meminta undangan baru.') }}</li>
             </ul>
         </div>
     @else

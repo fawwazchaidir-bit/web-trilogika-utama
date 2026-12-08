@@ -204,8 +204,12 @@ test('(e) akun sudah aktif (password_set_at terisi) tetapi token undangan masih 
 
     // GET: tidak ada form untuk undangan yang sudah tidak berlaku
     auth()->forgetGuards();
+    // Halaman ini sama untuk semua pengunjung (termasuk alumni/guest, yang tidak punya tombol "Kirim Ulang Undangan"),
+    // jadi arahannya netral: hubungi administrator, bukan "minta super-admin mengirim ulang undangan".
     $this->get($url)->assertOk()
         ->assertSee('Link undangan ini sudah tidak berlaku')
+        ->assertSee('hubungi administrator', false)
+        ->assertDontSee('minta super-admin mengirim ulang undangan')
         ->assertDontSee('name="password"', false)
         ->assertDontSee('name="invite"', false);
 });
