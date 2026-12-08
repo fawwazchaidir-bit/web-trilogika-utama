@@ -223,7 +223,7 @@ jadi, dan kegagalannya **dilaporkan** (bukan ditelan diam-diam). Yang **tidak** 
 
 | Jalur tulis | Penjaga |
 |---|---|
-| Log otomatis model (`Program`, `PesanProgram`, `PromoCode`, `Setting`, `ESertif`, `User`, dst.), termasuk yang jalan di dalam `DB::transaction` (mis. publish sertifikat) | `App\Support\ActivityLoggerAman` (menggantikan `ActivityLogger` paket di `AppServiceProvider`) membungkus `log()`: `tapActivity`, hook `saving`, dan INSERT |
+| Log otomatis model (`Program`, `PesanProgram`, `PromoCode`, `Setting`, `ESertif`, `User`, dst.), termasuk yang jalan di dalam `DB::transaction` (mis. publish sertifikat) | `App\Support\ActivityLoggerAman` (menggantikan `ActivityLogger` paket di `AppServiceProvider`) membungkus `log()`: `tapActivity`, hook `saving`, dan INSERT; serta `getActivity()`: pembuatan model `Activity` dan penentuan pelaku (callback pelaku yang melempar, `activity_model` tidak valid) |
 | `AuditLog::record()` (reset password, hapus user, publish surat, ekspor, dst.) | `AuditLog::tahanGagal()` |
 | Listener otentikasi (login, logout, login gagal, terkunci, reset password) beserta pembatas penulisannya | Setiap handler `LogAuthActivity` dibungkus `AuditLog::tahanGagal()` |
 
@@ -231,6 +231,8 @@ Kegagalan di dalam transaksi bisnis hanya menggagalkan satu statement INSERT log
 SQLite dan MariaDB 10.11: statement sebelum dan sesudah log yang gagal tetap tersimpan, level transaksi tidak berubah). Kegagalan
 **sanitasi** properti (`tapActivity`) sengaja tidak ditelan di tempat: bila ditelan, spatie tetap menyimpan baris dengan properti
 mentah (nilai rahasia Setting akan masuk log). Penjaga di `log()` membatalkan seluruh baris itu (gagal tertutup).
+Kegagalan **sebelum** tahap tulis (pelaku tidak bisa ditentukan, `activity_model` salah) diperlakukan sama pada kedua jalur: seluruh baris
+dibatalkan (bukan ditulis tanpa pelaku, yang tampak seperti aksi sistem), kegagalannya dilaporkan satu kali, dan aksi bisnisnya jalan terus.
 
 **Cara memeriksa (rutin, dan SEGERA setelah deploy A.0):**
 

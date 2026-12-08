@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\ActivityLogger;
 use Spatie\Activitylog\CauserResolver;
+use Spatie\Activitylog\Exceptions\InvalidConfiguration;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 
@@ -592,4 +593,113 @@ test('memperbarui baris ringkasan login_gagal_ditekan yang gagal tidak menggagal
     $this->post('/login', ['email' => 'c@example.test', 'password' => 'x'])->assertSessionHasErrors('email');   // update ringkasan gagal
 
     expect($penangkap->pesan())->toContain('simulasi: INSERT activity_log gagal');
+});
+
+// ---- kegagalan SEBELUM tahap tulis pada log otomatis model (audit putaran 2, review independen) -----------
+
+test('log otomatis model: pelaku yang gagal ditentukan tidak menggagalkan aksi; baris dibatalkan dan kegagalannya dilaporkan', function () {
+    $this->actingAs($this->admin);
+    $penangkap = tangkapLaporan();
+    app(CauserResolver::class)->resolveUsing(fn () => throw new RuntimeException('pelaku tidak bisa ditentukan (uji)'));
+
+    // Setiap panggilan di bawah menyentuh getActivity() di luar log(): create, update, delete, dan Setting::setValue.
+    Setting::setValue('sertifikat_pejabat_nama', 'Pejabat Uji');
+    $program = gagalProgram();
+    $program->update(['harga' => 2500000]);
+    $program->delete();
+
+    expect(Setting::where('key', 'sertifikat_pejabat_nama')->value('value'))->toBe('Pejabat Uji')
+        ->and((int) Program::withTrashed()->find($program->id)->harga)->toBe(2500000)
+        ->and(Program::onlyTrashed()->whereKey($program->id)->exists())->toBeTrue()
+        ->and(Activity::count())->toBe(0)
+        ->and(array_unique($penangkap->pesan()))->toBe(['pelaku tidak bisa ditentukan (uji)'])
+        ->and(count($penangkap->laporan))->toBe(4);
+});
+
+test('log otomatis model: pelaku yang gagal ditentukan tidak merusak transaksi bisnis yang membungkusnya', function () {
+    $program = gagalProgram();
+    Activity::query()->delete();
+    $penangkap = tangkapLaporan();
+    app(CauserResolver::class)->resolveUsing(fn () => throw new RuntimeException('pelaku tidak bisa ditentukan (uji)'));
+    $levelAwal = DB::transactionLevel();
+
+    DB::transaction(function () use ($program) {
+        Setting::setValue('transaksi_sebelum', 'a');
+        $program->update(['harga' => 3000000]);
+        Setting::setValue('transaksi_sesudah', 'b');
+    });
+
+    expect(DB::transactionLevel())->toBe($levelAwal)
+        ->and(Setting::where('key', 'transaksi_sebelum')->value('value'))->toBe('a')
+        ->and(Setting::where('key', 'transaksi_sesudah')->value('value'))->toBe('b')
+        ->and((int) $program->fresh()->harga)->toBe(3000000)
+        ->and($penangkap->laporan)->not->toBe([]);
+});
+
+test('log otomatis model: penulisan berikutnya sehat begitu pelaku bisa ditentukan lagi, tanpa sisa dari kegagalan sebelumnya', function () {
+    $program = gagalProgram();
+    Activity::query()->delete();
+    $this->actingAs($this->admin);
+    tangkapLaporan();
+    $gagal = true;
+    app(CauserResolver::class)->resolveUsing(function () use (&$gagal) {
+        if ($gagal) {
+            throw new RuntimeException('gagal sekali (uji)');
+        }
+
+        return $this->admin;
+    });
+
+    $program->update(['harga' => 1111111]);    // pelaku gagal: baris dibatalkan
+    expect(Activity::count())->toBe(0);
+
+    $gagal = false;
+    $program->update(['harga' => 2222222]);    // sehat: old/new tidak terkontaminasi, pelaku terisi
+
+    $log = Activity::where('event', 'updated')->sole();
+    expect((int) $log->properties['old']['harga'])->toBe(1111111)
+        ->and((int) $log->properties['attributes']['harga'])->toBe(2222222)
+        ->and($log->causer_id)->toBe($this->admin->id);
+});
+
+test('logger yang gagal menyiapkan baris (pelaku) tidak membawa sisa ke penulisan berikutnya pada instance yang sama', function () {
+    tangkapLaporan();
+    $gagal = true;
+    app(CauserResolver::class)->resolveUsing(function () use (&$gagal) {
+        if ($gagal) {
+            throw new RuntimeException('gagal sekali (uji)');
+        }
+
+        return null;
+    });
+
+    $logger = app(ActivityLogger::class);
+    // Kegagalan terjadi pada performedOn() (getActivity() pertama), jauh sebelum log().
+    expect($logger->performedOn($this->alumni)->withProperties(['sisa' => 'harus-hilang'])->log('pertama'))->toBeNull()
+        ->and(Activity::count())->toBe(0);
+
+    $gagal = false;
+    $hasil = $logger->event('kedua')->log('kedua');
+
+    expect($hasil)->not->toBeNull()
+        ->and($hasil->properties->all())->toBe([])
+        ->and($hasil->subject_id)->toBeNull()
+        ->and(Activity::count())->toBe(1);
+});
+
+test('activity_model yang tidak valid (config rusak) tidak menggagalkan log otomatis model maupun AuditLog::record', function () {
+    $penangkap = tangkapLaporan();
+    config(['activitylog.activity_model' => stdClass::class]);
+
+    Setting::setValue('sertifikat_pejabat_nama', 'Pejabat Config Rusak');
+    $program = gagalProgram();
+    $program->update(['harga' => 2500000]);
+    $hasil = AuditLog::record('uji_aksi', $this->alumni);
+
+    expect($hasil)->toBeNull()
+        ->and(Setting::where('key', 'sertifikat_pejabat_nama')->value('value'))->toBe('Pejabat Config Rusak')
+        ->and((int) $program->fresh()->harga)->toBe(2500000)
+        ->and(DB::table('activity_log')->count())->toBe(0)
+        ->and(collect($penangkap->laporan)->every(fn (Throwable $e) => $e instanceof InvalidConfiguration))->toBeTrue()
+        ->and(count($penangkap->laporan))->toBe(4);
 });
