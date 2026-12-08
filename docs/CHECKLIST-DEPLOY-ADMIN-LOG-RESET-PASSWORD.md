@@ -121,6 +121,9 @@ di `.env`:
   `RouteServiceProvider`), di atas batas lama 5 percobaan per kombinasi email + IP. Lewat batas: halaman 429 berbahasa Indonesia.
   Pengguna sah di belakang satu NAT kantor/kampus tidak terganggu pada angka ini; bila ada lokasi dengan >30 login per menit
   (jarang), naikkan konstanta `LOGIN_PER_MINUTE`. `POST /register` memakai limiter form publik (60 per menit, 500 per jam per IP).
+  **Semua batas per IP bergantung pada IP yang benar** (lihat A.1, cek `TRUSTED_PROXIES`): bila situs di belakang proxy/Cloudflare
+  dan `TRUSTED_PROXIES` belum diisi, seluruh pengunjung terlihat sebagai satu IP, sehingga mereka berbagi satu jatah login (30 per
+  menit) dan satu jatah baris rinci log. Periksa kolom IP di halaman log SEBELUM mengandalkan batas ini.
 - Pembuatan user lewat pendaftaran publik/login Google **tidak lagi** menulis baris log (barisnya sendiri di tabel `users` sudah
   menjadi catatan). User yang dibuat admin tetap tercatat (`user_dibuat`). Webhook Midtrans/LMS dan API server-to-server hanya menulis
   log setelah signature/API key valid, dan perubahan status pembayaran dari webhook **tetap tercatat**.
