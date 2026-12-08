@@ -99,7 +99,7 @@ test('R1: saat hitung mundur habis tombol bayar dimatikan dan ditandai agar popu
     $html = r1Halaman(r1Pesanan('process_full'));
 
     expect($html)
-        ->toContain("document.getElementById(\"countdown\").innerHTML = \"Waktu habis\";")
+        ->toContain('document.getElementById("countdown").innerHTML = "Waktu habis";')
         ->toContain("b.dataset.waktuHabis = '1'; b.disabled = true;");
 });
 
