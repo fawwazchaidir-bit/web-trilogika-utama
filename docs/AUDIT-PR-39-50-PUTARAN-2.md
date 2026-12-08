@@ -143,3 +143,42 @@ PR terbuka: #39, #40, #41, #44, #48, #50. Basis tetap `main` @ `2bfbbf8`.
 Test S10 versi baru mengambil pesan dari validator, sehingga tetap lulus setelah #41 memasang bahasa Indonesia.
 
 Urutan merge tetap seperti bagian 6. Langkah 1 (#44, #48) sudah bisa dijalankan.
+
+---
+
+## 8. Audit putaran 3 dan merge (2026-12-08, malam)
+
+**Merge ke `main`:**
+
+| PR | Head diaudit | Commit merge |
+|---|---|---|
+| #44 | `387c931` | `12c8b05` |
+| #48 | `84acc4b` | `132d1e6` (cek kategori level 3 di produksi: 0, aman) |
+| #39 | `31f5fb8` | `988e430` |
+| #40 | `fd853de` | `b6fc9b8` |
+| #41 | `2f36e06` | `6b15e6f` |
+
+**Verifikasi:**
+- Simulasi `main` + #39 + #40 + #41 + #50: **2.441 test lulus**, pint pada file baru bersih.
+- Isi `main` setelah merge identik dengan simulasi itu, dikurangi #50.
+
+**Hasil audit per PR:**
+- **#39:**
+  - `AuditLog::record` dan `ActivityLoggerAman` tidak lagi menggagalkan aksi bisnis.
+  - Deadlock dan koneksi putus tetap dilempar ulang, supaya transaksi tidak setengah tersimpan.
+  - `UserController::destroy` sudah sesuai urutan: guard, lalu log, lalu hapus.
+- **#40:**
+  - Pesan gagal-email dibedakan per role.
+  - `destroy` memakai 409 + `DataTerkaitAkun` di dalam transaksi berkunci, dan menjawab 503 bila log tidak terbaca.
+- **#41:** konflik dengan `main` sudah diselesaikan dengan benar. `$lmsLoginUrl` + `no-store` dipertahankan, begitu juga cek password kosong (akun Google).
+
+**#50 belum bisa merge:**
+- **Logikanya sudah benar.** Tiap pesanan dicek ke Midtrans sebelum dibatalkan ("tidak tahu = jangan batalkan"), pesanan yang ternyata sudah dibayar diubah jadi lunas, jejaknya dicatat, dan ada batas waktu/jumlah per klik.
+- **Sisa (dikerjakan developer):**
+  1. Selesaikan konflik `routes/web.php` dengan `main`: pertahankan route #40/#39 **dan** route `dashboard/tandai-batal-menggantung`.
+  2. Karena #39 sudah merge, ganti `Log::warning` (TODO di `DashboardMetrics::tandaiBatalMenggantung`) dengan `AuditLog::record('pesanan_batal_massal', null, [...])`, supaya muncul di halaman Log Aktivitas super-admin.
+
+**Fitur ubah status pembayaran manual (permintaan CEO):** tetap tersedia dan tidak diubah PR mana pun.
+- **Lokasi:** Pendaftaran PBK/Webinar → ikon pensil → pilihan **Paid DP / Paid Full / Canceled** → Simpan. Bisa dipakai admin dan super-admin.
+- **Lunas manual** mengisi `paid_at` dan memicu perhitungan kuota promo/referral.
+- **Sejak #39,** setiap perubahan status tercatat di Log Aktivitas: siapa, kapan, status lama → baru.
