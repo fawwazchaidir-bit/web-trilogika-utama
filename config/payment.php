@@ -43,6 +43,14 @@ return [
     */
     'promo_reservation_hours' => (int) env('PROMO_RESERVATION_HOURS', 24),
 
+    /*
+    | Jendela bayar pesanan, dipakai halaman bayar untuk hitung mundur dan untuk
+    | menutup tombol bayar setelah batas. Snap tidak dikirimi parameter expiry
+    | (App\Actions\Checkout\RequestSnapToken), jadi berlaku bawaan Midtrans: 24 jam.
+    | Ubah hanya bila masa berlaku di dashboard Midtrans diubah.
+    */
+    'payment_window_hours' => (int) env('PAYMENT_WINDOW_HOURS', 24),
+
     // Legacy flat fee (untuk backward compatibility)
     'admin_fee' => env('PAYMENT_ADMIN_FEE', 4440),
 ];

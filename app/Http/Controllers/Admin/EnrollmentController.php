@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\PesanProgram;
 use App\Services\LmsService;
 use Illuminate\Http\Request;
+use App\Support\AuditLog;
 
 class EnrollmentController extends Controller
 {
@@ -26,7 +27,16 @@ class EnrollmentController extends Controller
         // Teks "Copy Semua" kredensial harus menunjuk ke LMS (bukan ke web utama).
         $lmsLoginUrl = (new LmsService())->loginUrl();
 
-        return view('enrollment.index', compact('payments', 'lmsLoginUrl'));
+        $response = response()->view('enrollment.index', compact('payments', 'lmsLoginUrl'));
+
+        // Halaman yang baru saja memuat kredensial (password LMS, tersamar di layar) tidak boleh disimpan
+        // cache atau dipulihkan dari riwayat peramban lewat tombol kembali. Flash sesi sendiri hilang
+        // setelah permintaan ini, jadi muat ulang biasa sudah tidak menampilkan kredensial.
+        if (session()->has('credentials')) {
+            $response->headers->set('Cache-Control', 'no-store, private');
+        }
+
+        return $response;
     }
 
     /**
@@ -84,6 +94,11 @@ class EnrollmentController extends Controller
         $lmsService = new LmsService();
         
         $result = $lmsService->resetPassword($request->email);
+
+        AuditLog::record('reset_password_lms', null, [
+            'email' => $request->email,
+            'berhasil' => (bool) ($result['success'] ?? false),
+        ]);
 
         if ($result['success']) {
             $credentials = $result['data']['credentials'] ?? null;

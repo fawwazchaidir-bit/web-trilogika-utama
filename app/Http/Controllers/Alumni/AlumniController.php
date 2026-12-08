@@ -5,11 +5,12 @@ namespace App\Http\Controllers\Alumni;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rules\Password;
 use App\Models\PesanProgram;
 use App\Models\ReferralCode;
 use App\Models\Program;
 use App\Services\Payment\MidtransPaymentService;
+use App\Support\GantiPasswordAktif;
 
 class AlumniController extends Controller
 {
@@ -72,31 +73,25 @@ class AlumniController extends Controller
      */
     public function updatePassword(Request $request)
     {
-        $request->validate([
-            'current_password' => 'required',
-            'password' => 'required|min:8|confirmed',
-        ], [
-            'current_password.required' => 'Password saat ini wajib diisi',
-            'password.required' => 'Password baru wajib diisi',
-            'password.min' => 'Password minimal 8 karakter',
-            'password.confirmed' => 'Konfirmasi password tidak cocok',
-        ]);
-        
-        $user = Auth::user();
-
-        // Akun tanpa password (masuk lewat Google) tidak punya "password saat ini" untuk dicocokkan.
-        if (blank($user->password)) {
+        // Akun tanpa password (masuk lewat Google) tidak punya "password saat ini" untuk dicocokkan. Dicek SEBELUM
+        // validasi supaya arahan ke lupa password yang tampil; kalau tidak, aturan 'current_password' di bawah
+        // menolaknya dengan pesan generik "password saat ini salah" yang tidak memberi jalan keluar.
+        if (blank(Auth::user()->password)) {
             return back()->withErrors(['current_password' => 'Akun Anda belum memiliki password karena masuk lewat Google. Untuk membuat password, keluar lalu gunakan tautan lupa password di halaman login.']);
         }
 
-        if (!Hash::check($request->current_password, $user->password)) {
-            return back()->withErrors(['current_password' => 'Password saat ini salah']);
-        }
-        
-        $user->update([
-            'password' => Hash::make($request->password),
+        // Aturan kekuatan password SAMA dengan form lain (Password::defaults(), dipasang di AppServiceProvider),
+        // jangan menulis aturan sendiri di sini: dulu 'min:8' saja meloloskan "password123". Pesan galat datang
+        // dari lang/id/validation.php. Password saat ini diperiksa dengan aturan bawaan 'current_password' (guard web).
+        $request->validate([
+            'current_password' => ['required', 'current_password'],
+            'password' => ['required', Password::defaults(), 'confirmed'],
         ]);
-        
+
+        // Cara yang sama dengan halaman profil: sesi ini tetap hidup, cookie remember perangkat ini
+        // dibuat ulang, perangkat lain terputus (lihat GantiPasswordAktif).
+        GantiPasswordAktif::terapkan($request, $request->password);
+
         return back()->with('success', 'Password berhasil diubah!');
     }
 }

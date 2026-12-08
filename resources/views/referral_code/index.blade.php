@@ -161,9 +161,9 @@
             };
 
             window.resetPassword = async function (userId, userName) {
-                if (!confirm(`Reset password untuk alumni "${userName}"?`)) return;
+                if (!confirm(`Kirim link reset password ke alumni "${userName}"? Link dikirim ke email alumni dan berlaku 60 menit.`)) return;
                 try {
-                    const res = await fetch(`{{ url('admin/alumni-reset-password') }}/${userId}`, { 
+                    const res = await fetch(`{{ url('admin/alumni-reset-password') }}/${userId}`, {
                         method: 'POST',
                         headers: {
                             'X-CSRF-TOKEN': csrfToken,
@@ -171,70 +171,12 @@
                         }
                     });
                     const data = await res.json();
-                    if (data.success) {
-                        // Show modal with new credentials
-                        const modalHtml = `
-                            <div class="modal fade" id="credentialsModal" tabindex="-1">
-                                <div class="modal-dialog">
-                                    <div class="modal-content">
-                                        <div class="modal-header bg-success text-white">
-                                            <h5 class="modal-title"><i class="bi bi-check-circle me-2"></i>Password Berhasil Direset</h5>
-                                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                                        </div>
-                                        <div class="modal-body">
-                                            <div class="alert alert-warning">
-                                                <i class="bi bi-exclamation-triangle me-1"></i>
-                                                <strong>Penting!</strong> Salin informasi ini sebelum menutup modal.
-                                            </div>
-                                            <div class="mb-3">
-                                                <label class="form-label fw-bold">Email</label>
-                                                <div class="input-group">
-                                                    <input type="text" class="form-control" readonly id="emailToCopy">
-                                                    <button class="btn btn-outline-secondary" type="button" onclick="copyToClipboard('emailToCopy')">
-                                                        <i class="bi bi-clipboard"></i>
-                                                    </button>
-                                                </div>
-                                            </div>
-                                            <div class="mb-3">
-                                                <label class="form-label fw-bold">Password Baru</label>
-                                                <div class="input-group">
-                                                    <input type="text" class="form-control" readonly id="pwdToCopy">
-                                                    <button class="btn btn-outline-secondary" type="button" onclick="copyToClipboard('pwdToCopy')">
-                                                        <i class="bi bi-clipboard"></i>
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div class="modal-footer">
-                                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        `;
-                        // Remove old modal if exists
-                        $('#credentialsModal').remove();
-                        $('body').append(modalHtml);
-                        // Email berasal dari pendaftaran alumni: diisi lewat .val(), bukan disisipkan ke string HTML
-                        $('#emailToCopy').val(data.email);
-                        $('#pwdToCopy').val(data.password);
-                        const modal = new bootstrap.Modal(document.getElementById('credentialsModal'));
-                        modal.show();
-                        showToast(data.message, true);
-                    } else {
-                        showToast(data.message || 'Gagal reset password', false);
-                    }
+                    // Password tidak pernah dibuat/ditampilkan: alumni mengatur sendiri lewat link di emailnya.
+                    showToast(data.message || (data.success ? 'Link reset password dikirim.' : 'Gagal mengirim link reset'), !!data.success);
                 } catch (err) {
                     console.error(err);
-                    showToast('Gagal reset password', false);
+                    showToast('Gagal mengirim link reset', false);
                 }
-            };
-
-            window.copyToClipboard = function(elementId) {
-                const input = document.getElementById(elementId);
-                input.select();
-                document.execCommand('copy');
-                showToast('Tersalin ke clipboard!', true);
             };
 
             $(function () {

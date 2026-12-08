@@ -529,7 +529,8 @@ class ProgramAdminTest extends TestCase
         $this->assertSame('online', $program->tipe_pelaksanaan);
         $this->assertSame([], $program->content_images);
         $this->assertNull($program->rundown);
-        $this->assertNull($program->link);
+        // T2: link kosong diisi otomatis dari slug (dulu NULL dan membuat halaman publik error 500).
+        $this->assertSame('pelatihan-k3-umum', $program->link);
         $this->assertNull($program->category_id);
         $this->assertNull($program->schema_id);
         $this->assertNull($program->kurikulum);
@@ -783,7 +784,8 @@ class ProgramAdminTest extends TestCase
         $program->refresh();
         $this->assertSame('offline', $program->tipe_pelaksanaan);
         $this->assertNull($program->category_id);
-        $this->assertNull($program->link);
+        // T2: link yang dikosongkan diisi ulang dari slug, bukan dibiarkan NULL.
+        $this->assertSame($program->slug, $program->link);
         $this->assertSame([], $program->content_images);
         $this->assertNull($program->meta_pixel_id);
         $this->assertNull($program->lms_course_id);

@@ -24,7 +24,7 @@ class SidebarComposer
         'fb' => ['admin/fbAds*', 'admin/fbMessage*'],
         'promoReferral' => ['admin/promo-code*', 'admin/referral-code*', 'admin/cashback-report*'],
         'sertifikasi' => ['admin/peserta*', 'admin/esertif*', 'admin/sertifikat-kompetensi*', 'admin/surat*'],
-        'setting' => ['admin/schema*', 'admin/user*', 'admin/data-sertifikasi*'],
+        'setting' => ['admin/schema*', 'admin/user*', 'admin/data-sertifikasi*', 'admin/activity-log*'],
     ];
 
     public function __construct(private Request $request) {}

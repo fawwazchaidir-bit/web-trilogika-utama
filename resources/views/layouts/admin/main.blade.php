@@ -11,7 +11,9 @@
         </header>
 
         @include('partials.flash-akun-google')
-        @yield('content')
+        @php($isiHalaman = $__env->yieldContent('content'))
+        @include('partials.admin-error-global', ['isiHalaman' => $isiHalaman])
+        {!! $isiHalaman !!}
 
         <footer>
             <div class="footer clearfix mb-0 text-muted">

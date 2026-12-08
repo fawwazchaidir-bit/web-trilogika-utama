@@ -67,10 +67,11 @@ test('R6: tujuan awal (intended) admin tetap dihormati', function () {
 test('R6: PromoteToAlumni tidak menambah role alumni ke admin atau super-admin', function (string $role) {
     $admin = akunR6DenganRole([$role]);
 
-    [$hasil, $password] = app(PromoteToAlumni::class)->forEmail('Nama Apa Saja', $admin->email);
+    // Kontrak PR-C: [akun, bool "akun baru dibuat"]. Akun admin sudah ada, jadi bukan akun baru (tidak ada undangan).
+    [$hasil, $akunBaru] = app(PromoteToAlumni::class)->forEmail('Nama Apa Saja', $admin->email);
 
     expect($hasil->is($admin))->toBeTrue()
-        ->and($password)->toBeNull()
+        ->and($akunBaru)->toBeFalse()
         ->and($admin->fresh()->hasRole('alumni'))->toBeFalse()
         ->and($admin->fresh()->hasRole($role))->toBeTrue();
 
@@ -81,11 +82,16 @@ test('R6: PromoteToAlumni tidak menambah role alumni ke admin atau super-admin',
 test('R6: PromoteToAlumni tetap menjadikan guest dan akun baru sebagai alumni', function () {
     $guest = akunR6DenganRole(['guest']);
 
-    app(PromoteToAlumni::class)->forEmail($guest->name, $guest->email);
-    expect($guest->fresh()->hasRole('alumni'))->toBeTrue();
+    [, $guestBaru] = app(PromoteToAlumni::class)->forEmail($guest->name, $guest->email);
+    expect($guest->fresh()->hasRole('alumni'))->toBeTrue()
+        ->and($guestBaru)->toBeFalse();
 
-    [$baru, $password] = app(PromoteToAlumni::class)->forEmail('Alumni Baru', 'baru@example.test');
-    expect($baru->hasRole('alumni'))->toBeTrue()->and($password)->toHaveLength(8);
+    // Akun baru tetap menjadi alumni, tetapi password acaknya TIDAK dikembalikan ke pemanggil (dulu: string 8
+    // karakter yang ditampilkan ke admin). Yang dikembalikan hanya penanda "akun baru" agar pemanggil mengundangnya.
+    [$baru, $akunBaru] = app(PromoteToAlumni::class)->forEmail('Alumni Baru', 'baru@example.test');
+    expect($baru->hasRole('alumni'))->toBeTrue()
+        ->and($akunBaru)->toBeTrue()
+        ->and($baru->fresh()->password)->not->toBeEmpty();
 });
 
 test('R6: tombol promosi alumni untuk pesanan dengan email admin tidak menjadikan admin alumni', function () {

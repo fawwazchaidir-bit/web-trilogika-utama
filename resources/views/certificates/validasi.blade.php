@@ -57,7 +57,7 @@
                                     </tr>
                                     <tr>
                                         <td><strong>NIK</strong></td>
-                                        <td>: {{ $peserta->nik }}</td>
+                                        <td>: {{ \App\Support\NikSamar::samarkan($peserta->nik) }}</td>
                                     </tr>
                                     <tr>
                                         <td><strong>Program</strong></td>

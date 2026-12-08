@@ -6,7 +6,9 @@ use App\Models\Article;
 use App\Support\ImageOptimizer;
 use App\Models\Tag;
 use App\Support\DataTableOrder;
+use App\Support\PesanFormAdmin;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Yajra\DataTables\Facades\DataTables;
 use Illuminate\Support\HtmlString;
 
@@ -67,7 +69,8 @@ class ArticleController extends Controller
             'meta_title' => 'nullable|string|max:60',
             'meta_description' => 'nullable|string|max:160',
             'image_alt' => 'nullable|string|max:255',
-        ]);
+            'tags' => $this->aturanTags(),
+        ], PesanFormAdmin::gambar());
 
         if ($request->hasFile('image')) {
             $file = $request->file('image');
@@ -87,24 +90,8 @@ class ArticleController extends Controller
         ]);
 
         // tag article
-        if ($request->tags) { 
-            
-            $tags = explode(',', $request->tags); //mengubah string menjadi array
-            $tags = collect($tags)->unique()->values()->all(); //menghindari nama tag yang sama
-           
-            foreach ($tags as $tag) { 
-                if (Tag::where('name', $tag)->exists()) { 
-                    $tag =  Tag::where('name', $tag)->first(); 
-                    $article->tags()->attach($tag->id); 
-                }else{ 
-                    $tag =  Tag::create([
-                        'name' => $tag
-                    ]);
-                    $article->tags()->attach($tag->id);
-                }
-            }
-        }
-       
+        $article->tags()->sync($this->idTag($validatedData['tags'] ?? null));
+
         return redirect()->route('admin.article.index')->with('success', 'Program berhasil ditambahkan');
     }
 
@@ -133,18 +120,6 @@ class ArticleController extends Controller
      */
     public function update(Request $request, article $article)
     {
-        if($request->tags){
-            $tags = explode(',', $request->tags); //mengubah string menjadi array
-            $tags = collect($tags)->unique()->values()->all(); //menghindari nama tag yang sama
-            
-            foreach ($tags as $tag) {
-                $tag = Tag::firstOrCreate(['name' => $tag]);
-                $tagId[]=$tag->id;
-        }
-        // dd($tagId);
-        $article->tags()->sync($tagId);
-        }
-
         $date = str_replace([' ', '-', ':'], '', date('Y-m-d', time()));
         $validatedData = $request->validate([
             'title' => 'required|string|max:255',
@@ -154,7 +129,8 @@ class ArticleController extends Controller
             'meta_title' => 'nullable|string|max:60',
             'meta_description' => 'nullable|string|max:160',
             'image_alt' => 'nullable|string|max:255',
-        ]);
+            'tags' => $this->aturanTags(),
+        ], PesanFormAdmin::gambar());
 
 
         if ($request->hasFile('image')) {
@@ -174,7 +150,14 @@ class ArticleController extends Controller
         }
 
         $article->slug = null;
-        $article->update($validatedData);
+        $article->update(Arr::except($validatedData, ['tags']));
+
+        // Tag disinkronkan setelah validasi lolos, juga saat dikosongkan (semua tag dilepas dari artikel).
+        // Bila form tidak mengirim field tags sama sekali, tag yang ada dibiarkan.
+        if (array_key_exists('tags', $validatedData)) {
+            $article->tags()->sync($this->idTag($validatedData['tags']));
+        }
+
         return redirect()->route('admin.article.index')->with('success', 'Artikel berhasil diperbarui');
     }
 
@@ -194,5 +177,53 @@ class ArticleController extends Controller
         }
         $article->delete();
         return redirect()->back()->with('success', 'Artikel berhasil dihapus');
+    }
+
+    /**
+     * Aturan input tags (dipisah koma): teks bebas, tiap tag maksimal 255 karakter (panjang kolom tags.name).
+     *
+     * @return array<int, mixed>
+     */
+    private function aturanTags(): array
+    {
+        return ['nullable', 'string', 'max:5000', function (string $attribute, mixed $value, \Closure $fail) {
+            foreach ($this->daftarTag(is_string($value) ? $value : null) as $nama) {
+                if (mb_strlen($nama) > 255) {
+                    $fail('Setiap tag maksimal 255 karakter.');
+
+                    return;
+                }
+            }
+        }];
+    }
+
+    /**
+     * Nama tag dari input "a, b, c": dipotong spasi, entri kosong dibuang, nama kembar disatukan.
+     *
+     * @return array<int, string>
+     */
+    private function daftarTag(?string $input): array
+    {
+        return collect(explode(',', (string) $input))
+            ->map(fn (string $nama) => trim($nama))
+            ->filter(fn (string $nama) => $nama !== '')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Id tag untuk disinkronkan ke artikel; tag yang belum ada dibuat. Input kosong menghasilkan daftar
+     * kosong, sehingga sync() melepas semua tag.
+     *
+     * @return array<int, int>
+     */
+    private function idTag(?string $input): array
+    {
+        return collect($this->daftarTag($input))
+            ->map(fn (string $nama) => Tag::firstOrCreate(['name' => $nama])->id)
+            ->unique()
+            ->values()
+            ->all();
     }
 }

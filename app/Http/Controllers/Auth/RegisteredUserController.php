@@ -36,11 +36,16 @@ class RegisteredUserController extends Controller
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
 
-        $user = User::create([
+        // password_set_at sengaja tidak fillable, jadi diisi lewat forceFill. Password ini dipilih sendiri oleh
+        // pemiliknya, jadi dianggap sudah ditetapkan sejak mendaftar. Bila kosong, akun ini yang kelak dinaikkan
+        // jadi admin tampil "Belum aktivasi" dan bisa dibuatkan link undangan yang menimpa password pilihannya.
+        $user = (new User)->forceFill([
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
+            'password_set_at' => now(),
         ]);
+        $user->save();
         $user->assignRole('guest');
         event(new Registered($user));
 

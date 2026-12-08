@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
 use Midtrans\Transaction;
+use App\Support\AuditLog;
 
 class PesanProgramController extends Controller
 {
@@ -179,6 +180,8 @@ class PesanProgramController extends Controller
         $endDate = $validated['end_date'];
         $date = $startDate . '_' . $endDate;
 
+        AuditLog::record('export_data', null, ['jenis' => 'pendaftar-program', 'dari' => $startDate, 'sampai' => $endDate]);
+
         return Excel::download(new PesanProgramExport($startDate, $endDate), 'pesan_program' . $date . '.xlsx');
     }
 
@@ -254,6 +257,10 @@ class PesanProgramController extends Controller
 
     /**
      * Promote a PesanProgram participant to Alumni (create User account)
+     *
+     * Akun baru dibuat dengan password acak yang tidak pernah ditampilkan. Pemilik akun diundang
+     * lewat email untuk mengatur passwordnya sendiri; bila email gagal, link atur password (bukan
+     * password) dikembalikan sekali untuk disalin admin. Respons TIDAK PERNAH memuat password.
      */
     public function promoteToAlumni(PesanProgram $pesanProgram, PromoteToAlumni $promoteToAlumni)
     {
@@ -261,21 +268,18 @@ class PesanProgramController extends Controller
             // Seluruh langkah satu transaksi: akun, role, dan penanda pesanan berhasil bersama
             // atau dibatalkan bersama. Baris pesanan dikunci agar dua klik bersamaan tidak
             // sama-sama lolos pengecekan "sudah alumni".
-            return DB::transaction(function () use ($pesanProgram, $promoteToAlumni) {
+            $hasil = DB::transaction(function () use ($pesanProgram, $promoteToAlumni) {
                 // Query pertama di dalam transaksi: ambil ulang baris terkini sambil mengunci.
                 // Model dari route binding bisa basi bila proses lain selesai lebih dulu.
                 $pesanan = PesanProgram::whereKey($pesanProgram->getKey())->lockForUpdate()->firstOrFail();
 
                 // Check if already promoted
                 if ($pesanan->is_alumni && $pesanan->alumni_user_id) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Peserta ini sudah menjadi alumni.',
-                    ], 409);
+                    return ['sudah_alumni' => true];
                 }
 
-                // Akun dipakai ulang bila emailnya sudah terdaftar; password hanya ada untuk akun baru
-                [$user, $password] = $promoteToAlumni->forEmail($pesanan->nama, $pesanan->email);
+                // Akun dipakai ulang bila emailnya sudah terdaftar; hanya akun baru yang perlu diundang
+                [$user, $akunBaru] = $promoteToAlumni->forEmail($pesanan->nama, $pesanan->email);
 
                 // Update PesanProgram
                 $pesanan->forceFill([
@@ -283,16 +287,43 @@ class PesanProgramController extends Controller
                     'alumni_user_id' => $user->id,
                 ])->save();
 
+                return ['user' => $user, 'akun_baru' => $akunBaru, 'email' => $pesanan->email];
+            });
+
+            if (isset($hasil['sudah_alumni'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Peserta ini sudah menjadi alumni.',
+                ], 409);
+            }
+
+            $user = $hasil['user'];
+
+            if (! $hasil['akun_baru']) {
                 return response()->json([
                     'success' => true,
-                    'message' => $password
-                        ? 'Alumni berhasil dibuat!'
-                        : 'Berhasil ditandai sebagai alumni (user sudah ada).',
-                    'email' => $pesanan->email,
-                    'password' => $password,
+                    'message' => 'Berhasil ditandai sebagai alumni (user sudah ada).',
+                    'email' => $hasil['email'],
                     'user_id' => $user->id,
+                    'akun_baru' => false,
                 ]);
-            });
+            }
+
+            // Email dikirim setelah transaksi selesai: kegagalan SMTP tidak boleh membatalkan akun.
+            $undangan = $promoteToAlumni->undang($user, auth()->user());
+
+            return response()->json([
+                'success' => true,
+                'message' => $undangan['terkirim']
+                    ? 'Alumni berhasil dibuat!'
+                    : 'Alumni berhasil dibuat, tetapi email undangan gagal terkirim.',
+                'email' => $hasil['email'],
+                'user_id' => $user->id,
+                'akun_baru' => true,
+                'undangan_terkirim' => $undangan['terkirim'],
+                'link_undangan' => $undangan['link'],
+                'link_berlaku_menit' => $undangan['link'] ? $undangan['berlaku_menit'] : null,
+            ]);
         } catch (\Exception $e) {
             // Detail hanya di log server; pesan ke admin sengaja umum.
             \Log::error('Promosi alumni gagal', [

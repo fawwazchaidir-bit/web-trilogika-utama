@@ -141,12 +141,23 @@ class RouteAuthorizationTest extends TestCase
         $this->assertModelMissing($other);
     }
 
-    public function test_admin_boleh_menghapus_user_biasa(): void
+    public function test_admin_biasa_tidak_bisa_menghapus_user_apa_pun(): void
     {
+        // Hapus permanen kini hanya untuk super-admin (admin biasa memakai Suspend lewat super-admin).
         $admin = $this->userWithRole('admin');
         $target = $this->userWithRole('guest');
 
-        $this->actingAs($admin)->delete(route('admin.user.destroy', $target))->assertRedirect();
+        $this->actingAs($admin)->delete(route('admin.user.destroy', $target))->assertForbidden();
+
+        $this->assertModelExists($target);
+    }
+
+    public function test_super_admin_boleh_menghapus_user_biasa_tanpa_riwayat(): void
+    {
+        $super = $this->userWithRole('super-admin');
+        $target = $this->userWithRole('guest');
+
+        $this->actingAs($super)->delete(route('admin.user.destroy', $target))->assertRedirect();
 
         $this->assertModelMissing($target);
     }

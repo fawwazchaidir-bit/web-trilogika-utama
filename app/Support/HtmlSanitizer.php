@@ -29,4 +29,21 @@ class HtmlSanitizer
         // (<iframe></iframe> kosong). Buang sekalian supaya tidak ada elemen yatim.
         return preg_replace('#<iframe(?![^>]*\ssrc=)[^>]*>\s*</iframe>#i', '', $bersih) ?? $bersih;
     }
+
+    /**
+     * Isi editor untuk diisikan ulang ke form admin (S10). Bila form kembali karena validasi gagal,
+     * pakai isian terakhir admin (old input) supaya tulisan panjang tidak hilang. Isian itu belum
+     * lewat mutator model, jadi dibersihkan dulu: editor memasangnya lewat innerHTML. Bila tidak
+     * ada old input, pakai nilai tersimpan (sudah bersih saat disimpan).
+     */
+    public static function untukForm(string $field, mixed $tersimpan = null): string
+    {
+        if (session()->hasOldInput()) {
+            $lama = old($field);
+
+            return is_string($lama) ? (string) static::clean($lama) : '';
+        }
+
+        return is_string($tersimpan) ? $tersimpan : '';
+    }
 }
