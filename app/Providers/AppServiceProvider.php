@@ -5,11 +5,13 @@ namespace App\Providers;
 use App\Models\PesanProgram;
 use App\Observers\PesanProgramObserver;
 use App\Services\Payment\MidtransPaymentService;
+use App\Support\ActivityLoggerAman;
 use App\View\Composers\SidebarComposer;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Spatie\Activitylog\ActivityLogger;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -31,6 +33,27 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(MidtransPaymentService::class);
+
+        // Log aktivitas ditulis dari dalam aksi bisnis (termasuk di dalam DB::transaction): kegagalannya harus
+        // dilaporkan, bukan membatalkan aksi. Lihat ActivityLoggerAman.
+        $this->app->bind(ActivityLogger::class, ActivityLoggerAman::class);
+
+        $this->isiConfigActivitylogBilaHilang();
+    }
+
+    /**
+     * Cadangan untuk config ter-cache yang lebih tua daripada kode: saat config:cache aktif, paket melewati
+     * mergeConfigFrom(), sehingga cache buatan SEBELUM rilis log aktivitas tidak punya bagian 'activitylog' dan
+     * constructor CauserResolver/ActivityLogger paket melempar ErrorException pada setiap penulisan log (di luar
+     * jangkauan ActivityLoggerAman, karena terjadi saat objeknya dibuat). Bagian yang hilang diisi dari berkas
+     * config/activitylog.php, jadi jendela antara "kode baru aktif" dan "php artisan config:clear" tidak lagi membuat
+     * webhook pembayaran atau aksi admin gagal. config:clear tetap dianjurkan (lihat docs/CHECKLIST-DEPLOY-...).
+     */
+    private function isiConfigActivitylogBilaHilang(): void
+    {
+        if (! is_array(config('activitylog'))) {
+            config(['activitylog' => require config_path('activitylog.php')]);
+        }
     }
 
     /**

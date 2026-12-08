@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AuditsChanges;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -11,7 +12,21 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
-    use HasApiTokens, HasFactory, Notifiable, HasRoles;
+    use HasApiTokens, HasFactory, Notifiable, HasRoles, AuditsChanges;
+
+    /**
+     * Pembuatan user TIDAK dicatat oleh model. Pendaftaran publik (/register) dan login Google membuat user tanpa
+     * login, jadi pencatatan 'created' di sini bisa dipicu siapa pun; barisnya sendiri (users.created_at) sudah
+     * menjadi catatan pendaftaran. User yang dibuat admin dicatat lewat aksi eksplisit (user_dibuat).
+     * Perubahan dan penghapusan tetap dicatat (User tidak memakai SoftDeletes, jadi tidak ada event 'restored').
+     */
+    protected static $recordEvents = ['updated', 'deleted'];
+
+    /** Atribut yang dicatat ke log aktivitas (lihat AuditsChanges). */
+    protected function auditAttributes(): array
+    {
+        return ['name', 'email'];
+    }
 
     /**
      * The attributes that are mass assignable.

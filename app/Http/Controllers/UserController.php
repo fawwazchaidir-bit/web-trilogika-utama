@@ -8,6 +8,7 @@ use App\Support\DataTerkaitAkun;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 use Spatie\Permission\Models\Role;
+use App\Support\AuditLog;
 
 class UserController extends Controller
 {
@@ -114,6 +115,8 @@ class UserController extends Controller
 
         $user->assignRole($request->role);
 
+        AuditLog::record('user_dibuat', $user, ['role' => $request->role]);
+
         return redirect()->route('admin.user.index')->with('success', 'User berhasil ditambahkan');
     }
 
@@ -162,7 +165,13 @@ class UserController extends Controller
         if ($request->filled('password')) {
             $user->password = \Illuminate\Support\Facades\Hash::make($request->password);
         }
+        $passwordDiganti = $request->filled('password');
         $user->save();
+
+        // Perubahan nama/email tercatat otomatis (log data). Penggantian password dicatat sebagai kejadian, tanpa nilainya.
+        if ($passwordDiganti) {
+            AuditLog::record('password_diganti_admin', $user);
+        }
 
         return redirect()->route('admin.user.index')->with('success', 'Data user berhasil diperbarui');
     }
@@ -180,6 +189,10 @@ class UserController extends Controller
                 ? response()->json(['message' => DataTerkaitAkun::PESAN], 409)
                 : redirect()->back()->with('error', DataTerkaitAkun::PESAN);
         }
+
+        // Dicatat SETELAH guard dan SEBELUM delete(): hapus yang ditolak tidak boleh tampil di log sebagai
+        // penghapusan, dan nama/email/role harus dibaca selagi akunnya masih ada.
+        AuditLog::record('user_dihapus', $user, ['nama' => $user->name, 'email' => $user->email, 'role' => $user->getRoleNames()->first()]);
 
         $user->delete();
 
@@ -215,7 +228,9 @@ class UserController extends Controller
             return response()->json(['error' => 'Anda tidak dapat mengubah role Super User.'], 403);
         }
 
+        $roleLama = $currentRole;
         $user->syncRoles([$request->role]);
+        AuditLog::record('role_diubah', $user, ['role_lama' => $roleLama ?: null, 'role_baru' => $request->role]);
 
         return response()->json([
             'success' => true,

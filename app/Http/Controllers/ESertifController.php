@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Yajra\DataTables\Facades\DataTables;
+use App\Support\AuditLog;
 
 class ESertifController extends Controller
 {
@@ -202,6 +203,7 @@ class ESertifController extends Controller
     {
         try {
             $this->sertifikatService->publishSertifikat($id);
+            AuditLog::record('sertifikat_dipublish', ESertif::find($id), ['jenis' => 'esertif']);
 
             return back()->with('success', 'Sertifikat berhasil di-ACC (Published).');
         } catch (\Exception $e) {

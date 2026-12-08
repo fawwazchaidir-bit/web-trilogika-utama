@@ -34,6 +34,7 @@ use App\Http\Controllers\PromoCodeValidationController;
 use App\Http\Controllers\ReferralCodeController;
 use App\Http\Controllers\PromoCodeController;
 use App\Http\Controllers\CashbackReportController;
+use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\EnrollmentController;
 use App\Http\Controllers\Alumni\AlumniController;
 use App\Http\Controllers\SuratController;
@@ -247,6 +248,9 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'role:adm
         Route::post('sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
         Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->name('surat.publish');
         Route::patch('user/{id}/update-role', [UserController::class, 'updateRole'])->name('user.update-role');
+
+        // Log aktivitas (hanya-baca, super-admin)
+        Route::get('activity-log', [ActivityLogController::class, 'index'])->name('activity-log.index');
     });
 });
 

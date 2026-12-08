@@ -359,6 +359,9 @@
                         <li class="submenu-item {{ request()->is('admin/data-sertifikasi*') ? 'active' : '' }}">
                             <a href="{{ route('admin.data-sertifikasi.index') }}">Sertifikasi</a>
                         </li>
+                        <li class="submenu-item {{ request()->is('admin/activity-log*') ? 'active' : '' }}">
+                            <a href="{{ route('admin.activity-log.index') }}">Log Aktivitas</a>
+                        </li>
                     </ul>
                 </li>
                 @endrole

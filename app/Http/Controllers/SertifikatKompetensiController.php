@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Spipu\Html2Pdf\Html2Pdf;
 use Yajra\DataTables\Facades\DataTables;
+use App\Support\AuditLog;
 
 class SertifikatKompetensiController extends Controller
 {
@@ -186,6 +187,8 @@ class SertifikatKompetensiController extends Controller
     {
         try {
             $this->sertifikatService->publishSertifikatKompetensi($id);
+            AuditLog::record('sertifikat_dipublish', SertifikatKompetensi::find($id), ['jenis' => 'sertifikat-kompetensi']);
+
             return back()->with('success', 'Sertifikat berhasil di-ACC (Published).');
         } catch (\Exception $e) {
             Log::error('Gagal mempublish sertifikat kompetensi', ['id' => $id, 'exception' => $e]);

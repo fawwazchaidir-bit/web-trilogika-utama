@@ -8,6 +8,7 @@ use App\Services\SuratService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Yajra\DataTables\Facades\DataTables;
+use App\Support\AuditLog;
 
 class SuratController extends Controller
 {
@@ -216,6 +217,7 @@ class SuratController extends Controller
     {
         try {
             $this->suratService->publishSurat($id);
+            AuditLog::record('surat_dipublish', Surat::find($id), ['jenis' => 'surat']);
 
             return back()->with('success', 'Surat berhasil dipublish!');
         } catch (SuratGagalDipublishException $e) {

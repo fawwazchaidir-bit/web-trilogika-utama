@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\PesanProgram;
 use App\Services\LmsService;
 use Illuminate\Http\Request;
+use App\Support\AuditLog;
 
 class EnrollmentController extends Controller
 {
@@ -84,6 +85,11 @@ class EnrollmentController extends Controller
         $lmsService = new LmsService();
         
         $result = $lmsService->resetPassword($request->email);
+
+        AuditLog::record('reset_password_lms', null, [
+            'email' => $request->email,
+            'berhasil' => (bool) ($result['success'] ?? false),
+        ]);
 
         if ($result['success']) {
             $credentials = $result['data']['credentials'] ?? null;
