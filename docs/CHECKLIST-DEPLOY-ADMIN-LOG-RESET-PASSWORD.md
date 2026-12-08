@@ -26,6 +26,10 @@ gagal di MySQL/MariaDB dengan error 1103 `Incorrect table name ''`.)
   sempit belum diuji.
 - Di `.env`, **jangan** mengisi `ACTIVITY_LOGGER_TABLE_NAME` dan `ACTIVITY_LOGGER_DB_CONNECTION` (biarkan komentar seperti di
   `.env.example`). Migrasi yang jalan sebelum config baru ada selalu membuat tabel `activity_log` di koneksi bawaan.
+- **Ketahui topologi dan siapkan `TRUSTED_PROXIES` sebelum deploy.** Apakah situs diakses langsung (cPanel biasa) atau di belakang
+  Cloudflare/proxy? Bila di belakang proxy, siapkan daftar IP/CIDR-nya (lihat `docs/TUGAS-DEVELOPER.md`, bagian *Syarat Deploy:
+  Reverse Proxy*). Alasannya ada di **A.1, syarat go/no-go**: batas login per IP (A.1b) menjadi senjata bagi penyerang bila IP
+  pengunjung yang terbaca salah.
 
 **Langkah**
 
@@ -84,8 +88,17 @@ Karena itu kolom tidak diperkecil (skemanya tetap sama dengan bawaan paket). Bil
 
 - Login sebagai super-admin: menu **Setting → Log Aktivitas** harus muncul, dan baris `login` Anda harus tampil.
 - Login sebagai admin biasa: menu itu tidak tampil dan `/admin/activity-log` menjawab 403.
-- **Cek IP (`TRUSTED_PROXIES`):** bila situs di belakang proxy/Cloudflare, `request()->ip()` berisi IP proxy. Lihat kolom IP di
-  halaman log sehari setelah deploy; bila semua baris berisi IP yang sama, isi `TRUSTED_PROXIES` di `.env` sesuai dokumentasi hosting.
+- **SYARAT GO/NO-GO, cek IP (`TRUSTED_PROXIES`), SEGERA setelah deploy (jangan menunggu sehari):** `POST /login` dibatasi 30 per
+  menit per IP (A.1b). Bila situs di belakang proxy/Cloudflare dan `TRUSTED_PROXIES` kosong, `request()->ip()` berisi IP proxy,
+  seluruh pengunjung berbagi satu jatah, dan satu orang yang mengirim 30 percobaan login per menit bisa memblokir login semua orang.
+  Caranya: (1) login sebagai super-admin dari perangkat Anda, buka **Log Aktivitas**, dan lihat kolom IP baris `login` terbaru;
+  nilainya harus sama dengan IP publik Anda (cek di situs "what is my IP"), **bukan** IP proxy/Cloudflare; (2) ulangi dari jaringan
+  lain (mis. data seluler): IP baris barunya harus sama dengan IP publik jaringan itu. Cek (1) yang menentukan; cek (2) hanya
+  pelengkap (di belakang Cloudflare, dua jaringan bisa lewat node berbeda sehingga IP yang berbeda saja belum membuktikan apa-apa).
+  Bila salah satunya gagal, status **NO-GO**: isi
+  `TRUSTED_PROXIES` di `.env` dengan IP/CIDR proxy (jangan `*` kecuali proxy dijamin menimpa `X-Forwarded-For`), jalankan
+  `php artisan config:clear`, lalu ulangi pengecekan. Rilis belum dianggap selesai sebelum kedua cek lolos. Cek lagi sehari kemudian
+  (kolom IP tidak boleh didominasi satu alamat).
 - **Cek kebocoran (sekali):** buka halaman Log Aktivitas dengan DevTools > Network, lalu lihat respons `activity-log?...`. Tiap baris
   hanya boleh berisi kunci `created_at`, `pelaku`, `jenis`, `event`, `objek`, `ip_address`, `detail`, `DT_RowIndex`; tidak boleh ada
   `subject`, `causer`, atau `properties` di luar `detail`. Pastikan juga `APP_DEBUG=false` di `.env` produksi. Nilai Setting hanya
@@ -124,9 +137,10 @@ di `.env`:
   `RouteServiceProvider`), di atas batas lama 5 percobaan per kombinasi email + IP. Lewat batas: halaman 429 berbahasa Indonesia.
   Pengguna sah di belakang satu NAT kantor/kampus tidak terganggu pada angka ini; bila ada lokasi dengan >30 login per menit
   (jarang), naikkan konstanta `LOGIN_PER_MINUTE`. `POST /register` memakai limiter form publik (60 per menit, 500 per jam per IP).
-  **Semua batas per IP bergantung pada IP yang benar** (lihat A.1, cek `TRUSTED_PROXIES`): bila situs di belakang proxy/Cloudflare
-  dan `TRUSTED_PROXIES` belum diisi, seluruh pengunjung terlihat sebagai satu IP, sehingga mereka berbagi satu jatah login (30 per
-  menit) dan satu jatah baris rinci log. Periksa kolom IP di halaman log SEBELUM mengandalkan batas ini.
+  **Semua batas per IP bergantung pada IP yang benar** (lihat A.1, syarat go/no-go `TRUSTED_PROXIES`): bila situs di belakang
+  proxy/Cloudflare dan `TRUSTED_PROXIES` belum diisi, seluruh pengunjung terlihat sebagai satu IP, sehingga mereka berbagi satu jatah
+  login (30 per menit) dan satu jatah baris rinci log, dan satu penyerang cukup untuk membuat login semua orang menjawab 429.
+  (Batas lama per kombinasi email + IP hanya bisa mengunci satu akun, bukan login semua orang.) Jalankan cek go/no-go di A.1 SEBELUM mengandalkan batas ini.
 - Pembuatan user lewat pendaftaran publik/login Google **tidak lagi** menulis baris log (barisnya sendiri di tabel `users` sudah
   menjadi catatan). User yang dibuat admin tetap tercatat (`user_dibuat`). Webhook Midtrans/LMS dan API server-to-server hanya menulis
   log setelah signature/API key valid, dan perubahan status pembayaran dari webhook **tetap tercatat**.
