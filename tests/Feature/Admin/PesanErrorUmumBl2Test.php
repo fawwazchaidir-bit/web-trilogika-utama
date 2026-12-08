@@ -146,7 +146,7 @@ class PesanErrorUmumBl2Test extends TestCase
         });
 
         $res = $this->postJson('/api/peserta/from-apl', [
-            'user_id' => 1, 'nama' => 'Uji', 'alamat' => 'Jl. Uji',
+            'user_id' => 1, 'nama' => 'Uji', 'alamat' => 'Jl. Uji', 'email' => 'uji@example.com',
         ], ['X-API-Key' => 'kunci-uji']);
 
         $res->assertStatus(500)->assertJson(['success' => false]);

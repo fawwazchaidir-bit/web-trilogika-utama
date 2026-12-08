@@ -40,7 +40,7 @@ class PesanProgramExport implements FromCollection, WithHeadings
                 'jenis_kelamin'=>$data->jenis_kelamin,
                 'profesi'=>$data->profesi,
                 'instansi'=>$data->instansi,
-                'pedidikan'=>$data->pedidikan,
+                'pendidikan'=>$data->pendidikan,
                 'nama_sekolah'=>$data->nama_sekolah,
                 'harga'=>$data->harga,
                 'tanggal'=>$data->created_at,

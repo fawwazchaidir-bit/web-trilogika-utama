@@ -27,7 +27,7 @@ class DashboardController extends Controller
         // return view('dashboard2');
 
         $data = DataSertifikasi::where('user_id', auth()->user()->id)->first();
-        if ($data->status ?? '' == 'diterima') {
+        if (($data->status ?? '') === 'diterima') {
             session()->flash('check', 'Anda sudah diterima oleh admin');
         }
 

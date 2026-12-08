@@ -54,7 +54,9 @@ return [
     'channels' => [
         'stack' => [
             'driver' => 'stack',
-            'channels' => ['single'],
+            // daily (bukan single): file dirotasi per hari dan dihapus setelah 14 hari,
+            // agar laravel.log tidak membesar tanpa batas dan memenuhi kuota disk cPanel.
+            'channels' => ['daily'],
             'ignore_exceptions' => false,
         ],
 

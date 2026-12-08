@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\SuratGagalDipublishException;
 use App\Models\Surat;
 use App\Services\SuratService;
 use Illuminate\Http\Request;
@@ -183,6 +184,13 @@ class SuratController extends Controller
      */
     public function destroy(Surat $surat)
     {
+        // Surat terbit sudah dikirim ke mitra dan QR-nya dipakai verifikasi publik, jadi hanya
+        // super-admin yang boleh menghapusnya. Pola sama dengan sertifikat. Di luar try: abort(403)
+        // adalah exception dan tidak boleh tertelan catch di bawah.
+        if ($surat->isPublished() && ! auth()->user()?->hasRole('super-admin')) {
+            abort(403, 'Surat yang sudah terbit hanya dapat dihapus oleh super-admin.');
+        }
+
         try {
             // Delete QR code file if exists
             if ($surat->qr_code_path) {
@@ -212,6 +220,11 @@ class SuratController extends Controller
             AuditLog::record('surat_dipublish', Surat::find($id), ['jenis' => 'surat']);
 
             return back()->with('success', 'Surat berhasil dipublish!');
+        } catch (SuratGagalDipublishException $e) {
+            // Sebab sudah dipahami dan pesannya aman (tanpa SQL/path): tampilkan apa adanya.
+            Log::warning('Surat tidak bisa dipublish', ['id' => $id, 'alasan' => $e->getMessage()]);
+
+            return back()->with('error', $e->getMessage());
         } catch (\Exception $e) {
             Log::error('Gagal mempublish surat', ['id' => $id, 'error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
 

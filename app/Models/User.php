@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\AuditsChanges;
 use App\Support\AdminInvitations;
+use App\Support\AuditLog;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -162,13 +163,16 @@ class User extends Authenticatable
             }
         }
 
-        return DB::table(config('activitylog.table_name', 'activity_log'))
+        // Membaca log tunduk pada kontrak yang sama dengan menulisnya (PR-A): log yang rusak atau belum dimigrasi
+        // tidak boleh menjadi 500 bagi aksi bisnis. Bila log tidak bisa dibaca, kegagalannya dilaporkan dan tidak ada
+        // jejak yang bisa dilindungi, jadi dianggap tidak ada. Guard berbasis FK di atas tidak bergantung pada log.
+        return AuditLog::tahanGagal(fn () => DB::table(config('activitylog.table_name', 'activity_log'))
             ->where('causer_type', $this->getMorphClass())
             ->where('causer_id', $id)
             ->where(function ($q) {
                 $q->whereNull('log_name')->orWhere('log_name', '!=', 'auth');
             })
-            ->exists();
+            ->exists(), 'cek jejak aktivitas akun sebelum hapus') ?? false;
     }
 
 

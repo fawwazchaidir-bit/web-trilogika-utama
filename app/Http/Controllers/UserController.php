@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Support\AdminInvitations;
 use App\Support\AuditLog;
 use App\Support\DataTableOrder;
+use App\Support\DataTerkaitAkun;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -218,32 +219,43 @@ class UserController extends Controller
     {
         $this->authorize('delete', $user);
 
-        $hasil = DB::transaction(function () use ($user) {
+        // Penjaga super-admin terakhir dan guard data terkait dicek dalam satu transaksi dengan kunci baris,
+        // supaya dua permintaan serentak tidak sama-sama lolos. Tiap penolakan membawa kode HTTP-nya:
+        // 409 untuk akun yang masih punya data terkait (kontrak PR #43/T1), 422 untuk super-admin terakhir.
+        $tolak = DB::transaction(function () use ($user) {
             $this->kunciSuperAdmin();
             $user->refresh();
 
             if ($user->isLastActiveSuperAdmin()) {
-                return 'Super-admin aktif terakhir tidak bisa dihapus.';
+                return [422, 'Super-admin aktif terakhir tidak bisa dihapus.'];
             }
 
-            if ($user->hasTransactionalData()) {
-                return 'Akun ini punya riwayat data (promo, referral, surat, sertifikat, atau aktivitas). Gunakan Suspend, bukan hapus.';
+            // hasTransactionalData() menutup jejak aktivitas log dan kode/surat/order lewat FK;
+            // DataTerkaitAkun::ada() menutup kaitan tanpa FK (order lewat email, sertifikat lewat peserta).
+            if ($user->hasTransactionalData() || DataTerkaitAkun::ada($user)) {
+                return [409, DataTerkaitAkun::PESAN];
             }
 
+            // Dicatat SETELAH semua guard dan SEBELUM delete(): hapus yang ditolak tidak boleh tampil di log
+            // sebagai penghapusan, dan nama/email/role harus dibaca selagi akunnya masih ada.
             AuditLog::record('user_dihapus', $user, ['nama' => $user->name, 'email' => $user->email, 'role' => $user->getRoleNames()->first()]);
             $user->delete();
 
             return null;
         });
 
-        if ($hasil !== null) {
+        if ($tolak !== null) {
+            [$status, $pesan] = $tolak;
+
             return $request->expectsJson()
-                ? response()->json(['success' => false, 'error' => $hasil, 'message' => $hasil], 422)
-                : redirect()->back()->with('error', $hasil);
+                ? response()->json(['message' => $pesan], $status)
+                : redirect()->back()->with('error', $pesan);
         }
 
+        // fetch DELETE dari halaman daftar user tidak mengikuti redirect sebagai GET,
+        // jadi permintaan JSON dijawab 200 agar tidak dianggap gagal oleh JS.
         return $request->expectsJson()
-            ? response()->json(['success' => true, 'message' => 'Data berhasil dihapus'])
+            ? response()->json(['message' => 'data berhasil di hapus'])
             : redirect()->back()->with('success', 'data berhasil di hapus');
     }
 

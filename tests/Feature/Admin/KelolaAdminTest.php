@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Notifications\AdminInvitation;
 use App\Support\AuditLog;
+use App\Support\DataTerkaitAkun;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Support\Facades\DB;
@@ -491,7 +492,7 @@ test('hapus permanen ditolak untuk akun yang punya riwayat data, dengan arahan S
     ]);
 
     $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $pembuat))
-        ->assertStatus(422)->assertJsonPath('error', fn ($e) => str_contains($e, 'Suspend'));
+        ->assertStatus(409)->assertExactJson(['message' => DataTerkaitAkun::PESAN]);
 
     $this->assertModelExists($pembuat);
     expect(DB::table('promo_codes')->where('code', 'HEMAT')->exists())->toBeTrue();
@@ -507,11 +508,51 @@ test('akun yang pernah melakukan aksi admin tidak bisa dihapus, tetapi riwayat l
     $hanyaLogin = userDenganRole('admin', 'Hanya Login');
     AuditLog::record('login', $hanyaLogin, [], 'auth', $hanyaLogin);
 
-    $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $pernahAksi))->assertStatus(422);
+    $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $pernahAksi))
+        ->assertStatus(409)->assertExactJson(['message' => DataTerkaitAkun::PESAN]);
     $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $hanyaLogin))->assertOk();
 
     $this->assertModelExists($pernahAksi);
     $this->assertModelMissing($hanyaLogin);
+});
+
+test('akun tanpa riwayat tetap bisa dihapus walau tabel log tidak bisa dibaca, dan kegagalannya dilaporkan', function () {
+    // Pembacaan log pada guard hapus tunduk pada kontrak PR-A yang sama dengan penulisan: kegagalan log tidak
+    // boleh menjadi 500 bagi aksi bisnis. Tanpa log yang bisa dibaca, tidak ada jejak yang perlu dilindungi.
+    $kosong = staffBelumAktivasi();
+    $penangkap = new class(app()) extends \Illuminate\Foundation\Exceptions\Handler
+    {
+        public array $laporan = [];
+
+        public function report(Throwable $e): void
+        {
+            $this->laporan[] = $e;
+        }
+    };
+    app()->instance(\Illuminate\Contracts\Debug\ExceptionHandler::class, $penangkap);
+    config(['activitylog.table_name' => 'activity_log_tidak_ada']);
+
+    expect($kosong->hasTransactionalData())->toBeFalse();
+    expect($penangkap->laporan)->not->toBe([]);
+
+    $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $kosong))
+        ->assertOk()->assertExactJson(['message' => 'data berhasil di hapus']);
+    $this->assertModelMissing($kosong);
+});
+
+test('tabel log yang tidak bisa dibaca tidak membuka penghapusan akun yang punya data terkait', function () {
+    // Penolakan lewat kode promo (FK) tidak bergantung pada log, jadi tetap 409 walau log rusak.
+    $pembuat = userDenganRole('admin', 'Pembuat Promo Log Rusak');
+    DB::table('promo_codes')->insert([
+        'code' => 'LOGRUSAK', 'name' => 'Log Rusak', 'value' => 10, 'is_percentage' => true,
+        'created_by' => $pembuat->id, 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    config(['activitylog.table_name' => 'activity_log_tidak_ada']);
+
+    $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $pembuat))
+        ->assertStatus(409)->assertExactJson(['message' => DataTerkaitAkun::PESAN]);
+
+    $this->assertModelExists($pembuat);
 });
 
 test('hapus akun tanpa riwayat berhasil dan tercatat', function () {

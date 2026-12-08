@@ -19,6 +19,9 @@ use Spatie\Activitylog\Models\Activity;
  *  - dua kelompok dengan jatah terpisah: "staff" (email milik akun admin/super-admin yang nyata) dan "umum" (email
  *    tak dikenal atau akun biasa), supaya banjir email acak tidak menyembunyikan serangan pada akun staff.
  *
+ * Hanya dipanggil dari LogAuthActivity, yang membungkus setiap handler dengan AuditLog::tahanGagal(): cache yang rusak
+ * atau INSERT/UPDATE baris ringkasan yang gagal dilaporkan, dan tidak menggagalkan login.
+ *
  * Hitungan disimpan di cache dengan jendela tetap (menit/jam) dan memakai Cache::add + Cache::increment, jadi jalan di
  * driver file maupun array tanpa tabel tambahan.
  *
