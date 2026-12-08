@@ -258,6 +258,9 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
 
         // Log aktivitas (hanya-baca, super-admin)
         Route::get('activity-log', [ActivityLogController::class, 'index'])->name('activity-log.index');
+
+        // Dashboard: tandai batal massal pesanan menggantung (dicek ke Midtrans dulu)
+        Route::post('dashboard/tandai-batal-menggantung', [DashboardController::class, 'tandaiBatalMenggantung'])->name('dashboard.tandai-batal-menggantung');
     });
 });
 

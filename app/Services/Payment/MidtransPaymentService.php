@@ -105,20 +105,37 @@ class MidtransPaymentService
      * Mengembalikan null jika transaksi belum ada di Midtrans (HTTP 404),
      * yaitu ketika user belum memilih metode pembayaran di popup Snap.
      *
-     * @throws \Throwable untuk error jaringan/otentikasi (agar bisa di-retry)
+     * "Belum ada" hanya dikenali dari KODE exception, tidak dari isi pesannya. SDK memberi kode 404
+     * untuk dua bentuk 404 asli (HTTP 404, atau HTTP 200 dengan status_code "404" di body), sedangkan
+     * pesan exception memuat body respons dan pesan curl mentah, yang bisa memuat angka 404 secara
+     * kebetulan (UUID, Ray ID, nomor port, jumlah byte). Pencocokan teks membuat error 401/5xx atau
+     * jaringan gagal terbaca sebagai "belum ada transaksi", padahal hasil ini dipakai sebagai gerbang
+     * aman pembatalan pesanan (DashboardMetrics::tandaiBatalMenggantung).
+     *
+     * Respons HTTP 200 yang bukan JSON objek (body kosong, halaman HTML dari proxy/WAF/pemeliharaan,
+     * JSON null atau skalar) juga dilempar, bukan dikembalikan sebagai null: SDK memanggil json_decode
+     * tanpa JSON_THROW_ON_ERROR sehingga body seperti itu menjadi null, identik dengan "belum ada
+     * transaksi", padahal Midtrans sama sekali tidak menjawab soal transaksi (bisa jadi sudah dibayar).
+     * Prinsipnya: tidak tahu = jangan batalkan. Null hanya boleh berasal dari 404 asli di blok catch.
+     *
+     * @throws \Throwable untuk error jaringan/otentikasi/respons tak terbaca (agar bisa di-retry)
      */
     public function fetchStatus(string $orderId): ?object
     {
         try {
             $response = MidtransTransaction::status($orderId);
         } catch (\Throwable $e) {
-            if ((int) $e->getCode() === 404 || str_contains($e->getMessage(), '404')) {
+            if ((int) $e->getCode() === 404) {
                 return null;
             }
             throw $e;
         }
 
-        return is_array($response) ? (object) $response : $response;
+        if (! is_array($response) && ! is_object($response)) {
+            throw new \UnexpectedValueException('Respons Midtrans bukan JSON objek (tipe: '.get_debug_type($response).')');
+        }
+
+        return (object) $response;
     }
 
     /**
