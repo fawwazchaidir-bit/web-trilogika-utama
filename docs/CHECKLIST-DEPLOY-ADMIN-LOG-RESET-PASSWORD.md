@@ -331,6 +331,16 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
   dst.; kontrak T1 dari main). Penolakan dijawab **HTTP 409** `{"message": "Akun ini punya data terkait. Gunakan fitur Suspend."}` (bukan 422); penolakan super-admin
   aktif terakhir tetap 422. Pemeriksaan dan penghapusan satu transaksi dengan kunci baris super-admin; log `user_dihapus` hanya ditulis bila semua pemeriksaan lolos.
   FK `created_by` kini `SET NULL` (migrasi T1), jadi menghapus pembuat tidak lagi ikut menghapus promo/referral/surat; guard di atas tetap berlaku. Untuk akun seperti itu gunakan **Suspend**.
+- **Pengaman "super-admin aktif terakhir" tahan balapan di MySQL/MariaDB.** Hapus, suspend, dan ubah role berjalan dalam transaksi yang diawali **satu locking read** atas
+  seluruh super-admin aktif (`User::kuerySuperAdminAktifTerkunci()`, join tanpa subquery, `FOR UPDATE`), lalu mengunci baris akun yang dituju; keputusan "terakhir" diambil dari daftar id hasil
+  pembacaan terkunci itu. Alasannya: isolasi bawaan InnoDB (REPEATABLE READ) membentuk snapshot pada SELECT biasa pertama dalam transaksi. Versi sebelumnya memulai dengan SELECT biasa
+  (scope `role()` mencari tabel `roles`), sehingga setelah menunggu kunci, `refresh()` dan `COUNT` membaca data lama. Diuji di MariaDB 10.11 dengan `php -S` 6 worker dan sesi nyata
+  (dua super-admin aktif saling hapus/suspend/turunkan role bersamaan, dua DELETE ke akun bersih yang sama, dan permintaan yang menunggu kunci saat sesi lain menghapus aktornya):
+  sebelum perbaikan saling hapus melanggar invarian 6 dari 8 percobaan, saling suspend 6 dari 6, saling turunkan role 6 dari 6, permintaan yang menunggu kunci 6 dari 6
+  (semuanya berakhir dengan **0 super-admin aktif**), dan DELETE ganda ke akun bersih 5 dari 6 (`user_dihapus` ganda); sesudahnya 0 dari 8 pada semua skenario, termasuk varian yang
+  membuat kedua permintaan antre di kunci yang sama. DELETE ganda ke akun yang sama: yang kedua dijawab 404 "Akun ini sudah tidak ada ..." dan hanya satu baris `user_dihapus`.
+  SQLite (tes otomatis) tidak punya kunci baris, jadi balapan sungguhan tidak ikut diuji di CI; tes otomatis menjaga bentuk kuerinya (satu SELECT, `FOR UPDATE`, pernyataan pertama transaksi)
+  dan jalur penolakan 422.
 - Admin biasa tidak bisa lagi menghapus user atau menyunting admin/super-admin lain (sebelumnya policy mengizinkan; tombolnya memang sudah disembunyikan).
 - **Link undangan hanya hidup sampai password akun ditetapkan, lewat jalur apa pun** (link undangan itu sendiri, Lupa Password, ganti password di
   profil, link reset dari super-admin, tinker/command). Pencabutan dipasang di model `User` (event `updated`), jadi berlaku untuk semua jalur.

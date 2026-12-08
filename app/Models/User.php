@@ -8,10 +8,12 @@ use App\Support\AuditLog;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use Spatie\Permission\Guard;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
@@ -128,6 +130,54 @@ class User extends Authenticatable
             ->whereNull('users.suspended_at')
             ->when($exceptId !== null, fn ($q) => $q->where('users.id', '!=', $exceptId))
             ->count();
+    }
+
+    /**
+     * Locking read atas super-admin aktif: SATU pernyataan (join users, model_has_roles, roles; tanpa subquery) yang
+     * harus menjadi pernyataan PERTAMA di dalam transaksi pengaman.
+     *
+     * Mengapa begini. MySQL/MariaDB memakai REPEATABLE READ: snapshot dibentuk oleh SELECT biasa pertama dalam
+     * transaksi, bukan saat BEGIN, dan SELECT biasa sesudahnya memakai snapshot itu. Scope role() milik Spatie memulai
+     * dengan SELECT biasa atas tabel roles, dan whereHas-nya menjadi subquery exists yang dibaca tanpa kunci. Akibatnya
+     * snapshot sudah terbentuk SEBELUM FOR UPDATE sempat menunggu, dan sesudah menunggu pembacaan lanjutan (refresh,
+     * COUNT) melihat data lama: dua super-admin yang saling menghapus/suspend sama-sama lolos dan yang tersisa nol.
+     * Dengan join, setiap tabel dibaca terkunci, jadi snapshot baru terbentuk SESUDAH kunci didapat. Pembacaan
+     * terkunci selalu membaca data terbaru yang sudah di-commit.
+     */
+    public static function kuerySuperAdminAktifTerkunci(): QueryBuilder
+    {
+        $contoh = new static;
+        $pivot = config('permission.table_names.model_has_roles');
+        $roles = config('permission.table_names.roles');
+        $kunciModel = config('permission.column_names.model_morph_key', 'model_id');
+        $kunciRole = config('permission.column_names.role_pivot_key') ?: 'role_id';
+
+        return DB::table($contoh->getTable())
+            ->join($pivot, function ($join) use ($pivot, $kunciModel, $contoh) {
+                $join->on("{$pivot}.{$kunciModel}", '=', $contoh->getQualifiedKeyName())
+                    ->where("{$pivot}.model_type", '=', $contoh->getMorphClass());
+            })
+            ->join($roles, "{$roles}.id", '=', "{$pivot}.{$kunciRole}")
+            ->where("{$roles}.name", 'super-admin')
+            ->where("{$roles}.guard_name", Guard::getDefaultName($contoh))
+            ->whereNull($contoh->qualifyColumn('suspended_at'))
+            ->orderBy($contoh->getQualifiedKeyName())
+            ->lockForUpdate();
+    }
+
+    /**
+     * Kunci semua baris super-admin aktif dan kembalikan id-nya (berurutan) dari pembacaan terkunci itu sendiri.
+     * Keputusan "terakhir atau bukan" harus diambil dari daftar ini, bukan dari COUNT/refresh biasa sesudahnya.
+     * Hanya bermakna di dalam DB::transaction, sebagai pernyataan pertamanya (lihat kuerySuperAdminAktifTerkunci).
+     *
+     * @return array<int, int>
+     */
+    public static function kunciSuperAdminAktif(): array
+    {
+        return static::kuerySuperAdminAktifTerkunci()
+            ->pluck((new static)->getQualifiedKeyName())
+            ->map(fn ($id) => (int) $id)
+            ->all();
     }
 
     /** True bila akun ini satu-satunya super-admin aktif (aksi yang menghilangkannya harus ditolak). */

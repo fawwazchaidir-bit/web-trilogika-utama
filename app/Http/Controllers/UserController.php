@@ -230,7 +230,8 @@ class UserController extends Controller
     /**
      * Hapus permanen: hanya super-admin, bukan diri sendiri, bukan super-admin aktif terakhir,
      * dan hanya untuk akun TANPA data transaksi/riwayat/data terkait (selebihnya: gunakan Suspend).
-     * Penolakan karena data terkait dijawab 409 (kontrak T1); super-admin terakhir 422.
+     * Penolakan karena data terkait dijawab 409 (kontrak T1); super-admin terakhir 422; akun yang keburu dihapus
+     * permintaan lain 404.
      */
     public function destroy(Request $request, User $user)
     {
@@ -240,10 +241,12 @@ class UserController extends Controller
         // supaya dua permintaan serentak tidak sama-sama lolos. Tiap penolakan membawa kode HTTP-nya:
         // 409 untuk akun yang masih punya data terkait (kontrak PR #43/T1), 422 untuk super-admin terakhir.
         $tolak = DB::transaction(function () use ($user) {
-            $this->kunciSuperAdmin();
-            $user->refresh();
+            $terakhir = $this->kunciDanCekTerakhir($user);
 
-            if ($user->isLastActiveSuperAdmin()) {
+            if ($terakhir === null) {
+                return [404, 'Akun ini sudah tidak ada (mungkin baru saja dihapus). Muat ulang daftar user.'];
+            }
+            if ($terakhir) {
                 return [422, 'Super-admin aktif terakhir tidak bisa dihapus.'];
             }
 
@@ -295,10 +298,12 @@ class UserController extends Controller
         $this->authorize('changeRole', $user);
 
         $hasil = DB::transaction(function () use ($user, $request) {
-            $this->kunciSuperAdmin();
-            $user->refresh();
+            $terakhir = $this->kunciDanCekTerakhir($user);
 
-            if ($user->isLastActiveSuperAdmin()) {
+            if ($terakhir === null) {
+                return 'Akun ini sudah tidak ada. Muat ulang daftar user.';
+            }
+            if ($terakhir) {
                 return 'Super-admin aktif terakhir tidak bisa diturunkan rolenya.';
             }
 
@@ -328,13 +333,15 @@ class UserController extends Controller
         $this->authorize('suspend', $user);
 
         $hasil = DB::transaction(function () use ($user, $request) {
-            $this->kunciSuperAdmin();
-            $user->refresh();
+            $terakhir = $this->kunciDanCekTerakhir($user);
 
+            if ($terakhir === null) {
+                return 'Akun ini sudah tidak ada. Muat ulang daftar user.';
+            }
             if ($user->isSuspended()) {
                 return 'Akun ini sudah ter-suspend.';
             }
-            if ($user->isLastActiveSuperAdmin()) {
+            if ($terakhir) {
                 return 'Super-admin aktif terakhir tidak bisa di-suspend.';
             }
 
@@ -425,10 +432,35 @@ class UserController extends Controller
         return null;
     }
 
-    /** Kunci baris super-admin aktif supaya dua permintaan serentak tidak sama-sama lolos pengecekan "terakhir". */
-    private function kunciSuperAdmin(): void
+    /**
+     * Pembuka transaksi pengaman untuk aksi yang bisa mengurangi super-admin aktif (hapus, suspend, ubah role).
+     * Harus dipanggil sebagai hal PERTAMA di dalam DB::transaction.
+     *
+     * Dua kunci diambil dengan urutan tetap: seluruh super-admin aktif dulu (User::kunciSuperAdminAktif, SELECT biasa
+     * tidak boleh mendahuluinya, lihat alasannya di sana), baru baris target. Urutan yang sama di tiga aksi mencegah
+     * dua permintaan saling menunggu melingkar (deadlock). Kunci target membuat dua DELETE serentak ke akun yang sama
+     * berurutan: yang kedua menunggu, lalu mendapati akunnya sudah hilang.
+     *
+     * Keputusan "terakhir" diambil dari daftar id hasil pembacaan terkunci itu, bukan dari COUNT/refresh biasa:
+     * daftar itu sudah pasti terbaru, dan sesudah kedua kunci didapat SELECT biasa berikutnya (snapshot baru) pun segar.
+     *
+     * @return bool|null null = target sudah tidak ada; true = target adalah super-admin aktif terakhir
+     */
+    private function kunciDanCekTerakhir(User $user): ?bool
     {
-        User::role('super-admin')->whereNull('users.suspended_at')->lockForUpdate()->pluck('users.id');
+        $aktif = User::kunciSuperAdminAktif();
+
+        $segar = User::whereKey($user->getKey())->lockForUpdate()->first();
+        if ($segar === null) {
+            return null;
+        }
+
+        // $user datang dari luar transaksi (route binding): isinya disegarkan dari pembacaan terkunci, relasi
+        // (role) dibuang supaya terbaca ulang. Pemanggil dan kode sesudah transaksi memakai instance yang sama.
+        $user->setRawAttributes($segar->getAttributes(), true);
+        $user->unsetRelations();
+
+        return $aktif === [(int) $user->getKey()];
     }
 
     private function balasan(?string $galat, string $sukses): JsonResponse
