@@ -48,6 +48,8 @@ class Kernel extends HttpKernel
             \Illuminate\View\Middleware\ShareErrorsFromSession::class,
             \App\Http\Middleware\VerifyCsrfToken::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            // Putuskan sesi akun yang di-suspend (admin dan alumni, termasuk login Google/remember-me).
+            \App\Http\Middleware\EnsureUserIsActive::class,
         ],
 
         'api' => [

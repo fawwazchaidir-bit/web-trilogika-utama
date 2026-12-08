@@ -33,9 +33,11 @@ class ActivityLogController extends Controller
 
     /** Event yang dikenal, untuk dropdown filter (event lain tetap tercatat dan tampil). */
     public const EVENTS = [
-        'login', 'logout', 'login_gagal', 'login_gagal_ditekan', 'login_terkunci', 'password_direset',
+        'login', 'logout', 'login_gagal', 'login_gagal_ditekan', 'login_terkunci', 'login_ditolak_suspend', 'password_direset',
         'created', 'updated', 'deleted', 'restored',
         'user_dibuat', 'user_dihapus', 'role_diubah', 'password_diganti_admin',
+        'undangan_dikirim', 'undangan_gagal_dikirim', 'undangan_link_disalin', 'undangan_diterima',
+        'akun_disuspend', 'akun_diaktifkan',
         'sertifikat_dipublish', 'surat_dipublish', 'export_data',
         'reset_password_alumni', 'reset_password_lms',
     ];

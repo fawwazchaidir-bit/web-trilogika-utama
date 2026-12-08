@@ -97,6 +97,15 @@ return [
             'expire' => 60,
             'throttle' => 60,
         ],
+
+        // Undangan akun baru: token berlaku 24 jam dan disimpan di tabel TERPISAH dari reset
+        // password, sehingga token undangan dan token reset tidak saling menimpa/memperpanjang.
+        'invites' => [
+            'provider' => 'users',
+            'table' => 'admin_invitation_tokens',
+            'expire' => 1440,
+            'throttle' => 60,
+        ],
     ],
 
     /*

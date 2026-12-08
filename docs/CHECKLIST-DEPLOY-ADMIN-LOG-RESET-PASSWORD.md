@@ -275,3 +275,104 @@ Rollback kode aman. Tabel `activity_log` boleh dibiarkan (data audit). Hanya bil
 `php artisan migrate:status` dulu, lalu `php artisan migrate:rollback --step=4` **hanya bila** keempat migrasi log adalah empat migrasi
 terakhir yang berstatus Ran (bila ada migrasi lain sesudahnya, mis. dari PR-B/PR-C, `--step=4` akan membatalkan migrasi yang salah).
 Rollback ini membuang seluruh data log. Diuji di MariaDB 10.11 (lihat A.0).
+
+---
+
+## PR-B: Super-admin kelola admin (undangan, suspend, pengaman)
+
+PR ini ditumpuk di atas PR-A (butuh `AuditLog`). Setelah PR-A merge, ganti base PR-B ke `main` sebelum merge.
+
+### B.0 SMTP produksi WAJIB jalan SEBELUM PR-B live
+
+Menambah user kini **tidak lagi memakai password yang diketik**: sistem mengirim email undangan. Tanpa SMTP yang berfungsi, user baru
+tidak bisa mengaktifkan akunnya. Sebelum deploy:
+
+1. Isi `MAIL_*` di `.env` produksi (akun email cPanel, mis. `noreply@trilogikaedutama.id`, port 465/SSL atau 587/TLS) dan `MAIL_FROM_ADDRESS`.
+2. Uji kirim: `php artisan tinker` → `Mail::raw('uji', fn ($m) => $m->to('email-anda@...')->subject('Uji SMTP'));` dan pastikan masuk **Inbox**, bukan Spam.
+3. Pasang **SPF** dan **DKIM** untuk domain pengirim di cPanel (Email Deliverability). Tanpa itu email undangan sering masuk Spam.
+4. Fallback bila email tetap bermasalah, **berbeda per role** (pesan peringatan setelah Tambah User menyebut tombol yang sesuai):
+   - staf (admin/super-admin): tombol **Salin Link Undangan** atau **Kirim Ulang Undangan** di daftar user (link tampil sekali, berlaku 24 jam);
+   - alumni/guest: pesan menyuruh memperbaiki SMTP lalu meminta pemilik akun mengatur password sendiri lewat **Lupa Password** di halaman
+     login. Pesan ini sengaja tidak menyebut tombol "Salin Link Reset" (tombol itu baru datang bersama PR-C), jadi pesannya benar
+     walau PR-B live lebih dulu dan **urutan deploy PR-B lalu PR-C tidak perlu tanpa jeda** untuk hal ini. Setelah PR-C live, tombol
+     Salin Link Reset / Kirim Link Reset di baris alumni/guest menjadi jalan pintas tambahan. Halaman "Link undangan ini sudah tidak berlaku"
+     (sama untuk semua role) tidak menjanjikan tombol khusus staf: arahannya netral, "hubungi administrator untuk meminta undangan baru".
+
+### B.1 Migrasi (aditif; jalankan SEBELUM kode baru aktif)
+
+| Migrasi | Isi |
+|---|---|
+| `2026_12_07_170000_add_suspend_and_password_set_to_users_table` | kolom `users.password_set_at`, `suspended_at`, `suspended_by` (FK `users.id`, `nullOnDelete`) + indeks `suspended_at`; **backfill** `password_set_at = COALESCE(updated_at, created_at)` untuk user yang sudah punya password |
+| `2026_12_07_170100_create_admin_invitation_tokens_table` | tabel token undangan (terpisah dari `password_reset_tokens`) |
+
+Urutan: backup DB → `php artisan migrate --pretend` (pastikan hanya dua migrasi ini yang pending) → unggah dua berkas migrasi →
+`php artisan migrate --force` → baru unggah sisa kode → `php artisan config:clear && php artisan route:clear && php artisan view:clear`
+(broker `invites` baru di `config/auth.php`, route baru).
+
+Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa itu semua admin lama tampil "Belum aktivasi".
+
+### B.2 Verifikasi setelah deploy
+
+- `/admin/user` sebagai super-admin: muncul kolom **Status** (Aktif / Belum aktivasi / Ter-suspend). Admin lama harus berstatus **Aktif**.
+- Tambah user uji (role `admin`, email Anda sendiri): email "Undangan Admin Trilogika Edutama" tiba, tombol **Atur Password** membuka halaman set password, setelah itu bisa login. Hapus akun uji sesudahnya.
+- Pesan gagal-email (uji di staging dengan SMTP dimatikan, atau lewat tes `KelolaAdminTest`): Tambah User role `admin`/`super-admin` menyebut
+  "Salin Link Undangan" dan "Kirim Ulang Undangan"; role `alumni`/`guest` menyebut SMTP dan "Lupa Password" (bukan tombol). Akunnya tetap dibuat.
+- **Link undangan mati setelah password diatur (uji sekali):** undang akun uji (email Anda sendiri), JANGAN klik tombol di email. Buka
+  "Lupa Password" untuk email itu dan selesaikan reset dari email kedua. Lalu buka lagi link dari email pertama: harus tampil
+  "Link undangan ini sudah tidak berlaku" tanpa form. Hapus akun uji sesudahnya.
+- Cek jadwal: `php artisan schedule:list` memuat `auth:clear-resets invites` (harian 02:30, membersihkan token undangan kedaluwarsa;
+  butuh cron `schedule:run` yang sudah ada).
+- Suspend akun uji lain: login ditolak dengan pesan "Akun Anda dinonaktifkan. Hubungi super-admin."; sesi yang sedang terbuka terlempar pada klik berikutnya.
+- Login sebagai admin biasa: tombol Tambah User, Role, Suspend, Hapus, dan undangan **tidak tampil**; tombol Edit hanya untuk akun alumni/guest.
+
+### B.3 Perubahan perilaku yang perlu diketahui tim
+
+- Form **Tambah User** tidak punya field password lagi (semua role, termasuk alumni/guest, menerima undangan). Form **Edit User** juga tidak lagi bisa mengganti password; reset ada di PR-C.
+- **Hapus permanen** hanya super-admin dan hanya untuk akun yang tidak punya data terkait. Ditolak bila `User::hasTransactionalData()` (promo/referral/surat buatannya,
+  pendaftaran alumni, data sertifikasi, atau aktivitas non-login di log) **atau** `DataTerkaitAkun::ada()` (order yang cocok lewat email, sertifikat lewat data peserta,
+  dst.; kontrak T1 dari main). Penolakan dijawab **HTTP 409** `{"message": "Akun ini punya data terkait. Gunakan fitur Suspend."}` (bukan 422); penolakan super-admin
+  aktif terakhir tetap 422. Pemeriksaan dan penghapusan satu transaksi dengan kunci baris super-admin; log `user_dihapus` hanya ditulis bila semua pemeriksaan lolos.
+  FK `created_by` kini `SET NULL` (migrasi T1), jadi menghapus pembuat tidak lagi ikut menghapus promo/referral/surat; guard di atas tetap berlaku. Untuk akun seperti itu gunakan **Suspend**.
+- **Hapus permanen gagal tertutup bila log aktivitas tidak bisa dibaca.** Menulis log yang gagal tidak menggagalkan aksi (A.1c), tetapi hapus permanen tidak bisa
+  dibatalkan dan pengamannya membaca log: tabel `activity_log` yang hilang/rusak berarti jejak akun tidak bisa dipastikan kosong, jadi hapus ditolak **HTTP 503**
+  `{"message": "Riwayat aktivitas akun tidak bisa diperiksa saat ini, jadi hapus permanen ditolak demi keamanan. Gunakan Suspend, atau coba lagi setelah log aktivitas pulih."}`
+  (versi non-ajax: flash error yang sama). Akun yang jelas punya data lewat FK tetap dijawab 409. Kegagalan bacanya dilaporkan seperti kegagalan log lain:
+  satu baris `Log aktivitas gagal ditulis` di log aplikasi dengan `konteks` = `cek jejak aktivitas akun sebelum hapus` (kalimat "aksi bisnis tetap dilanjutkan" pada baris itu
+  tidak berlaku di sini: hapusnya justru ditolak). Uji di staging: ganti nama tabel `activity_log` sementara, coba hapus akun uji, harus 503 dan akunnya tetap ada; kembalikan nama tabel.
+- **Pengaman "super-admin aktif terakhir" tahan balapan di MySQL/MariaDB.** Hapus, suspend, dan ubah role berjalan dalam transaksi yang diawali **satu locking read** atas
+  seluruh super-admin aktif (`User::kuerySuperAdminAktifTerkunci()`, join tanpa subquery, `FOR UPDATE`), lalu mengunci baris akun yang dituju; keputusan "terakhir" diambil dari daftar id hasil
+  pembacaan terkunci itu (dua pengaman yang masing-masing sudah cukup; di MariaDB invarian baru pecah lagi bila KEDUANYA dilepas, 8 dari 8 percobaan). Alasannya: isolasi bawaan InnoDB (REPEATABLE READ) membentuk snapshot pada SELECT biasa pertama dalam transaksi. Versi sebelumnya memulai dengan SELECT biasa
+  (scope `role()` mencari tabel `roles`), sehingga setelah menunggu kunci, `refresh()` dan `COUNT` membaca data lama. Diuji di MariaDB 10.11 dengan `php -S` 6 worker dan sesi nyata
+  (dua super-admin aktif saling hapus/suspend/turunkan role bersamaan, dua DELETE ke akun bersih yang sama, dan permintaan yang menunggu kunci saat sesi lain menghapus aktornya):
+  sebelum perbaikan saling hapus melanggar invarian 6 dari 8 percobaan, saling suspend 6 dari 6, saling turunkan role 6 dari 6, permintaan yang menunggu kunci 6 dari 6
+  (semuanya berakhir dengan **0 super-admin aktif**), dan DELETE ganda ke akun bersih 5 dari 6 (`user_dihapus` ganda); sesudahnya 0 dari 8 pada semua skenario, termasuk varian yang
+  membuat kedua permintaan antre di kunci yang sama. DELETE ganda ke akun yang sama: yang kedua dijawab 404 "Akun ini sudah tidak ada ..." dan hanya satu baris `user_dihapus`.
+  SQLite (tes otomatis) tidak punya kunci baris, jadi balapan sungguhan tidak ikut diuji di CI; tes otomatis menjaga bentuk kuerinya (satu SELECT, `FOR UPDATE`, pernyataan pertama transaksi)
+  dan jalur penolakan 422.
+- Admin biasa tidak bisa menghapus user dan tidak bisa menyunting akun admin/super-admin lain. **Sudah diputuskan pemilik (8 Desember 2026): admin biasa tidak boleh menyunting akun admin lain.** Rinciannya terhadap `main`:
+  **Edit nama/email akun admin lain**: tombol Edit dulu tampil untuk admin biasa dan kini hilang. Alasannya keamanan: admin biasa yang bisa mengganti email admin lain dapat mengambil alih akunnya lewat Lupa Password;
+  **hapus permanen**: tombolnya memang sudah tersembunyi untuk admin biasa, yang kini ditutup adalah jalur langsung (`DELETE /admin/user/{id}` dulu lolos policy untuk akun non-super-admin, kini 403). Bila admin biasa kelak harus boleh menghapus akun alumni/guest,
+  ubah `UserPolicy::delete` dan tampilkan tombolnya di `UserController@index`;
+  **Ubah Role**: tidak berubah (rutenya sudah khusus super-admin di `main`, tombolnya dulu tampil tetapi dijawab 403). Admin biasa tetap boleh menyunting akun alumni/guest.
+- **Link undangan hanya hidup sampai password akun ditetapkan, lewat jalur apa pun** (link undangan itu sendiri, Lupa Password, ganti password di
+  profil, link reset dari super-admin, tinker/command). Pencabutan dipasang di model `User` (event `updated`), jadi berlaku untuk semua jalur.
+  Token undangan dan token Lupa Password atas email itu juga dicabut saat **email diganti**, akun **di-suspend**, atau akun **dihapus**.
+  Konsekuensi: setelah akun yang belum aktivasi di-suspend lalu diaktifkan kembali, super-admin harus memakai **Kirim Ulang Undangan**.
+- Form undangan menolak akun yang `password_set_at`-nya sudah terisi (balasan sama dengan token tidak valid), dan halaman link undangan yang
+  sudah mati tidak menampilkan form. Ini lapis kedua untuk perubahan yang melewati event model.
+- **Token hanya bisa dipakai sekali, juga bila dikirim bersamaan.** Dua request dengan token yang sama (link bocor ditekan pada detik yang sama dengan
+  pemiliknya) dulu bisa sama-sama berhasil dan password terakhir menang. Sekarang pemakaian token berjalan dalam satu transaksi: baris akun dikunci,
+  lalu token diambil lewat satu `DELETE` yang hasilnya diperiksa. Berlaku untuk link undangan dan link Lupa Password. Diuji dengan 6 request
+  serentak ke MariaDB: tepat 1 yang berhasil.
+- **Batasan yang diketahui:** `password_set_at` kosong berarti pemilik belum pernah memilih password sendiri. Akun yang mendaftar sendiri sudah
+  diisi saat mendaftar. Akun alumni yang dibuat sistem dengan password acak, dan akun yang hanya pernah masuk lewat Google (tanpa password), tetap kosong:
+  bila dinaikkan jadi admin mereka tampil **Belum aktivasi** dan bisa dibuatkan link undangan, itu disengaja karena memang belum punya password pilihan sendiri.
+- **Catatan operasional:** mengubah password lewat SQL mentah / query builder (`UPDATE users SET password = ...`) TIDAK memicu event model. Bila
+  terpaksa, isi juga `password_set_at` dan hapus barisnya: `DELETE FROM admin_invitation_tokens WHERE email = '...'` (juga `password_reset_tokens`).
+- Akun ter-suspend dicek di setiap request web (middleware `EnsureUserIsActive` di grup `web`): berlaku untuk admin, alumni, login Google, dan "ingat saya". Token API (Sanctum) dicabut saat suspend.
+
+### B.4 Rollback
+
+Rollback kode aman. Kolom/tabel baru boleh dibiarkan. Jika harus kembali: `php artisan migrate:rollback --step=2` (hanya bila PR-C belum
+dipasang). Ingat: setelah rollback, akun ter-suspend bisa login lagi; aktifkan kembali lewat database bila perlu
+(`UPDATE users SET suspended_at = NULL`).
