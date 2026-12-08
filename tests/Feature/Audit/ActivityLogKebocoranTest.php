@@ -326,7 +326,7 @@ test('AuditLog::sanitize membuang kunci PII dan rahasia tambahan, tetapi mempert
     expect(AuditLog::sanitize($dipertahankan))->toBe($dipertahankan);
 });
 
-test('nilai Setting hanya dicatat bila kuncinya tidak sensitif', function () {
+test('nilai Setting dengan kunci rahasia yang jelas tidak dicatat, kunci yang terdaftar tetap dicatat', function () {
     $this->actingAs($this->superAdmin);
 
     foreach (['midtrans_server_key', 'payment_gateway_sk', 'lms_api_credential', 'midtrans_client_key', 'xendit_private_token',
@@ -345,9 +345,41 @@ test('nilai Setting hanya dicatat bila kuncinya tidak sensitif', function () {
         ->and($tersimpan)->toContain(AuditLog::HIDDEN);
 });
 
-test('mengganti nama kunci Setting dari biasa ke sensitif tidak membuka nilai lama maupun baru', function () {
+test('nilai Setting memakai daftar putih: kunci berbahasa Indonesia atau yang belum terdaftar tidak dicatat polos', function () {
     $this->actingAs($this->superAdmin);
-    $setting = Setting::setValue('catatan_umum', 'NILAI-AWAL-KKK111');   // kunci biasa: pembuatannya wajar tercatat apa adanya
+
+    // Nama-nama ini tidak memuat kata seperti key/secret/token, jadi pola kata sensitif tidak bisa menebaknya.
+    // Yang dijaga: kunci yang tidak dikenal dianggap rahasia sampai didaftarkan dengan sengaja.
+    foreach (['kunci_rahasia_bayar', 'sandi_smtp', 'katasandi_email', 'rahasia_webhook', 'pin_gerbang', 'catatan_umum'] as $i => $kunci) {
+        Setting::setValue($kunci, "KUNCI-INDO-$i-awal");
+        Setting::setValue($kunci, "KUNCI-INDO-$i-akhir");
+    }
+    foreach (['sertifikat_pejabat_nama' => 'Nama Pejabat Daftar Putih', 'sertifikat_pejabat_instansi' => 'Instansi Daftar Putih',
+        'referral_cashback_percentage' => '7'] as $kunci => $nilai) {
+        Setting::setValue($kunci, $nilai);
+    }
+
+    $tersimpan = DB::table('activity_log')->where('subject_type', Setting::class)->pluck('properties')->implode(' ');
+
+    expect($tersimpan)->not->toContain('KUNCI-INDO')
+        ->and($tersimpan)->toContain(AuditLog::HIDDEN)
+        ->and($tersimpan)->toContain('Nama Pejabat Daftar Putih')
+        ->and($tersimpan)->toContain('Instansi Daftar Putih')
+        ->and($tersimpan)->toContain('"referral_cashback_percentage"');
+});
+
+test('kunci tetap tampil di log Setting yang nilainya disembunyikan, supaya auditor tahu mana yang berubah', function () {
+    $this->actingAs($this->superAdmin);
+    Setting::setValue('kunci_rahasia_bayar', 'KUNCI-INDO-TAMPAK-111');
+
+    $tersimpan = DB::table('activity_log')->where('subject_type', Setting::class)->pluck('properties')->implode(' ');
+
+    expect($tersimpan)->toContain('kunci_rahasia_bayar')->and($tersimpan)->not->toContain('KUNCI-INDO-TAMPAK-111');
+});
+
+test('mengganti nama kunci Setting dari yang terdaftar ke yang tidak terdaftar tidak membuka nilai lama maupun baru', function () {
+    $this->actingAs($this->superAdmin);
+    $setting = Setting::setValue('sertifikat_pejabat_nama', 'NILAI-AWAL-KKK111');   // kunci terdaftar: pembuatannya wajar tercatat apa adanya
     $setting->update(['key' => 'catatan_server_key', 'value' => 'NILAI-AKHIR-LLL222']);
 
     $perubahan = DB::table('activity_log')->where('subject_type', Setting::class)->where('event', 'updated')->pluck('properties')->implode(' ');
@@ -358,10 +390,10 @@ test('mengganti nama kunci Setting dari biasa ke sensitif tidak membuka nilai la
         ->and($perubahan)->toContain(AuditLog::HIDDEN);
 });
 
-test('mengganti nama kunci Setting dari sensitif ke biasa tetap menyembunyikan nilai lama dan baru', function () {
+test('mengganti nama kunci Setting dari yang tidak terdaftar ke yang terdaftar tetap menyembunyikan nilai lama dan baru', function () {
     $this->actingAs($this->superAdmin);
     $setting = Setting::setValue('midtrans_server_key', 'NILAI-LAMA-MMM333');
-    $setting->update(['key' => 'catatan_umum', 'value' => 'NILAI-BARU-NNN444']);
+    $setting->update(['key' => 'sertifikat_pejabat_nama', 'value' => 'NILAI-BARU-NNN444']);
 
     $perubahan = DB::table('activity_log')->where('subject_type', Setting::class)->where('event', 'updated')->pluck('properties')->implode(' ');
 
@@ -390,6 +422,6 @@ test('tiap model beraudit hanya mencatat atribut yang aman', function () {
         $this->assertSame([], preg_grep($dilarang, $atribut), "$kelas mencatat atribut sensitif");
     }
 
-    // Setting: kolom 'value' memang dicatat, tetapi hanya untuk kunci yang tidak sensitif (diuji di atas).
+    // Setting: kolom 'value' memang dicatat, tetapi hanya untuk kunci di daftar putih (diuji di atas).
     expect((new ReflectionMethod(Setting::class, 'auditAttributes'))->invoke(new Setting))->toBe(['key', 'value', 'type']);
 });

@@ -18,9 +18,9 @@ class Setting extends Model
     }
 
     /**
-     * Nilai Setting hanya dicatat bila kuncinya tidak sensitif (lihat AuditLog::SENSITIVE_SETTING_KEY_PATTERN):
-     * untuk kunci API, rahasia integrasi, dan kredensial, yang tercatat hanya bahwa kunci itu diubah.
-     * Kunci lama ikut diperiksa supaya mengganti nama kunci tidak membuka nilai lama maupun baru.
+     * Nilai Setting hanya dicatat bila kuncinya ada di daftar putih (lihat AuditLog::LOGGABLE_SETTING_KEYS); untuk kunci
+     * lain, yang tercatat hanya bahwa kunci itu diubah. Kunci lama ikut diperiksa supaya mengganti nama kunci tidak
+     * membuka nilai lama maupun baru: satu saja kunci yang tidak terdaftar menyembunyikan seluruhnya.
      */
     protected function sanitizeAuditProperties(array $properties): array
     {
@@ -29,8 +29,8 @@ class Setting extends Model
             'is_string'
         );
 
-        // Tanpa kunci yang bisa dinilai (atau kunci kosong), bawaannya aman: nilai disembunyikan.
-        if ($keys !== [] && ! collect($keys)->contains(fn ($key) => AuditLog::isSensitiveSettingKey($key))) {
+        // Tanpa kunci yang bisa dinilai, bawaannya aman: nilai disembunyikan.
+        if ($keys !== [] && collect($keys)->every(fn ($key) => AuditLog::isLoggableSettingKey($key))) {
             return $properties;
         }
 

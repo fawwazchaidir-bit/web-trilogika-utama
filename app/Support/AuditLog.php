@@ -30,11 +30,19 @@ final class AuditLog
         .'|(?<![a-z])(?:nik|hp|dsn|salt|otp)(?![a-z]))/i';
 
     /**
-     * Kunci Setting yang NILAInya tidak boleh disimpan di log. Sengaja lebih lebar daripada SENSITIVE_KEY_PATTERN:
-     * nilai Setting berupa teks bebas, jadi kunci yang meragukan (mis. "payment_gateway_sk") dianggap sensitif.
+     * Daftar putih kunci Setting yang NILAInya boleh dicatat di log. Kunci lain tetap tercatat (siapa mengubah apa,
+     * kapan), tetapi nilainya diganti HIDDEN.
+     *
+     * Sengaja daftar putih, bukan pola kata sensitif: nilai Setting berupa teks bebas dan nama kuncinya bebas pula
+     * ("kunci_rahasia_bayar", "sandi_smtp" lolos dari pola berbahasa Inggris). Kunci baru dianggap rahasia sampai
+     * seseorang mendaftarkannya di sini dengan sengaja, setelah memastikan nilainya bukan rahasia atau data pribadi.
+     * Pencocokan persis (huruf besar/kecil dibedakan): salah ketik gagal ke sisi aman, yaitu disembunyikan.
      */
-    public const SENSITIVE_SETTING_KEY_PATTERN = '/(key|secret|token|password|passwd|credential|api|midtrans|server|client|private'
-        .'|signature|bearer|auth|salt|cookie|session|dsn|(?<![a-z])sk(?![a-z]))/i';
+    public const LOGGABLE_SETTING_KEYS = [
+        'sertifikat_pejabat_nama',
+        'sertifikat_pejabat_instansi',
+        'referral_cashback_percentage',
+    ];
 
     /** Pengganti nilai yang disamarkan. */
     public const HIDDEN = '[disembunyikan]';
@@ -115,10 +123,10 @@ final class AuditLog
         return is_string($key) && preg_match(self::SENSITIVE_KEY_PATTERN, $key) === 1;
     }
 
-    /** Apakah NILAI Setting dengan kunci ini boleh dicatat? Kunci kosong dianggap sensitif (bawaan aman). */
-    public static function isSensitiveSettingKey(string $key): bool
+    /** Apakah NILAI Setting dengan kunci ini boleh dicatat? Hanya kunci di daftar putih; kunci kosong tidak termasuk. */
+    public static function isLoggableSettingKey(string $key): bool
     {
-        return $key === '' || preg_match(self::SENSITIVE_SETTING_KEY_PATTERN, $key) === 1;
+        return in_array($key, self::LOGGABLE_SETTING_KEYS, true);
     }
 
     public static function ip(): ?string
