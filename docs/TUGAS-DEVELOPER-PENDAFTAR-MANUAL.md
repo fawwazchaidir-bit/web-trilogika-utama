@@ -12,6 +12,15 @@
 
 ---
 
+> **Pembaruan 8 Des 2026: kerjakan SETELAH PR Riwayat Pembayaran** (`docs/TUGAS-DEVELOPER-RIWAYAT-PEMBAYARAN.md`). Akibatnya di PR ini:
+> - Pendaftar manual yang **sudah bayar** dicatat lewat `PembayaranService::catat()`:
+>   - baris `dp` atau `penuh`, `sumber = manual`;
+>   - `metode`, `no_kwitansi`, `bukti_bayar`, `catatan` disimpan di baris pembayaran, **bukan** di kolom `pesan_programs`.
+> - Status dan `paid_at` diturunkan oleh service, tidak di-set langsung.
+> - `total_tagihan` diisi seperti pesanan publik.
+> - Kolom `metode_bayar_manual`, `no_kwitansi`, `bukti_bayar` di bagian 2 **tidak perlu dibuat**. Yang tetap dibuat: `catatan_admin`, `dibuat_oleh`, `alasan_harga_khusus`.
+> - Test di bagian 7 butir 1–2 mengecek baris pembayaran, bukan kolom-kolom tadi.
+
 ## 0. Kondisi sekarang (kenapa perlu)
 
 - Route `pesan-program` memakai `->except(['create'])`, dan `PesanProgramController@store` kosong. **Admin tidak bisa membuat pendaftaran dari panel.**
