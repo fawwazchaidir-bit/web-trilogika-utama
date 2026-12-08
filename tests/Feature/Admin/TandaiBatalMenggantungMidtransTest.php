@@ -496,6 +496,37 @@ test('sync() menganggap error non-404 yang memuat angka 404 sebagai gagal cek: p
         ->and($pesanan->payment_synced_at)->toBeNull();
 });
 
+test('respons HTTP 200 yang bukan JSON objek (kosong, HTML pemeliharaan, null) dilempar sebagai error, bukan dianggap belum ada transaksi', function (string $body) {
+    // SDK memanggil json_decode tanpa JSON_THROW_ON_ERROR dan mengembalikan null untuk body seperti ini.
+    // Null dari SDK identik dengan "belum ada transaksi" bagi pemanggil, padahal proxy/WAF/halaman
+    // pemeliharaan yang menjawab 200 sama sekali tidak menjawab soal transaksi (bisa jadi sudah dibayar).
+    tbmSdkMenjawab($body);
+
+    $error = tbmTangkapFetchStatus('tbm-order-x');
+
+    expect($error)->toBeInstanceOf(UnexpectedValueException::class)
+        ->and($error->getCode())->not->toBe(404);
+})->with([
+    'body kosong' => [''],
+    'halaman HTML pemeliharaan' => ['<html>Maintenance</html>'],
+    'JSON null' => ['null'],
+    'JSON skalar' => ['"ok"'],
+]);
+
+test('sync() menganggap respons 200 yang bukan JSON objek sebagai gagal cek: pesanan tidak diubah', function (string $body) {
+    $pesanan = tbmPesanan();
+    tbmSdkMenjawab($body);
+
+    expect(app(MidtransPaymentService::class)->sync($pesanan))->toBe(MidtransPaymentService::RESULT_ERROR);
+
+    $pesanan = $pesanan->fresh();
+    expect($pesanan->status)->toBe('process_full')
+        ->and($pesanan->payment_synced_at)->toBeNull();
+})->with([
+    'body kosong' => [''],
+    'halaman HTML pemeliharaan' => ['<html>Maintenance</html>'],
+]);
+
 test('kegagalan sistemik Midtrans yang pesannya memuat 404 tidak membatalkan pesanan menggantung mana pun', function (string $url, ?string $body) {
     $a = tbmPesanan();
     $b = tbmPesanan();
@@ -510,6 +541,8 @@ test('kegagalan sistemik Midtrans yang pesannya memuat 404 tidak membatalkan pes
     'otentikasi 401, id request berisi 404' => ['', '{"status_code":"401","status_message":"Access denied","id":"3b1f0404-aa11-4c33-9d2e-5a7b1c0e1f22"}'],
     'gateway 502, Ray ID berisi 404' => ['', '{"status_code":"502","status_message":"Bad gateway","ray_id":"8f2404ab"}'],
     'jaringan gagal, pesan curl memuat port 404' => ['http://127.0.0.1:404/', null],
+    'HTTP 200 body kosong (proxy/WAF)' => ['', ''],
+    'HTTP 200 halaman HTML pemeliharaan' => ['', '<html>Maintenance</html>'],
 ]);
 
 test('404 asli lewat SDK sungguhan tetap dianggap belum ada transaksi dan pesanannya dibatalkan', function () {

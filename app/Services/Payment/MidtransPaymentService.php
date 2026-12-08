@@ -112,7 +112,13 @@ class MidtransPaymentService
      * jaringan gagal terbaca sebagai "belum ada transaksi", padahal hasil ini dipakai sebagai gerbang
      * aman pembatalan pesanan (DashboardMetrics::tandaiBatalMenggantung).
      *
-     * @throws \Throwable untuk error jaringan/otentikasi (agar bisa di-retry)
+     * Respons HTTP 200 yang bukan JSON objek (body kosong, halaman HTML dari proxy/WAF/pemeliharaan,
+     * JSON null atau skalar) juga dilempar, bukan dikembalikan sebagai null: SDK memanggil json_decode
+     * tanpa JSON_THROW_ON_ERROR sehingga body seperti itu menjadi null, identik dengan "belum ada
+     * transaksi", padahal Midtrans sama sekali tidak menjawab soal transaksi (bisa jadi sudah dibayar).
+     * Prinsipnya: tidak tahu = jangan batalkan. Null hanya boleh berasal dari 404 asli di blok catch.
+     *
+     * @throws \Throwable untuk error jaringan/otentikasi/respons tak terbaca (agar bisa di-retry)
      */
     public function fetchStatus(string $orderId): ?object
     {
@@ -125,7 +131,11 @@ class MidtransPaymentService
             throw $e;
         }
 
-        return is_array($response) ? (object) $response : $response;
+        if (! is_array($response) && ! is_object($response)) {
+            throw new \UnexpectedValueException('Respons Midtrans bukan JSON objek (tipe: '.get_debug_type($response).')');
+        }
+
+        return (object) $response;
     }
 
     /**
