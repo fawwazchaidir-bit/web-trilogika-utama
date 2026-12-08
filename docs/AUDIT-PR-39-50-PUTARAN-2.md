@@ -182,3 +182,21 @@ Urutan merge tetap seperti bagian 6. Langkah 1 (#44, #48) sudah bisa dijalankan.
 - **Lokasi:** Pendaftaran PBK/Webinar → ikon pensil → pilihan **Paid DP / Paid Full / Canceled** → Simpan. Bisa dipakai admin dan super-admin.
 - **Lunas manual** mengisi `paid_at` dan memicu perhitungan kuota promo/referral.
 - **Sejak #39,** setiap perubahan status tercatat di Log Aktivitas: siapa, kapan, status lama → baru.
+
+---
+
+## 9. Merge #50 (2026-12-08, malam)
+
+- **Head diaudit:** `628c4d0`. **Merge:** `9b89750`.
+- **Perbaikan sejak putaran 3:**
+  - Konflik `routes/web.php` diselesaikan; route #39/#40/#41 dan `dashboard/tandai-batal-menggantung` dipertahankan.
+  - Pembatalan massal dicatat lewat `AuditLog::record('pesanan_batal_massal', …, $pelaku)`. Kalau gagal, ditulis ke `Log::warning`.
+- **Verifikasi:**
+  - CI hijau.
+  - Simulasi `main` + #50: **2.444 test lulus**, pint bersih.
+  - Isi `main` setelah merge identik dengan simulasi.
+- **Status:** seluruh PR #39–#50 sudah merge.
+- **Antrean berikutnya:**
+  1. Riwayat Pembayaran (`docs/TUGAS-DEVELOPER-RIWAYAT-PEMBAYARAN.md`)
+  2. Pendaftar Manual (`docs/TUGAS-DEVELOPER-PENDAFTAR-MANUAL.md`)
+  3. T-2/T-3/T-4 LMS
