@@ -52,6 +52,11 @@ class ActivityLoggerAman extends ActivityLogger
             // Baris setengah jadi tidak boleh terbawa: pemanggil yang memakai ulang instance ini mulai dari nol.
             $this->activity = null;
 
+            // Transaksi bisnis yang sudah dimatikan server (deadlock, koneksi putus) tidak boleh dilanjutkan.
+            if (AuditLog::mematikanTransaksi($e)) {
+                throw $e;
+            }
+
             AuditLog::laporkan($e, "event {$description}");
 
             return null;
@@ -71,6 +76,12 @@ class ActivityLoggerAman extends ActivityLogger
         try {
             return parent::getActivity();
         } catch (Throwable $e) {
+            if (AuditLog::mematikanTransaksi($e)) {
+                $this->activity = null;
+
+                throw $e;
+            }
+
             AuditLog::laporkan($e, 'menyiapkan baris log');
 
             $penampung = new Activity;

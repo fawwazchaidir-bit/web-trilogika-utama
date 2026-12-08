@@ -3,8 +3,12 @@
 namespace App\Support;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\DetectsLostConnections;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use PDOException;
 use Spatie\Activitylog\Models\Activity;
 use Throwable;
 
@@ -54,7 +58,9 @@ final class AuditLog
      * Catat satu aksi. TIDAK PERNAH melempar: bila log gagal ditulis (tabel hilang, database menolak INSERT, hook gagal,
      * config rusak), exception dilaporkan lewat report() dan hasilnya null, sedangkan aksi bisnis yang memanggilnya
      * jalan terus. Alasannya: aksi sudah terjadi (password sudah berganti, sertifikat sudah terbit) ketika log ditulis,
-     * jadi admin yang menerima error 500 akan mengulang aksi yang sebenarnya sudah berhasil.
+     * jadi admin yang menerima error 500 akan mengulang aksi yang sebenarnya sudah berhasil. Satu pengecualian: kegagalan
+     * yang berarti server sudah membatalkan atau memutus transaksi bisnis yang membungkusnya (deadlock, koneksi putus)
+     * dilempar ulang, lihat mematikanTransaksi().
      *
      * @param  string  $event  mis. 'role_diubah', 'login', 'reset_password_lms'
      * @param  Model|null  $subject  objek yang terkena aksi (opsional)
@@ -89,7 +95,8 @@ final class AuditLog
      * Dipakai di setiap jalur yang menyentuh log dari alur bisnis: record(), ActivityLoggerAman (log otomatis model,
      * yang jalan di dalam save() dan sering di dalam DB::transaction milik aksi bisnis), dan listener otentikasi.
      * Exception ditangkap di titik panggilnya sehingga transaksi bisnis yang membungkusnya tidak ikut dibatalkan:
-     * yang gagal hanya satu statement INSERT log, bukan transaksi.
+     * yang gagal hanya satu statement INSERT log, bukan transaksi. Pengecualiannya kegagalan yang MEMANG mematikan
+     * transaksi (deadlock, koneksi putus): itu dilempar ulang supaya Laravel membatalkannya dengan bersih.
      *
      * @template T
      *
@@ -101,10 +108,75 @@ final class AuditLog
         try {
             return $kerjakan();
         } catch (Throwable $e) {
+            if (self::mematikanTransaksi($e)) {
+                throw $e;
+            }
+
             self::laporkan($e, $konteks);
 
             return null;
         }
+    }
+
+    /**
+     * Apakah kegagalan ini berarti SERVER sudah membatalkan atau memutus transaksi bisnis yang sedang terbuka?
+     *
+     * Menelan kegagalan log aman selama yang gagal hanya satu statement. Pada deadlock InnoDB (SQLSTATE 40001, MySQL 1213)
+     * server membatalkan SELURUH transaksi korban, dan pada koneksi putus transaksinya hilang bersama koneksinya. Bila
+     * itu ditelan, Laravel masih mengira transaksi hidup (level > 0) sementara statement berikutnya berjalan satu per
+     * satu tanpa transaksi: sebagian tersimpan, sebagian hilang, lalu commit gagal ("There is no active transaction").
+     * Dilempar ulang, Laravel membatalkan transaksinya dengan bersih dan, di tingkat terluar, mengulangnya sesuai
+     * argumen $attempts DB::transaction().
+     *
+     * Lock wait timeout (1205) sengaja tidak termasuk: dengan bawaan MySQL/MariaDB (innodb_rollback_on_timeout=OFF) server
+     * hanya membatalkan statement itu dan transaksinya hidup, jadi ditelan seperti kegagalan log lainnya. Di luar
+     * transaksi (level 0) tidak ada yang bisa mati, jadi semuanya ditelan. Hanya exception database yang diperiksa:
+     * pesan "went away" dari pustaka lain (mis. cache) bukan tanda transaksi mati.
+     */
+    public static function mematikanTransaksi(Throwable $e): bool
+    {
+        try {
+            if (DB::transactionLevel() < 1) {
+                return false;
+            }
+        } catch (Throwable) {
+            // Penentuan ini tidak boleh ikut melempar: tanpa kepastian, perlakukan sebagai kegagalan log biasa.
+            return false;
+        }
+
+        for ($x = $e; $x !== null; $x = $x->getPrevious()) {
+            if (($x instanceof QueryException || $x instanceof PDOException) && (self::deadlock($x) || self::koneksiPutus($x))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function deadlock(QueryException|PDOException $e): bool
+    {
+        $info = $e->errorInfo ?? [];
+        $sqlstate = (string) ($info[0] ?? $e->getCode());
+
+        return $sqlstate === '40001' || (int) ($info[1] ?? 0) === 1213;
+    }
+
+    /** Daftar pesan koneksi putus milik Laravel sendiri (yang juga dipakainya untuk menyambung ulang), bukan salinan. */
+    private static function koneksiPutus(Throwable $e): bool
+    {
+        static $deteksi = null;
+
+        $deteksi ??= new class
+        {
+            use DetectsLostConnections;
+
+            public function putus(Throwable $e): bool
+            {
+                return $this->causedByLostConnection($e);
+            }
+        };
+
+        return $deteksi->putus($e);
     }
 
     /** Laporkan kegagalan log. Pelaporan yang ikut gagal (mis. folder log tak bisa ditulis) tidak boleh melempar juga. */

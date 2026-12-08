@@ -215,7 +215,7 @@ di `.env`:
 
 **Perilaku.** Log ditulis SESUDAH aksinya terjadi (password sudah berganti, sertifikat sudah terbit, pengguna sudah login). Karena itu
 kegagalan menulis log (tabel hilang, database menolak INSERT, hook gagal, cache pembatas rusak, config rusak) **tidak boleh** berujung
-error 500 atau membatalkan transaksi aksinya. Yang dijamin: aksi bisnis tetap berhasil dan tersimpan, tidak ada baris log setengah
+error 500 atau membatalkan transaksi aksinya (satu pengecualian, lihat di bawah: deadlock dan koneksi putus pada transaksi bisnis). Yang dijamin: aksi bisnis tetap berhasil dan tersimpan, tidak ada baris log setengah
 jadi, dan kegagalannya **dilaporkan** (bukan ditelan diam-diam). Yang **tidak** dijamin: baris log yang gagal ditulis itu hilang
 (tidak ada antrean ulang), sehingga jejak audit bisa bolong. Karena itu laporan di bawah harus diperiksa, bukan diabaikan.
 
@@ -228,7 +228,15 @@ jadi, dan kegagalannya **dilaporkan** (bukan ditelan diam-diam). Yang **tidak** 
 | Listener otentikasi (login, logout, login gagal, terkunci, reset password) beserta pembatas penulisannya | Setiap handler `LogAuthActivity` dibungkus `AuditLog::tahanGagal()` |
 
 Kegagalan di dalam transaksi bisnis hanya menggagalkan satu statement INSERT log: transaksi aksinya jalan terus sampai commit (diuji di
-SQLite dan MariaDB 10.11: statement sebelum dan sesudah log yang gagal tetap tersimpan, level transaksi tidak berubah). Kegagalan
+SQLite dan MariaDB 10.11: statement sebelum dan sesudah log yang gagal tetap tersimpan, level transaksi tidak berubah). **Pengecualian:
+deadlock dan koneksi putus.** Pada deadlock InnoDB (SQLSTATE `40001`, MySQL 1213) server membatalkan SELURUH transaksi korban, dan pada
+koneksi putus transaksinya hilang bersama koneksinya. Bila INSERT log menjadi korban di dalam transaksi bisnis, kegagalannya
+**dilempar ulang** (`AuditLog::mematikanTransaksi()`), bukan ditelan: Laravel membatalkan transaksinya dengan bersih (tidak ada tulis
+separuh) dan, bila `DB::transaction()` dipanggil dengan argumen `$attempts` di tingkat terluar, mengulangnya. Dampaknya bagi pengguna:
+aksi itu menjawab error (bukan sukses semu) dan cukup diulang, sama seperti deadlock pada statement bisnis mana pun. Bila ditelan, yang
+terjadi (direproduksi di MariaDB 10.11 dengan dua proses): update sebelum log hilang, update sesudah log tersimpan tanpa transaksi, lalu
+commit gagal `There is no active transaction`. Di luar transaksi, dan untuk lock wait timeout (1205, bawaan hanya membatalkan statement
+itu), kegagalan log tetap ditelan. Kegagalan
 **sanitasi** properti (`tapActivity`) sengaja tidak ditelan di tempat: bila ditelan, spatie tetap menyimpan baris dengan properti
 mentah (nilai rahasia Setting akan masuk log). Penjaga di `log()` membatalkan seluruh baris itu (gagal tertutup).
 Kegagalan **sebelum** tahap tulis (pelaku tidak bisa ditentukan, `activity_model` salah) diperlakukan sama pada kedua jalur: seluruh baris

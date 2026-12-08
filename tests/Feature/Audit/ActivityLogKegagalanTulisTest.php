@@ -23,6 +23,7 @@ use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -703,3 +704,186 @@ test('activity_model yang tidak valid (config rusak) tidak menggagalkan log otom
         ->and(collect($penangkap->laporan)->every(fn (Throwable $e) => $e instanceof InvalidConfiguration))->toBeTrue()
         ->and(count($penangkap->laporan))->toBe(4);
 });
+
+// ---- deadlock dan koneksi putus di dalam transaksi bisnis (review independen) ------------------------------
+
+/**
+ * Exception database yang berarti SERVER sudah membatalkan transaksi bisnis (bukan hanya satu statement):
+ * deadlock InnoDB (SQLSTATE 40001, MySQL 1213) dan koneksi yang putus. Menelannya membuat Laravel mengira transaksi masih
+ * hidup padahal statement berikutnya berjalan satu per satu (autocommit) dan commit akhirnya gagal.
+ */
+function kegagalanDb(string $jenis): QueryException
+{
+    $pdo = match ($jenis) {
+        'deadlock' => pdoUji('SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction', ['40001', 1213, 'Deadlock found when trying to get lock; try restarting transaction'], '40001'),
+        // Tiap penanda deadlock diuji sendirian (pesan sengaja tidak memuat teks deadlock): sistem basis data lain
+        // mengisi SQLSTATE saja, driver-nya saja, atau hanya kode pada PDOException tanpa errorInfo.
+        'deadlock hanya SQLSTATE 40001' => pdoUji('serialization failure (uji)', ['40001', 7, 'serialization failure (uji)'], '40001'),
+        'deadlock hanya kode 1213' => pdoUji('korban transaksi (uji)', ['HY000', 1213, 'korban transaksi (uji)'], 'HY000'),
+        'deadlock hanya kode PDO 40001' => pdoUji('serialization failure (uji)', null, '40001'),
+        'koneksi putus' => pdoUji('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away', null, 'HY000'),
+        // Hanya statement terakhir yang dibatalkan (innodb_rollback_on_timeout=OFF, bawaan MySQL/MariaDB): transaksinya hidup.
+        'lock wait timeout' => pdoUji('SQLSTATE[HY000]: General error: 1205 Lock wait timeout exceeded; try restarting transaction', ['HY000', 1205, 'Lock wait timeout exceeded; try restarting transaction'], 'HY000'),
+    };
+
+    return new QueryException('mysql', 'insert into `activity_log` (`log_name`) values (?)', ['data'], $pdo);
+}
+
+/** PDOException seperti yang dilempar driver: kode berupa string SQLSTATE dan errorInfo ([SQLSTATE, kode driver, pesan]). */
+function pdoUji(string $pesan, ?array $errorInfo, string $kode): PDOException
+{
+    $pdo = new PDOException($pesan);
+    $pdo->errorInfo = $errorInfo;
+    (new ReflectionProperty(Exception::class, 'code'))->setValue($pdo, $kode);
+
+    return $pdo;
+}
+
+/** INSERT log pertama gagal dengan exception database $jenis; sesudahnya sehat. */
+function gagalkanInsertLogSekali(string $jenis): void
+{
+    $sudah = false;
+    Activity::saving(function () use (&$sudah, $jenis) {
+        if (! $sudah) {
+            $sudah = true;
+
+            throw kegagalanDb($jenis);
+        }
+    });
+}
+
+/** Jalur tulis yang diuji: log otomatis model (ActivityLoggerAman) dan AuditLog::record (tahanGagal). */
+function tulisLogDiDalamTransaksi(string $jalur, Program $program): void
+{
+    if ($jalur === 'log otomatis model') {
+        $program->update(['harga' => 3000000]);
+
+        return;
+    }
+
+    AuditLog::record('uji_di_transaksi', $program);
+}
+
+dataset('jalur tulis log', ['log otomatis model', 'AuditLog::record']);
+dataset('kegagalan yang mematikan transaksi', ['deadlock', 'deadlock hanya SQLSTATE 40001', 'deadlock hanya kode 1213', 'deadlock hanya kode PDO 40001', 'koneksi putus']);
+
+test('deadlock atau koneksi putus pada INSERT log di dalam transaksi bisnis dilempar ulang, bukan ditelan', function (string $jalur, string $jenis) {
+    $program = gagalProgram();
+    $this->actingAs($this->admin);
+    tangkapLaporan();
+    $levelAwal = DB::transactionLevel();
+    gagalkanInsertLogSekali($jenis);
+
+    $kena = null;
+
+    try {
+        DB::transaction(function () use ($jalur, $program) {
+            tulisLogDiDalamTransaksi($jalur, $program);               // INSERT log jadi korban: transaksi sudah mati di server
+            Setting::setValue('transaksi_sesudah', 'b');              // tidak boleh jalan satu per satu di luar transaksi
+        });
+    } catch (Throwable $e) {
+        $kena = $e;
+    }
+
+    // Laravel membungkus deadlock pada transaksi bersarang menjadi DeadlockException (turunan PDOException); pada tingkat
+    // terluar exception aslinya (QueryException) dilempar ulang. Keduanya sah: yang penting exception itu sampai.
+    expect($kena)->not->toBeNull()
+        ->and($kena instanceof QueryException || $kena instanceof PDOException)->toBeTrue()
+        ->and(DB::transactionLevel())->toBe($levelAwal)
+        ->and(Setting::where('key', 'transaksi_sesudah')->exists())->toBeFalse();
+})->with('jalur tulis log')->with('kegagalan yang mematikan transaksi');
+
+test('koneksi putus saat menentukan pelaku di dalam transaksi bisnis juga dilempar ulang', function () {
+    tangkapLaporan();
+    app(CauserResolver::class)->resolveUsing(fn () => throw kegagalanDb('koneksi putus'));
+    $levelAwal = DB::transactionLevel();
+
+    expect(fn () => DB::transaction(function () {
+        Setting::setValue('transaksi_sebelum', 'a');      // getActivity() gagal karena koneksi putus
+        Setting::setValue('transaksi_sesudah', 'b');
+    }))->toThrow(function (QueryException $e) {
+        expect($e->getMessage())->toContain('server has gone away');
+    });
+
+    expect(DB::transactionLevel())->toBe($levelAwal)
+        ->and(Setting::where('key', 'transaksi_sesudah')->exists())->toBeFalse();
+});
+
+test('deadlock yang terbungkus exception lain (rantai previous) di dalam transaksi tetap dikenali dan dilempar ulang', function () {
+    $program = gagalProgram();
+    $this->actingAs($this->admin);
+    tangkapLaporan();
+    $sudah = false;
+    Activity::saving(function () use (&$sudah) {
+        if (! $sudah) {
+            $sudah = true;
+
+            throw new RuntimeException('penulisan log gagal (uji)', 0, kegagalanDb('deadlock'));
+        }
+    });
+
+    expect(fn () => DB::transaction(function () use ($program) {
+        $program->update(['harga' => 3000000]);
+        Setting::setValue('transaksi_sesudah', 'b');
+    }))->toThrow(RuntimeException::class, 'penulisan log gagal (uji)');
+
+    expect(Setting::where('key', 'transaksi_sesudah')->exists())->toBeFalse();
+});
+
+test('pesan "went away" dari exception NON-database (mis. cache) di dalam transaksi bukan tanda transaksi mati: tetap ditelan', function () {
+    $program = gagalProgram();
+    $this->actingAs($this->admin);
+    $penangkap = tangkapLaporan();
+    Activity::saving(fn () => throw new RuntimeException('Redis server went away (uji)'));
+
+    DB::transaction(function () use ($program) {
+        $program->update(['harga' => 3000000]);
+        Setting::setValue('transaksi_sesudah', 'b');
+    });
+
+    expect(Setting::where('key', 'transaksi_sesudah')->value('value'))->toBe('b')
+        ->and($penangkap->laporan)->not->toBe([]);
+});
+
+test('lock wait timeout pada INSERT log di dalam transaksi tetap ditelan: server hanya membatalkan statement itu', function (string $jalur) {
+    $program = gagalProgram();
+    $this->actingAs($this->admin);
+    $penangkap = tangkapLaporan();
+    $levelAwal = DB::transactionLevel();
+    gagalkanInsertLogSekali('lock wait timeout');
+
+    DB::transaction(function () use ($jalur, $program) {
+        tulisLogDiDalamTransaksi($jalur, $program);
+        Setting::setValue('transaksi_sesudah', 'b');
+    });
+
+    expect(DB::transactionLevel())->toBe($levelAwal)
+        ->and(Setting::where('key', 'transaksi_sesudah')->value('value'))->toBe('b')
+        ->and($penangkap->laporan)->not->toBe([]);
+})->with('jalur tulis log');
+
+test('deadlock pada INSERT log DI LUAR transaksi tetap ditelan: tidak ada transaksi yang mati', function (string $jalur) {
+    $penangkap = tangkapLaporan();
+    gagalkanInsertLogSekali('deadlock');
+
+    // Di MySQL/MariaDB tes berjalan di dalam transaksi pembungkus RefreshDatabase (SQLite in-memory tidak); lepaskan
+    // sebentar supaya benar-benar tanpa transaksi. Tidak ada baris yang ditulis di sini (hook melempar sebelum INSERT),
+    // jadi tidak ada data yang bocor ke tes lain.
+    $pembungkus = DB::transactionLevel();
+    DB::rollBack(0);
+
+    try {
+        expect(DB::transactionLevel())->toBe(0);
+
+        $hasil = $jalur === 'AuditLog::record'
+            ? AuditLog::record('uji_di_luar_transaksi')
+            : app(ActivityLogger::class)->event('uji_di_luar_transaksi')->log('uji_di_luar_transaksi');
+    } finally {
+        for ($i = 0; $i < $pembungkus; $i++) {
+            DB::beginTransaction();
+        }
+    }
+
+    expect($hasil)->toBeNull()
+        ->and($penangkap->laporan)->toHaveCount(1);
+})->with('jalur tulis log');
