@@ -88,8 +88,11 @@ Karena itu kolom tidak diperkecil (skemanya tetap sama dengan bawaan paket). Bil
   halaman log sehari setelah deploy; bila semua baris berisi IP yang sama, isi `TRUSTED_PROXIES` di `.env` sesuai dokumentasi hosting.
 - **Cek kebocoran (sekali):** buka halaman Log Aktivitas dengan DevTools > Network, lalu lihat respons `activity-log?...`. Tiap baris
   hanya boleh berisi kunci `created_at`, `pelaku`, `jenis`, `event`, `objek`, `ip_address`, `detail`, `DT_RowIndex`; tidak boleh ada
-  `subject`, `causer`, atau `properties` di luar `detail`. Pastikan juga `APP_DEBUG=false` di `.env` produksi. Nilai Setting yang
-  kuncinya sensitif (mis. `midtrans_server_key`) tampil `[disembunyikan]` di kolom Detail.
+  `subject`, `causer`, atau `properties` di luar `detail`. Pastikan juga `APP_DEBUG=false` di `.env` produksi. Nilai Setting hanya
+  dicatat untuk kunci di daftar putih `AuditLog::LOGGABLE_SETTING_KEYS` (`sertifikat_pejabat_nama`, `sertifikat_pejabat_instansi`,
+  `referral_cashback_percentage`); untuk kunci lain (mis. `midtrans_server_key`, atau kunci baru yang belum didaftarkan) nilainya
+  tampil `[disembunyikan]` di kolom Detail. Menambah Setting baru yang nilainya perlu terlihat di log berarti menambahkan kuncinya
+  ke daftar itu, setelah memastikan nilainya bukan rahasia atau data pribadi.
 - Retensi berjalan otomatis lewat cron yang sudah ada: log otentikasi 180 hari (`audit:prune-auth`), semua log 365 hari
   (`activitylog:clean`). Cek sekali: `php artisan schedule:list`. Baris ringkasan `login_gagal_ditekan` (lihat A.1b) berlog
   `auth`, jadi ikut dipangkas pada 180 hari.
