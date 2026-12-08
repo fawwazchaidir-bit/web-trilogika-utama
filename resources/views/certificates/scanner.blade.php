@@ -87,57 +87,92 @@
         const resultAlert = document.getElementById('result-alert');
         const resultContent = document.getElementById('result-content');
 
-        function onScanSuccess(decodedText, decodedResult) {
-            // Extract UUID from URL or use as is
-            let uuid = decodedText;
+        // Isi QR berasal dari pihak luar (QR palsu bisa memuat HTML/script), begitu pula respons API
+        // yang memuat nama peserta. Semuanya hanya boleh masuk sebagai teks (textContent), tidak pernah sebagai markup.
+        const FORMAT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        const PENANDA_URL = '/sertifikat/validasi/';
 
-            // If it's a full URL, extract the UUID
-            if (decodedText.includes('/sertifikat/validasi/')) {
-                const parts = decodedText.split('/');
-                uuid = parts[parts.length - 1];
+        // UUID dari isi QR: URL validasi (parameter query dan fragmen dibuang) atau UUID polos.
+        // Selain UUID berformat valid, hasilnya null dan tidak ada permintaan yang dikirim.
+        function ekstrakUuid(teks) {
+            let kandidat = String(teks).trim();
+            const posisi = kandidat.indexOf(PENANDA_URL);
+
+            if (posisi !== -1) {
+                kandidat = kandidat.substring(posisi + PENANDA_URL.length).split(/[?#]/)[0].replace(/\/+$/, '');
+            }
+
+            return FORMAT_UUID.test(kandidat) ? kandidat.toLowerCase() : null;
+        }
+
+        function buatElemen(tag, kelas, teks) {
+            const elemen = document.createElement(tag);
+            if (kelas) {
+                elemen.className = kelas;
+            }
+            if (teks !== undefined && teks !== null) {
+                elemen.textContent = teks;
+            }
+            return elemen;
+        }
+
+        function tampilkanAlert(kelas, ikon, pesan) {
+            resultBox.style.display = 'block';
+            resultAlert.className = kelas;
+            resultAlert.replaceChildren(buatElemen('i', 'bi ' + ikon), document.createTextNode(' ' + (pesan ?? '')));
+            resultContent.replaceChildren();
+        }
+
+        function tampilkanDetail(data, uuid) {
+            const tabel = buatElemen('table', 'table table-borderless');
+            const baris = [
+                ['No. Sertifikat', data.no_sertifikat],
+                ['Nama Peserta', data.nama_peserta],
+                ['Program', data.program],
+                ['Tanggal Terbit', data.tanggal_terbit],
+            ];
+
+            baris.forEach(function (item) {
+                const tr = buatElemen('tr');
+                const label = buatElemen('td');
+                label.style.width = '150px';
+                label.appendChild(buatElemen('strong', null, item[0]));
+                tr.appendChild(label);
+                tr.appendChild(buatElemen('td', null, ': ' + (item[1] ?? '-')));
+                tabel.appendChild(tr);
+            });
+
+            const tautan = buatElemen('a', 'btn btn-primary');
+            tautan.href = PENANDA_URL + encodeURIComponent(uuid);
+            tautan.target = '_blank';
+            tautan.rel = 'noopener';
+            tautan.appendChild(buatElemen('i', 'bi bi-eye'));
+            tautan.appendChild(document.createTextNode(' Lihat Detail Lengkap'));
+
+            const pembungkus = buatElemen('div', 'text-center mt-3');
+            pembungkus.appendChild(tautan);
+
+            resultContent.replaceChildren(tabel, pembungkus);
+        }
+
+        function onScanSuccess(decodedText, decodedResult) {
+            const uuid = ekstrakUuid(decodedText);
+
+            if (uuid === null) {
+                tampilkanAlert('alert alert-danger', 'bi-x-circle', 'QR code ini bukan QR sertifikat Trilogika Edutama.');
+                stopScanning();
+                return;
             }
 
             // Validate via API
-            fetch(`/api/sertifikat/validate/${uuid}`)
+            fetch('/api/sertifikat/validate/' + encodeURIComponent(uuid))
                 .then(response => response.json())
                 .then(data => {
-                    resultBox.style.display = 'block';
-
                     if (data.valid) {
-                        resultAlert.className = 'alert alert-success';
-                        resultAlert.innerHTML = '<i class="bi bi-check-circle"></i> ' + data.message;
-
-                        resultContent.innerHTML = `
-                            <table class="table table-borderless">
-                                <tr>
-                                    <td width="150"><strong>No. Sertifikat</strong></td>
-                                    <td>: ${data.data.no_sertifikat}</td>
-                                </tr>
-                                <tr>
-                                    <td><strong>Nama Peserta</strong></td>
-                                    <td>: ${data.data.nama_peserta}</td>
-                                </tr>
-                                <tr>
-                                    <td><strong>Program</strong></td>
-                                    <td>: ${data.data.program}</td>
-                                </tr>
-                                <tr>
-                                    <td><strong>Tanggal Terbit</strong></td>
-                                    <td>: ${data.data.tanggal_terbit}</td>
-                                </tr>
-                            </table>
-                            <div class="text-center mt-3">
-                                <a href="/sertifikat/validasi/${uuid}"
-                                   class="btn btn-primary"
-                                   target="_blank">
-                                    <i class="bi bi-eye"></i> Lihat Detail Lengkap
-                                </a>
-                            </div>
-                        `;
+                        tampilkanAlert('alert alert-success', 'bi-check-circle', data.message);
+                        tampilkanDetail(data.data, uuid);
                     } else {
-                        resultAlert.className = 'alert alert-danger';
-                        resultAlert.innerHTML = '<i class="bi bi-x-circle"></i> ' + data.message;
-                        resultContent.innerHTML = '';
+                        tampilkanAlert('alert alert-danger', 'bi-x-circle', data.message);
                     }
 
                     // Stop scanning after successful read
@@ -145,10 +180,7 @@
                 })
                 .catch(error => {
                     console.error('Error validating certificate:', error);
-                    resultBox.style.display = 'block';
-                    resultAlert.className = 'alert alert-danger';
-                    resultAlert.innerHTML = '<i class="bi bi-exclamation-triangle"></i> Gagal memvalidasi sertifikat.';
-                    resultContent.innerHTML = '';
+                    tampilkanAlert('alert alert-danger', 'bi-exclamation-triangle', 'Gagal memvalidasi sertifikat.');
                 });
         }
 

@@ -1,5 +1,6 @@
 @extends('layouts.front.main')
 @php
+    use App\Services\Payment\MidtransPaymentService;
     use Carbon\Carbon;
 
     // Pesanan Rp0 sudah lunas tanpa Midtrans: tidak ada tombol bayar, Snap, atau hitung mundur.
@@ -8,12 +9,33 @@
     // Meta Pixel: InitiateCheckout/Purchase dirakit di server (MetaPixelHelper) dan dikirim dari JS di bawah
     // ($metaCheckout, $metaPurchase); halaman ini hanya mengirim PageView otomatis dari komponen pixel.
 
-    // Batas tampilan hitung mundur (2 jam), dicetak ISO 8601 + zona waktu agar benar di semua zona peramban.
-    $expiresAt = Carbon::parse($pesanProgram->created_at)->addHours(2);
-    $check = true;
-    if ($pesanProgram->status !== 'process_dp' && $pesanProgram->status !== 'process_full') {
-        $check = false;
+    // R1: halaman bercabang menurut status. Tombol bayar, modal S&K, dan skrip Snap hanya untuk pesanan yang
+    // masih menunggu pembayaran DAN belum lewat batas waktu bayar; lunas/dibatalkan/kedaluwarsa hanya info.
+    $isPaid = in_array($pesanProgram->status, MidtransPaymentService::PAID_STATUSES, true);
+    $isPaidDp = in_array($pesanProgram->status, [MidtransPaymentService::STATUS_PAID_DP, 'dp'], true);
+    $isCanceled = $pesanProgram->status === MidtransPaymentService::STATUS_CANCELED;
+    $isPending = in_array($pesanProgram->status, MidtransPaymentService::PENDING_STATUSES, true);
+
+    // Batas bayar = waktu pesanan dibuat + jendela bayar Midtrans (24 jam, config payment.payment_window_hours),
+    // dicetak ISO 8601 + zona waktu agar benar di semua zona peramban.
+    $expiresAt = Carbon::parse($pesanProgram->created_at)->addHours(max(1, (int) config('payment.payment_window_hours', 24)));
+    // Masih "menunggu" di database tetapi lewat batas: Midtrans sudah menutup transaksinya.
+    $isExpired = $isPending && now()->greaterThanOrEqualTo($expiresAt);
+    $canPay = ! $isFree && $isPending && ! $isExpired;
+    $check = $canPay;
+
+    // Teks kartu "tidak bisa dibayar" (dibatalkan/kedaluwarsa/status tak dikenal) dan tujuan "Daftar Ulang".
+    if ($isCanceled) {
+        $judulTutup = 'Pesanan dibatalkan';
+        $isiTutup = 'Pesanan ini sudah dibatalkan atau kedaluwarsa, sehingga tidak bisa dibayar lagi.';
+    } elseif ($isExpired) {
+        $judulTutup = 'Batas waktu pembayaran berakhir';
+        $isiTutup = 'Waktu pembayaran untuk pesanan ini sudah habis dan tidak bisa dibayar lagi. Bila Anda sudah membayar, status akan diperbarui otomatis.';
+    } else {
+        $judulTutup = 'Pesanan tidak dapat dibayar';
+        $isiTutup = 'Pesanan ini tidak dapat dibayar melalui halaman ini. Silakan hubungi admin.';
     }
+    $daftarUlangUrl = filled($program->link) ? route('mendaftar.program', $program->link) : url('/');
 @endphp
 @section('meta')
     <!-- csrf token -->
@@ -54,12 +76,12 @@
                                     <h6 class="text-light">Produk:</h6>
                                     <h6 class="text-light">{{ $program->title }}</h6>
                                 </div>
-                                @unless ($isFree)
+                                @if ($canPay)
                                     <div class="d-flex justify-content-start gap-4">
                                         <h6 class="text-light">Waktu:</h6>
                                         <div id="countdown" class="text-center text-white"></div>
                                     </div>
-                                @endunless
+                                @endif
                                 {{-- <div class="d-flex justify-content-start gap-4">
                                     <h6 class="text-light">Harga: &nbsp;</h6>
                                     <h6 class="text-light">Rp {{ number_format($pesanProgram->harga, 0, ',', '.') }}</h6>
@@ -94,8 +116,19 @@
 
                                 @if ($isFree)
                                     <div class="mx-5 mt-3 text-center text-light">
-                                        <h5 class="fw-bold"><i class="bi bi-check-circle-fill me-2"></i>Pendaftaran berhasil</h5>
+                                        <h5 class="text-light fw-bold"><i class="bi bi-check-circle-fill me-2"></i>Pendaftaran berhasil</h5>
                                         <p class="mb-0">Pendaftaran Anda gratis dan sudah lunas, tidak ada pembayaran yang perlu dilakukan. Silakan hubungi admin untuk informasi selanjutnya.</p>
+                                    </div>
+                                @elseif ($isPaid)
+                                    <div class="mx-5 mt-3 text-center text-light">
+                                        <h5 class="text-light fw-bold"><i class="bi bi-check-circle-fill me-2"></i>{{ $isPaidDp ? 'DP sudah diterima' : 'Pembayaran lunas' }}</h5>
+                                        <p class="mb-0">{{ $isPaidDp ? 'Terima kasih, pembayaran DP Anda sudah kami terima.' : 'Terima kasih, pembayaran Anda sudah kami terima.' }} Tidak ada pembayaran yang perlu dilakukan. Silakan cek email Anda atau hubungi admin untuk informasi selanjutnya.</p>
+                                    </div>
+                                @elseif (! $canPay)
+                                    <div class="mx-5 mt-3 text-center text-light">
+                                        <h5 class="text-light fw-bold"><i class="bi bi-x-circle-fill me-2"></i>{{ $judulTutup }}</h5>
+                                        <p class="mb-2">{{ $isiTutup }} Silakan daftar ulang untuk mendapatkan tagihan baru.</p>
+                                        <a href="{{ $daftarUlangUrl }}" class="btn btn-light text-red fw-bold w-100 mt-2">Daftar Ulang</a>
                                     </div>
                                 @else
                                 <div class="mx-5 mt-3">
@@ -118,7 +151,7 @@
         </section>
 
 
-        @unless ($isFree)
+        @if ($canPay)
         <!-- Terms Modal -->
         <div class="modal fade" id="termsModal" tabindex="-1" aria-labelledby="termsModalLabel" aria-hidden="true"
             data-bs-backdrop="static" data-bs-keyboard="false">
@@ -229,11 +262,11 @@
                 </div>
             </div>
         </div>
-        @endunless
+        @endif
     </main>
 @endsection
 @section('script')
-    @unless ($isFree)
+    @if ($canPay)
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="{{ config('midtrans.snap_url') }}" data-client-key="{{ config('midtrans.client_key') }}"></script>
 
@@ -250,7 +283,8 @@
                 const now = new Date().getTime();
 
                 const distance = countDownTime - now;
-                const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+                // Jam tidak dimodulo hari: jendela bayar 24 jam harus tampil "23j ..", bukan kembali ke 0.
+                const hours = Math.floor(distance / (1000 * 60 * 60));
                 const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
                 const seconds = Math.floor((distance % (1000 * 60)) / 1000);
 
@@ -260,6 +294,8 @@
                 if (distance < 0) {
                     clearInterval(x);
                     document.getElementById("countdown").innerHTML = "Waktu habis";
+                    // Transaksi Midtrans sudah ditutup: tombol bayar tidak boleh bisa dipakai lagi.
+                    document.querySelectorAll('#confirm-pay-button, [data-bs-target="#termsModal"]').forEach(function (b) { b.dataset.waktuHabis = '1'; b.disabled = true; });
                 }
             }, 1000);
 
@@ -402,5 +438,5 @@
             });
         };
     </script>
-    @endunless
+    @endif
 @endsection
