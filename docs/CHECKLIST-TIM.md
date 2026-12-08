@@ -25,7 +25,7 @@ Urutan di bawah = urutan kerja saat deploy. Centang sambil jalan.
                     JOIN roles ro ON ro.id = mhr.role_id
                     WHERE mhr.model_id = u.id AND mhr.model_type = 'App\\Models\\User' AND ro.name = 'alumni');
   ```
-- [ ] **Siapa boleh menghapus user?** `UserPolicy::delete` mengizinkan admin biasa menghapus user non-super-admin (UI hanya menampilkan tombol untuk super-admin). Kalau bisnis ingin hanya super-admin, ubah satu baris di `app/Policies/UserPolicy.php`.
+- [ ] **Siapa boleh menghapus user?** Di `main` sebelum PR kelola admin (#40) merge, `UserPolicy::delete` mengizinkan admin biasa menghapus user non-super-admin (UI hanya menampilkan tombol untuk super-admin). PR #40 sudah memilih opsi "hanya super-admin": `DELETE /admin/user/{id}` oleh admin biasa dijawab 403, dan admin biasa juga tidak lagi boleh menyunting akun admin/super-admin (butir B.3 di [`CHECKLIST-DEPLOY-ADMIN-LOG-RESET-PASSWORD.md`](./CHECKLIST-DEPLOY-ADMIN-LOG-RESET-PASSWORD.md) merinci perubahannya). Ini keputusan produk: pemilik perlu mengonfirmasi sebelum #40/#41 merge. Bila admin biasa harus boleh menghapus akun alumni/guest, ubah `UserPolicy::delete` dan tampilkan tombolnya di `UserController@index`.
 
 ### A2. Backup
 - [ ] Backup database penuh (wajib sebelum `migrate` dan sebelum `content:sanitize --force`).
