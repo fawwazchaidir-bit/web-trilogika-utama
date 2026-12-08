@@ -10,7 +10,9 @@ Server: cPanel, `QUEUE_CONNECTION=sync`, cron `schedule:run` aktif.
 ### A.0 URUTAN WAJIB: `migrate` SEBELUM kode baru aktif
 
 Kode baru menulis ke tabel `activity_log` setiap ada perubahan data penting, **termasuk dari webhook Midtrans dan LMS** (perubahan
-status `PesanProgram`). Bila kode aktif lebih dulu dari migrasinya, webhook pembayaran bisa gagal 500 sampai migrasi selesai.
+status `PesanProgram`). Bila kode aktif lebih dulu dari migrasinya, aksinya tetap berhasil (kegagalan menulis log tidak menggagalkan
+aksi, lihat A.1c), **tetapi baris log untuk aksi di jendela itu hilang** dan tiap aksi menambah laporan error di log aplikasi. Log
+yang hilang tidak bisa dipulihkan, jadi urutan `migrate` dulu tetap wajib.
 
 Migrasi PR-A **aditif** (tabel baru), jadi menjalankannya lebih dulu aman untuk kode lama. Keempat migrasi **mandiri**: tidak
 membaca `config/activitylog.php`, tidak memakai kelas paket `spatie/laravel-activitylog` maupun kelas aplikasi, dan nama tabelnya
@@ -86,12 +88,14 @@ gagal di MySQL/MariaDB dengan error 1103 `Incorrect table name ''`.)
      tetap menampilkan keempat migrasi log berstatus **Ran**.
 7. `php artisan config:clear && php artisan route:clear && php artisan view:clear` (config baru `activitylog`). Langkah ini **wajib**
    bila config pernah di-cache (`config:cache`), dan **harus menyusul langkah 6 tanpa jeda**. Config lama yang ter-cache tidak punya
-   bagian `activitylog`, sehingga selama kode baru sudah aktif dan cache belum dibersihkan, **setiap penulisan log melempar error**
-   (bukan sekadar log yang tidak lengkap). Simulasi kode baru + `bootstrap/cache/config.php` tanpa bagian `activitylog`: di SQLite,
-   menyimpan satu `Setting` gagal dengan `ErrorException: Trying to access array offset on null`; di MariaDB (simulasi review)
-   gagal dengan `QueryException 1146 Table 'activities' doesn't exist`. Setelah `config:clear` penyimpanan yang sama berhasil.
-   Karena log ditulis dari webhook Midtrans/LMS dan semua aksi admin, webhook pembayaran dan aksi admin bisa menjawab 500 sampai
-   langkah ini selesai.
+   bagian `activitylog` (paket melewati `mergeConfigFrom` saat config ter-cache). Sebelum perbaikan putaran 2, selama kode baru sudah
+   aktif dan cache belum dibersihkan, **setiap penulisan log melempar error** yang ikut menggagalkan aksinya (simulasi: di SQLite,
+   menyimpan satu `Setting` gagal dengan `ErrorException: Trying to access array offset on null`; di MariaDB, simulasi review,
+   `QueryException 1146 Table 'activities' doesn't exist`). **Sekarang** `AppServiceProvider` mengisi bagian `activitylog` yang
+   hilang dari `config/activitylog.php` (diuji: config `activitylog` dikosongkan, `Setting` dan reset password alumni tetap berhasil dan
+   barisnya tertulis ke `activity_log`), dan kegagalan menulis log apa pun tidak lagi menggagalkan aksi (A.1c). Jadi jendela antara
+   `git pull` dan `config:clear` tidak lagi membuat webhook pembayaran atau aksi admin menjawab 500. `config:clear` tetap wajib:
+   `config/audit.php` dan perubahan `.env` hanya terbaca setelah cache dibersihkan.
    Supaya jendela itu hilang: jalankan langkah 6 dan 7 sebagai satu rantai perintah dan, bila memungkinkan, di dalam mode
    pemeliharaan (pengunjung dan webhook mendapat 503, bukan 500):
 
@@ -206,6 +210,54 @@ di `.env`:
 - Setelah deploy: `php artisan config:clear` (ada `config/audit.php` baru; sudah tercakup di langkah 7 A.0). Cek sehari kemudian:
   filter event `login_gagal_ditekan` di halaman log. Banyak baris dengan `cakupan = global` berarti ada serangan dari banyak IP,
   atau batas global terlalu kecil untuk trafik Anda.
+
+### A.1c Kegagalan menulis log tidak menggagalkan aksi (perilaku dan cara memeriksa)
+
+**Perilaku.** Log ditulis SESUDAH aksinya terjadi (password sudah berganti, sertifikat sudah terbit, pengguna sudah login). Karena itu
+kegagalan menulis log (tabel hilang, database menolak INSERT, hook gagal, cache pembatas rusak, config rusak) **tidak boleh** berujung
+error 500 atau membatalkan transaksi aksinya. Yang dijamin: aksi bisnis tetap berhasil dan tersimpan, tidak ada baris log setengah
+jadi, dan kegagalannya **dilaporkan** (bukan ditelan diam-diam). Yang **tidak** dijamin: baris log yang gagal ditulis itu hilang
+(tidak ada antrean ulang), sehingga jejak audit bisa bolong. Karena itu laporan di bawah harus diperiksa, bukan diabaikan.
+
+**Mekanisme (satu penjaga per jalur tulis).**
+
+| Jalur tulis | Penjaga |
+|---|---|
+| Log otomatis model (`Program`, `PesanProgram`, `PromoCode`, `Setting`, `ESertif`, `User`, dst.), termasuk yang jalan di dalam `DB::transaction` (mis. publish sertifikat) | `App\Support\ActivityLoggerAman` (menggantikan `ActivityLogger` paket di `AppServiceProvider`) membungkus `log()`: `tapActivity`, hook `saving`, dan INSERT |
+| `AuditLog::record()` (reset password, hapus user, publish surat, ekspor, dst.) | `AuditLog::tahanGagal()` |
+| Listener otentikasi (login, logout, login gagal, terkunci, reset password) beserta pembatas penulisannya | Setiap handler `LogAuthActivity` dibungkus `AuditLog::tahanGagal()` |
+
+Kegagalan di dalam transaksi bisnis hanya menggagalkan satu statement INSERT log: transaksi aksinya jalan terus sampai commit (diuji di
+SQLite dan MariaDB 10.11: statement sebelum dan sesudah log yang gagal tetap tersimpan, level transaksi tidak berubah). Kegagalan
+**sanitasi** properti (`tapActivity`) sengaja tidak ditelan di tempat: bila ditelan, spatie tetap menyimpan baris dengan properti
+mentah (nilai rahasia Setting akan masuk log). Penjaga di `log()` membatalkan seluruh baris itu (gagal tertutup).
+
+**Cara memeriksa (rutin, dan SEGERA setelah deploy A.0):**
+
+```bash
+# Setiap kegagalan menulis log meninggalkan satu baris WARNING berpenanda tetap, diikuti exception-nya (ERROR) dengan jejak lengkap.
+grep -c "Log aktivitas gagal ditulis" storage/logs/laravel-*.log
+grep -h -A3 "Log aktivitas gagal ditulis" storage/logs/laravel-$(date +%F).log | head -40
+```
+
+- Hasil yang benar setelah deploy normal: **0** baris. Angka di atas 0 berarti ada baris log yang hilang; baca exception yang menyusul
+  baris penanda. Penyebab yang lazim: tabel `activity_log` belum ada atau namanya salah (migrasi A.0 belum jalan), akun database tanpa hak
+  `INSERT` pada tabel itu, `CACHE_DRIVER=database` tanpa tabel cache (pembatas log gagal login), atau disk penuh.
+- Tabel yang rusak tetap memunculkan satu baris peringatan per aksi, jadi angkanya bisa besar; itu tanda untuk memperbaiki penyebabnya,
+  bukan menaikkan batas. `LOG_LEVEL=warning` (bawaan `.env.example`) sudah cukup untuk mencatat keduanya.
+- Penanda `konteks` pada baris peringatan menyebut event yang gagal (mis. `event updated`, `event reset_password_alumni`,
+  `otentikasi: login_gagal`).
+
+**Uji di staging (bukan produksi):** ganti nama tabel sementara, jalankan satu aksi admin, lalu kembalikan.
+
+```sql
+RENAME TABLE activity_log TO activity_log_sementara;
+-- Di aplikasi: ganti password alumni, atau publish satu surat draf. Aksinya harus BERHASIL (bukan error 500).
+RENAME TABLE activity_log_sementara TO activity_log;
+```
+
+Setelah itu `grep` di atas harus menunjukkan baris baru, dan halaman Log Aktivitas tidak memuat baris untuk aksi yang baru kamu jalankan
+(itu yang dimaksud "jejak bolong").
 
 ### A.2 Rollback
 
