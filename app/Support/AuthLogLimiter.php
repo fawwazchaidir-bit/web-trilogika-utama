@@ -14,13 +14,20 @@ use Spatie\Activitylog\Models\Activity;
  *  - baris RINCI dibatasi per IP per menit dan global per jam;
  *  - percobaan di atas batas tidak hilang: dihitung di satu baris ringkasan "login_gagal_ditekan" per IP per jam
  *    (di-update, bukan baris baru). Baris ringkasan per IP memakai jatah global yang sama dengan baris rinci;
- *    bila jatah global habis, sisanya dihitung di satu baris ringkasan global per jam. Jadi baris per jam tidak
- *    pernah melewati batas global + 1;
+ *    bila jatah global habis, sisanya dihitung di satu baris ringkasan global per jam. Jadi untuk permintaan yang
+ *    berurutan, baris per jam paling banyak batas global + 1 (di bawah konkurensi: lihat catatan akurasi);
  *  - dua kelompok dengan jatah terpisah: "staff" (email milik akun admin/super-admin yang nyata) dan "umum" (email
  *    tak dikenal atau akun biasa), supaya banjir email acak tidak menyembunyikan serangan pada akun staff.
  *
- * Hitungan disimpan di cache dengan jendela tetap (menit/jam) dan memakai Cache::increment, jadi jalan di driver
- * file maupun array. Dua permintaan serentak bisa lolos satu-dua baris di atas batas; itu disengaja (kebenaran kasar).
+ * Hitungan disimpan di cache dengan jendela tetap (menit/jam) dan memakai Cache::add + Cache::increment, jadi jalan di
+ * driver file maupun array tanpa tabel tambahan.
+ *
+ * Catatan akurasi: batas ini KASAR, bukan batas keras. Di driver file, increment adalah baca-ubah-tulis tanpa kunci,
+ * sehingga permintaan yang benar-benar serentak saling menimpa hitungan dan jumlah yang lolos bisa beberapa kali lipat
+ * batas (diukur: 8 proses PHP paralel, batas 500, yang lolos sekitar 750 sampai 2.200 per jam per kelompok). Tidak ada
+ * batas atas yang dijamin, tetapi jumlahnya tidak ikut naik sebanding dengan jumlah percobaan, jadi tabel tetap tidak
+ * bisa dibanjiri; itu cukup untuk tujuan anti-banjir. Untuk batas yang ketat, pakai cache yang atomik (redis atau
+ * database; kode ini tidak perlu diubah) atau penghitung SQL "UPDATE ... SET n = n + 1".
  */
 final class AuthLogLimiter
 {

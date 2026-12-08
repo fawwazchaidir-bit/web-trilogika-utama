@@ -352,3 +352,28 @@ test('halaman log menampilkan baris ringkasan dan menawarkannya sebagai filter e
         ->and(json_decode($res['data'][0]['detail'], true)['properties']['jumlah'])->toBe(15)
         ->and($res['data'][0]['ip_address'])->toBe('203.0.113.7');
 });
+
+test('klaim batas penulisan log login tidak menjanjikan batas keras yang tidak bisa ditepati di bawah konkurensi', function () {
+    // Penghitung di cache file (Cache::increment) adalah baca-ubah-tulis tanpa kunci, jadi permintaan yang benar-benar
+    // serentak saling menimpa hitungan dan bisa melewati batas beberapa kali lipat (diukur dengan proses PHP paralel).
+    // Perilaku itu tidak bisa diuji deterministik di Pest; yang dijaga di sini adalah kejujuran teksnya: komentar kode,
+    // komentar config, dan checklist deploy tidak boleh kembali menyebut "batas keras" yang tidak ada.
+    $docs = file_get_contents(base_path('docs/CHECKLIST-DEPLOY-ADMIN-LOG-RESET-PASSWORD.md'));
+    $mulai = strpos($docs, '### A.1b');
+    expect($mulai)->not->toBeFalse();
+    $akhir = strpos($docs, "\n### ", $mulai + 1);
+
+    $sumber = [
+        'app/Support/AuthLogLimiter.php' => file_get_contents(base_path('app/Support/AuthLogLimiter.php')),
+        'config/audit.php' => file_get_contents(base_path('config/audit.php')),
+        'docs/CHECKLIST-DEPLOY (A.1b)' => substr($docs, $mulai, $akhir === false ? null : $akhir - $mulai),
+    ];
+
+    foreach ($sumber as $nama => $teks) {
+        foreach (['tidak pernah melewati', 'seberapa pun besar serangannya', 'satu-dua baris', 'paling banyak batas global + 1.'] as $janji) {
+            $this->assertStringNotContainsString($janji, $teks, "{$nama} masih menjanjikan batas keras: \"{$janji}\"");
+        }
+
+        $this->assertStringContainsString('konkurensi', $teks, "{$nama} harus menyebut bahwa batas ini kasar di bawah konkurensi");
+    }
+});

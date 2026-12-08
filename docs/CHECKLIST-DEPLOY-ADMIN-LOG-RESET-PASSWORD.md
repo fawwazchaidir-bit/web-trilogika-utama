@@ -174,12 +174,21 @@ di `.env`:
 - **Tidak ada percobaan yang hilang tanpa terhitung.** Di atas batas, percobaan dihitung di baris ringkasan **`login_gagal_ditekan`**
   (halaman Log Aktivitas, filter event): satu baris **per IP per jam** yang di-update (properti `jumlah`, `periode_mulai`,
   `periode_selesai`, `terakhir`). Bila jatah global jam itu habis (serangan dari banyak IP), sisanya masuk satu baris ringkasan
-  global per kelompok per jam (`cakupan = global`, kolom IP kosong). Jadi baris baru per jam paling banyak batas global + 1.
+  global per kelompok per jam (`cakupan = global`, kolom IP kosong). Jadi untuk permintaan yang berurutan, baris baru per jam paling
+  banyak batas global + 1; di bawah konkurensi tinggi angka ini kasar (lihat butir "Hitungan disimpan di cache" di bawah).
 - Baris ringkasan = tanda **ada serangan atau salah ketik massal**: lihat IP dan `jumlah`-nya. Sebelum 1 jam berlalu, nilainya terus naik.
 - Email yang dicatat paling panjang 100 karakter. Isian yang **bukan format email** (sering kali password yang salah diketik di
   kolom email, atau berisi karakter kontrol/CR-LF/UTF-8 rusak) tidak disimpan mentah: hanya tertulis `[bukan format email, N karakter]`.
 - Hitungan disimpan di cache (`CACHE_DRIVER=file` di produksi cukup). Setelah `php artisan cache:clear` hitungan mulai dari nol
   (jatah jam itu bisa terpakai sekali lagi); itu tidak berbahaya.
+- **Batas ini kasar, bukan batas keras.** Di driver `file`, penambahan hitungan adalah baca-ubah-tulis tanpa kunci. Bila banyak
+  percobaan login gagal tiba benar-benar bersamaan (konkurensi tinggi), sebagian hitungan saling menimpa dan baris rinci yang lolos
+  bisa beberapa kali lipat batas. Pengukuran: 8 proses PHP paralel, batas 500, yang lolos sekitar 750 sampai 2.200 baris per jam per
+  kelompok; tidak ada batas atas yang dijamin. Jumlahnya tidak ikut naik sebanding dengan jumlah percobaan (3.200 dan 24.000
+  percobaan menghasilkan angka yang sebanding), jadi tabel tetap tidak bisa dibanjiri: ribuan baris per jam per kelompok, bukan
+  ratusan ribu; `POST /login` juga dibatasi per IP (butir di bawah). Jangan membaca angka batas di tabel di atas sebagai jaminan
+  jumlah baris. Bila suatu saat perlu batas yang ketat, pakai cache yang atomik: `CACHE_DRIVER=database` (diuji: 8 proses
+  paralel, batas 500, tepat 500 yang lolos) atau `redis`, tanpa mengubah kode pembatas; atau penghitung SQL `UPDATE ... SET n = n + 1`.
 - Di sisi permintaan, `POST /login` dibatasi **30 per menit dan 300 per jam per IP** (limiter `login`, konstanta di
   `RouteServiceProvider`), di atas batas lama 5 percobaan per kombinasi email + IP. Lewat batas: halaman 429 berbahasa Indonesia.
   Pengguna sah di belakang satu NAT kantor/kampus tidak terganggu pada angka ini; bila ada lokasi dengan >30 login per menit

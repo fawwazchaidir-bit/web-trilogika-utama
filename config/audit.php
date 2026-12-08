@@ -9,11 +9,15 @@
 | login tidak boleh bisa memenuhi tabel activity_log dengan memutar email atau IP. Karena itu jumlah BARIS RINCI
 | dibatasi (per IP per menit dan global per jam). Percobaan di atas batas tidak hilang: jumlahnya dihitung di satu
 | baris ringkasan "login_gagal_ditekan" per IP per jam (dan satu baris ringkasan global per jam bila batas global
-| terlampaui), yang di-update, bukan baris baru. Dengan demikian jumlah baris per jam tidak pernah melewati batas
-| global + 1, seberapa pun besar serangannya.
+| terlampaui), yang di-update, bukan baris baru. Dengan demikian jumlah baris per jam tidak tumbuh seiring jumlah
+| percobaan: untuk permintaan yang berurutan paling banyak batas global + 1 baris (di bawah konkurensi bisa lebih, lihat
+| di bawah).
 |
-| Hitungan disimpan di cache (CACHE_DRIVER=file di produksi sudah cukup). Kebenarannya kasar: dua permintaan yang
-| bersamaan bisa melewati batas satu-dua baris, itu tidak masalah untuk tujuan ini.
+| Hitungan disimpan di cache (CACHE_DRIVER=file di produksi sudah cukup). Batas ini KASAR, bukan batas keras: di driver
+| file, penambahan hitungan adalah baca-ubah-tulis tanpa kunci, jadi di bawah konkurensi tinggi hitungan saling
+| menimpa dan baris yang lolos bisa beberapa kali lipat batas (diukur sekitar 1,5 sampai 4,5 kali pada 8 proses PHP
+| paralel). Itu cukup untuk mencegah banjir tabel; bila perlu batas ketat, pakai CACHE_DRIVER=redis atau database
+| (hitungannya atomik, kode tidak perlu diubah).
 |
 | Percobaan terhadap akun admin/super-admin yang NYATA memakai jatah terpisah ("staff_*"), sehingga banjir email
 | acak tidak bisa menyembunyikan serangan yang sebenarnya.
