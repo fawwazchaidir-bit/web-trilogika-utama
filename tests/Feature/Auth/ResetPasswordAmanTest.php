@@ -214,7 +214,8 @@ test('password kuat diterima dan pesan galat password berbahasa Indonesia', func
 
     $this->post('/reset-password', ['token' => $token, 'email' => $this->alumni->email,
         'password' => 'password123', 'password_confirmation' => 'password123']);
-    expect(session('errors')->first('password'))->toBe('Password ini terlalu umum atau sudah pernah bocor. Pilih password lain.');
+    // Kalimat lengkapnya (alasan + arahan) dikunci di PesanPasswordUmumTest; di sini cukup sumbernya benar dan Indonesia.
+    expect(session('errors')->first('password'))->toBe(__('validation.password.leaked'))->toContain('terlalu umum');
 
     $this->post('/reset-password', ['token' => $token, 'email' => $this->alumni->email,
         'password' => 'sandiaman', 'password_confirmation' => 'sandiaman']);

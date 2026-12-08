@@ -23,7 +23,9 @@ return [
         'numbers' => ':attribute harus mengandung setidaknya satu angka.',
         'symbols' => ':attribute harus mengandung setidaknya satu simbol.',
         'uncompromised' => ':attribute pernah muncul dalam kebocoran data. Pilih :attribute lain.',
-        'leaked' => 'Password ini terlalu umum atau sudah pernah bocor. Pilih password lain.',
+        // Aturan NotLeakedPassword. Pesan harus menyebut ALASAN (umum, mudah ditebak) dan arahan, bukan sekadar
+        // "ditolak": pengguna yang hanya mengganti tahun pada "Trilogika2026" perlu tahu polanya yang bermasalah.
+        'leaked' => 'Password ini terlalu umum atau sudah pernah bocor, sehingga mudah ditebak orang lain (misalnya password123, urutan tombol papan ketik, atau nama situs ditambah tahun). Pilih password lain yang lebih unik, misalnya gabungan beberapa kata acak dan angka.',
     ],
     'attributes' => [
         'name' => 'nama',

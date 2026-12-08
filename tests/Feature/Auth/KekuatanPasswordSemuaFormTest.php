@@ -178,7 +178,7 @@ test('halaman alumni menampilkan pesan Indonesia untuk password terlalu umum', f
         'current_password' => KP_PASSWORD_LAMA, 'password' => 'password123', 'password_confirmation' => 'password123',
     ]);
 
-    expect($html)->toContain('Password ini terlalu umum atau sudah pernah bocor. Pilih password lain.')
+    expect($html)->toContain(e(__('validation.password.leaked')))->toContain('terlalu umum')
         ->and($html)->toMatch('/<input type="password"[^>]*id="password"[^>]*class="[^"]*is-invalid|<input type="password"[^>]*class="[^"]*is-invalid[^"]*"[^>]*id="password"/')
         ->and($html)->not->toContain('The password');
 });
