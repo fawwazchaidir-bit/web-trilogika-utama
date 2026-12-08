@@ -24,7 +24,10 @@ class EnrollmentController extends Controller
             ->orderBy('created_at', 'desc')
             ->paginate(15);
 
-        return view('enrollment.index', compact('payments'));
+        // Teks "Copy Semua" kredensial harus menunjuk ke LMS (bukan ke web utama).
+        $lmsLoginUrl = (new LmsService())->loginUrl();
+
+        return view('enrollment.index', compact('payments', 'lmsLoginUrl'));
     }
 
     /**

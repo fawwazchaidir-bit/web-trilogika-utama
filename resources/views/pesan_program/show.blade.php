@@ -11,7 +11,7 @@
 
     // konfirmasi pembayaran
     $message =
-        'Halo,%20saya%20ingin%20mengonfirmasi%20pembayaran%20untuk%20program%20' . urlencode($program->title) . '.';
+        'Halo,%20saya%20ingin%20mengonfirmasi%20pembayaran%20untuk%20program%20' . urlencode($program?->title ?? '(Program terhapus)') . '.';
 
 @endphp
 @section('content')
@@ -88,7 +88,7 @@
             <td>Program</td>
             <td>:</td>
             <td>
-                <strong>{{ $program->title }}</strong>
+                <strong>{{ $program?->title ?? '(Program terhapus)' }}</strong>
             </td>
         </tr>
         @if($pesanProgram->schedule)

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Support\DataTableOrder;
+use App\Support\DataTerkaitAkun;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 use Spatie\Permission\Models\Role;
@@ -181,8 +182,26 @@ class UserController extends Controller
     public function destroy(User $user)
     {
         $this->authorize('delete', $user);
+
+        // T1: akun yang masih punya order, sertifikat, surat, atau kode tidak boleh dihapus.
+        if (DataTerkaitAkun::ada($user)) {
+            return request()->expectsJson()
+                ? response()->json(['message' => DataTerkaitAkun::PESAN], 409)
+                : redirect()->back()->with('error', DataTerkaitAkun::PESAN);
+        }
+
+        // Dicatat SETELAH guard dan SEBELUM delete(): hapus yang ditolak tidak boleh tampil di log sebagai
+        // penghapusan, dan nama/email/role harus dibaca selagi akunnya masih ada.
         AuditLog::record('user_dihapus', $user, ['nama' => $user->name, 'email' => $user->email, 'role' => $user->getRoleNames()->first()]);
+
         $user->delete();
+
+        // T1: fetch DELETE dari halaman daftar user tidak mengikuti redirect sebagai GET,
+        // jadi permintaan JSON dijawab 200 agar tidak dianggap gagal oleh JS.
+        if (request()->expectsJson()) {
+            return response()->json(['message' => 'data berhasil di hapus']);
+        }
+
         return redirect()->back()->with('success', 'data berhasil di hapus');
     }
 

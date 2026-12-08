@@ -613,6 +613,7 @@ class SertifikatService
         $sertifikat = \App\Models\SertifikatKompetensi::create([
             'peserta_id' => $peserta->id,
             'program_id' => $program->id,
+            'program_schedule_id' => $data['program_schedule_id'] ?? null,
             'schema_id' => $schema->id,
             'status' => 'draft',
             'predikat' => $data['predikat'] ?? null,
@@ -652,10 +653,15 @@ class SertifikatService
 
     public function getSertifikatKompetensiData($id)
     {
-        $sertifikat = \App\Models\SertifikatKompetensi::with(['peserta', 'program.schedules', 'schema.unitKompetensis'])->findOrFail($id);
+        $sertifikat = \App\Models\SertifikatKompetensi::with(['peserta', 'program.schedules', 'programSchedule', 'schema.unitKompetensis'])->findOrFail($id);
 
         $program = $sertifikat->program;
-        $schedule = ProgramSchedule::where('program_id', $sertifikat->program_id)->first();
+        // Batch yang dipilih saat pengajuan. Tanpa pilihan (atau pilihan milik program lain karena
+        // program diubah kemudian), pakai batch pertama program. Bisa null bila program belum punya jadwal.
+        $schedule = $sertifikat->programSchedule;
+        if (! $schedule || (int) $schedule->program_id !== (int) $sertifikat->program_id) {
+            $schedule = ProgramSchedule::where('program_id', $sertifikat->program_id)->orderBy('id')->first();
+        }
         if ($sertifikat->schema && $sertifikat->schema->judul) {
             $program->title = $sertifikat->schema->judul;
         }

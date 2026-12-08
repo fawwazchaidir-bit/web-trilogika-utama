@@ -23,10 +23,28 @@ class LmsService
      */
     protected function client()
     {
-        return Http::withHeaders([
+        // Timeout 15 detik: LMS yang lambat tidak boleh membuat klik enroll admin menggantung
+        // sampai batas bawaan Laravel (30 detik) atau batas waktu PHP.
+        return Http::timeout(15)->withHeaders([
             'X-API-KEY' => $this->apiKey,
             'Accept' => 'application/json',
         ]);
+    }
+
+    /**
+     * Alamat LMS untuk dibagikan ke pengguna sebagai tempat login: asal (skema, host, port) dari
+     * LMS_API_URL, mis. https://lms.example.com/api/v1 menjadi https://lms.example.com.
+     * Null bila URL LMS belum diisi atau tidak valid.
+     */
+    public function loginUrl(): ?string
+    {
+        $bagian = parse_url($this->baseUrl);
+
+        if (empty($bagian['scheme']) || empty($bagian['host'])) {
+            return null;
+        }
+
+        return $bagian['scheme'].'://'.$bagian['host'].(isset($bagian['port']) ? ':'.$bagian['port'] : '');
     }
 
     /**

@@ -399,6 +399,7 @@
                     method: 'DELETE',
                     headers: {
                         'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                        'Accept': 'application/json',
                     },
                 })
                     .then(response => {
@@ -407,13 +408,15 @@
 
                         } else {
                             console.error('Terjadi kesalahan:', response.statusText);
+                            // T1: tampilkan alasan penolakan (mis. akun punya data terkait)
+                            return response.json().then(data => alert(data.message || 'Terjadi kesalahan.')).catch(() => {});
                         }
                     })
                     .catch(error => {
                         console.error(error);
-                    });
+                    })
+                    .finally(() => location.reload());
             }
-            location.reload();
         }
     </script>
 @endsection

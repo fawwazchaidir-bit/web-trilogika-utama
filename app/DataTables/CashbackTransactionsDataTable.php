@@ -5,6 +5,7 @@ namespace App\DataTables;
 use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Models\User;
+use App\Services\Payment\MidtransPaymentService;
 use App\Support\DataTableOrder;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
@@ -23,7 +24,7 @@ class CashbackTransactionsDataTable
         $data = PesanProgram::with(['referralCode.user', 'program'])
             ->select('pesan_programs.*')
             ->where('pesan_programs.cashback_amount', '>', 0)
-            ->whereIn('pesan_programs.status', ['paid_full', 'paid_dp']);
+            ->whereIn('pesan_programs.status', MidtransPaymentService::PAID_STATUSES);
 
         // Pemilik kode: pesan_programs.referral_code_id -> referral_codes.user_id -> users
         $pemilik = fn (string $kolom) => function ($q, $dir) use ($kolom) {
@@ -85,7 +86,8 @@ class CashbackTransactionsDataTable
                 return 'Rp '.number_format($row->cashback_amount, 0, ',', '.');
             })
             ->addColumn('status_badge', function ($row) {
-                if ($row->status === 'paid_full') {
+                // Termasuk nilai lama 'full' (order sebelum status dibakukan)
+                if (in_array($row->status, [MidtransPaymentService::STATUS_PAID_FULL, 'full'], true)) {
                     return '<span class="badge bg-success">Lunas</span>';
                 }
 
