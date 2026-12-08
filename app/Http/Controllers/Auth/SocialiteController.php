@@ -54,7 +54,7 @@ class SocialiteController extends Controller
         auth()->login($authUser);
         $request->session()->regenerate();
 
-        return redirect()->route('dashboard');
+        return redirect()->intended(route('dashboard'));
     }
 
     /**
@@ -67,7 +67,13 @@ class SocialiteController extends Controller
             ->first();
 
         if ($socialAccount) {
-            return $socialAccount->user;
+            if ($socialAccount->user) {
+                return $socialAccount->user;
+            }
+
+            // S12: baris yatim (user sudah dihapus) membuat login Google orang ini ditolak selamanya.
+            // Hapus lalu lanjutkan alur normal seperti akun yang belum pernah terhubung.
+            $socialAccount->delete();
         }
 
         // Tanpa email yang terverifikasi di sisi provider, akun lokal tidak boleh dibuat/di-link.

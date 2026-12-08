@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\PromoCode;
 use App\Models\User;
+use App\Rules\KodeBelumDipakai;
 use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Yajra\DataTables\Facades\DataTables;
@@ -99,9 +100,9 @@ class PromoCodeController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'code' => 'required|string|max:50|unique:promo_codes,code',
+            'code' => ['required', 'string', 'max:50', 'unique:promo_codes,code', new KodeBelumDipakai(KodeBelumDipakai::REFERRAL)],
             'name' => 'required|string|max:255',
-            'value' => 'required|numeric|min:0',
+            'value' => 'required|numeric|min:0'.($request->has('is_percentage') ? '|max:100' : ''), // persen maksimal 100
             'expired_at' => 'nullable|date',
             'max_usage' => 'nullable|integer|min:1',
             'programs' => 'nullable|array',
@@ -149,9 +150,9 @@ class PromoCodeController extends Controller
     public function update(Request $request, PromoCode $promoCode)
     {
         $validated = $request->validate([
-            'code' => 'required|string|max:50|unique:promo_codes,code,' . $promoCode->id,
+            'code' => ['required', 'string', 'max:50', 'unique:promo_codes,code,' . $promoCode->id, new KodeBelumDipakai(KodeBelumDipakai::REFERRAL, $promoCode->code)],
             'name' => 'required|string|max:255',
-            'value' => 'required|numeric|min:0',
+            'value' => 'required|numeric|min:0'.($request->has('is_percentage') ? '|max:100' : ''), // persen maksimal 100
             'expired_at' => 'nullable|date',
             'max_usage' => 'nullable|integer|min:1',
             'programs' => 'nullable|array',

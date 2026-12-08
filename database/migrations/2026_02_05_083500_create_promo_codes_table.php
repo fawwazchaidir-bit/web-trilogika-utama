@@ -23,7 +23,7 @@ return new class extends Migration
                 $table->dateTime('expired_at')->nullable();
                 $table->unsignedInteger('max_usage')->nullable();
                 $table->unsignedInteger('used_count')->default(0);
-                $table->foreignId('created_by')->constrained('users')->onDelete('cascade');
+                $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
                 $table->timestamps();
             });
         }

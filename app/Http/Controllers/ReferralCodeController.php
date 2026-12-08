@@ -9,6 +9,7 @@ use App\Models\Program;
 use App\Models\ReferralCode;
 use App\Models\Setting;
 use App\Models\User;
+use App\Rules\KodeBelumDipakai;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -78,7 +79,7 @@ class ReferralCodeController extends Controller
             'new_name' => 'required_if:selection_type,new|nullable|string|max:255',
             'new_email' => 'required_if:selection_type,new|nullable|email|max:255|unique:users,email',
             'type' => 'required|in:discount,cashback',
-            'value' => 'required|numeric|min:0',
+            'value' => 'required|numeric|min:0'.($request->has('is_percentage') ? '|max:100' : ''), // persen maksimal 100
             'expired_at' => 'nullable|date',
             'max_usage' => 'nullable|integer|min:1',
             'programs' => 'nullable|array',
@@ -202,7 +203,8 @@ class ReferralCodeController extends Controller
         $code = $baseCode;
         $counter = 1;
         
-        while (ReferralCode::where('code', $code)->exists()) {
+        // Kode referral dan kode promo diketik di kolom yang sama, jadi tidak boleh kembar lintas tabel.
+        while (KodeBelumDipakai::ada(KodeBelumDipakai::REFERRAL, $code) || KodeBelumDipakai::ada(KodeBelumDipakai::PROMO, $code)) {
             $code = $baseCode . $counter;
             $counter++;
         }
@@ -232,10 +234,10 @@ class ReferralCodeController extends Controller
     public function update(Request $request, ReferralCode $referralCode)
     {
         $validated = $request->validate([
-            'code' => 'required|string|max:50|unique:referral_codes,code,' . $referralCode->id,
+            'code' => ['required', 'string', 'max:50', 'unique:referral_codes,code,' . $referralCode->id, new KodeBelumDipakai(KodeBelumDipakai::PROMO, $referralCode->code)],
             'name' => 'required|string|max:255',
             'type' => 'required|in:discount,cashback',
-            'value' => 'required|numeric|min:0',
+            'value' => 'required|numeric|min:0'.($request->has('is_percentage') ? '|max:100' : ''), // persen maksimal 100
             'user_id' => 'nullable|exists:users,id',
             'expired_at' => 'nullable|date',
             'max_usage' => 'nullable|integer|min:1',

@@ -197,19 +197,20 @@
                                         <div class="row g-3">
                                             <div class="col-md-6">
                                                 <label class="form-label">Nama Lengkap *</label>
-                                                <input type="text" name="nama" class="form-control"
+                                                <input type="text" name="nama" class="form-control" maxlength="255"
                                                     placeholder="Contoh: Budi Santoso" required>
                                             </div>
 
                                             <div class="col-md-6">
                                                 <label class="form-label">Tempat Lahir *</label>
-                                                <input type="text" name="tempat_lahir" class="form-control"
+                                                <input type="text" name="tempat_lahir" class="form-control" maxlength="255"
                                                     placeholder="Contoh: Jakarta">
                                             </div>
 
                                             <div class="col-md-6">
                                                 <label class="form-label">Tanggal Lahir *</label>
-                                                <input type="date" name="tgl_lahir" class="form-control">
+                                                <input type="date" name="tgl_lahir" class="form-control" min="1940-01-02"
+                                                    max="{{ now()->subDay()->toDateString() }}">
                                             </div>
 
                                             <div class="col-md-6">
@@ -235,7 +236,7 @@
                                         <div class="row g-3">
                                             <div class="col-md-6">
                                                 <label class="form-label">Email *</label>
-                                                <input type="email" name="email" class="form-control"
+                                                <input type="email" name="email" class="form-control" maxlength="255"
                                                     pattern="[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$"
                                                     title="Masukkan email yang valid, contoh: nama@email.com"
                                                     placeholder="Contoh: nama@email.com" required>
@@ -252,7 +253,7 @@
 
                                             <div class="col-12">
                                                 <label class="form-label">Alamat KTP *</label>
-                                                <textarea name="alamat_ktp" class="form-control" rows="2"
+                                                <textarea name="alamat_ktp" class="form-control" rows="2" maxlength="255"
                                                     placeholder="Alamat lengkap (Desa, Kecamatan, Kota/Kab, Prov)"
                                                     required></textarea>
                                             </div>
@@ -268,7 +269,7 @@
                                                         </label>
                                                     </div>
                                                 </div>
-                                                <textarea name="alamat_domisili" class="form-control" rows="2"
+                                                <textarea name="alamat_domisili" class="form-control" rows="2" maxlength="255"
                                                     placeholder="Alamat lengkap (RT/RW, Desa, Kec, Kab, Prov) dan Kode Pos"
                                                     required></textarea>
                                                 <div id="alamatDomisiliHelp" class="form-text">
@@ -302,19 +303,19 @@
 
                                             <div class="col-md-6">
                                                 <label class="form-label">Sekolah / Universitas *</label>
-                                                <input type="text" name="nama_sekolah" class="form-control"
+                                                <input type="text" name="nama_sekolah" class="form-control" maxlength="255"
                                                     placeholder="Contoh: Universitas Gadjah Mada" required>
                                             </div>
 
                                             <div class="col-md-6">
                                                 <label class="form-label">Profesi / Jabatan *</label>
-                                                <input type="text" name="profesi" class="form-control"
+                                                <input type="text" name="profesi" class="form-control" maxlength="255"
                                                     placeholder="Contoh: Manager Operasional / Mahasiswa" required>
                                             </div>
 
                                             <div class="col-md-6">
                                                 <label class="form-label">Perusahaan / Organisasi *</label>
-                                                <input type="text" name="instansi" class="form-control"
+                                                <input type="text" name="instansi" class="form-control" maxlength="255"
                                                     placeholder="Contoh: PT. Maju Bersama / Instansi Pemerintahan" required>
                                             </div>
                                         </div>
@@ -561,18 +562,14 @@
                         </div>
                     </div>
                     <div class="modal-footer d-flex flex-column align-items-stretch border-top-0 pt-0 pb-4 px-4">
-                        <div class="form-check mb-3 mx-auto">
-                            <input class="form-check-input" type="checkbox" value="" id="agreeTerms"
-                                style="width: 1.25rem; height: 1.25rem; cursor: pointer; border-color: #adb5bd;">
-                            <label class="form-check-label ms-2 pt-1 text-dark" for="agreeTerms"
-                                style="cursor: pointer; user-select: none;">
-                                Saya menyetujui syarat dan ketentuan yang berlaku.
-                            </label>
-                        </div>
-                        <button type="button" class="btn fw-bold py-2 shadow-sm text-white" id="confirm-pay-button" disabled
-                            style="background-color: #8D1310;">
-                            Lanjutkan Pembayaran <i class="bi bi-arrow-right-circle ms-1"></i>
+                        <button type="button" class="btn fw-bold py-2 shadow-sm text-white" id="confirm-pay-button"
+                            style="background-color: #198754;">
+                            <i class="bi bi-check2-circle me-1"></i>Saya menyetujui syarat dan ketentuan yang berlaku - Lanjutkan Pembayaran
+                            <i class="bi bi-arrow-right-circle ms-1"></i>
                         </button>
+                        <p class="small text-secondary text-center mb-0" id="terms-clickwrap-note">
+                            Dengan menekan tombol di atas, Anda menyatakan telah membaca dan menyetujui Syarat dan Ketentuan di atas.
+                        </p>
                     </div>
                 </div>
             </div>
@@ -621,22 +618,10 @@
             }
         });
 
-        document.getElementById('agreeTerms').addEventListener('change', function () {
-            var btn = document.getElementById('confirm-pay-button');
-            if (this.checked) {
-                btn.disabled = false;
-                btn.classList.add('btn-success');
-                btn.classList.remove('btn-primary');
-                btn.style.backgroundColor = '#198754';
-            } else {
-                btn.disabled = true;
-                btn.classList.remove('btn-success');
-                btn.classList.add('btn-primary');
-                btn.style.backgroundColor = '#793a39ff';
-            }
-        });
-
         document.getElementById('confirm-pay-button').addEventListener('click', async function () {
+            this.disabled = true; // cegah klik ganda; dibuka lagi di setiap cabang yang gagal
+            const confirmBtn = this;
+
             // Tutup modal
             var termsModalEl = document.getElementById('termsModal');
             if (termsModalEl) {
@@ -760,6 +745,7 @@
                                 customClass: { confirmButton: 'btn btn-danger' },
                                 buttonsStyling: false,
                             });
+                            confirmBtn.disabled = false;
                             submitBtn.disabled = false;
                             submitBtn.innerHTML = originalBtnText;
                         },
@@ -802,6 +788,7 @@
                         buttonsStyling: false,
                     });
 
+                    confirmBtn.disabled = false;
                     submitBtn.disabled = false;
                     submitBtn.innerHTML = originalBtnText;
                 }
@@ -816,6 +803,7 @@
                     buttonsStyling: false,
                 });
 
+                confirmBtn.disabled = false;
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = originalBtnText;
             }
