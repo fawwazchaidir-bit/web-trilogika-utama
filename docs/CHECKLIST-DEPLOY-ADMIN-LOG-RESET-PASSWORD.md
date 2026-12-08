@@ -85,7 +85,26 @@ gagal di MySQL/MariaDB dengan error 1103 `Incorrect table name ''`.)
    - Sesudahnya `git status` tidak boleh menampilkan berkas migrasi sebagai untracked/modified, dan `php artisan migrate:status`
      tetap menampilkan keempat migrasi log berstatus **Ran**.
 7. `php artisan config:clear && php artisan route:clear && php artisan view:clear` (config baru `activitylog`). Langkah ini **wajib**
-   bila config pernah di-cache (`config:cache`): config lama yang ter-cache tidak punya bagian `activitylog`, sehingga log tidak tercatat dengan benar.
+   bila config pernah di-cache (`config:cache`), dan **harus menyusul langkah 6 tanpa jeda**. Config lama yang ter-cache tidak punya
+   bagian `activitylog`, sehingga selama kode baru sudah aktif dan cache belum dibersihkan, **setiap penulisan log melempar error**
+   (bukan sekadar log yang tidak lengkap). Simulasi kode baru + `bootstrap/cache/config.php` tanpa bagian `activitylog`: di SQLite,
+   menyimpan satu `Setting` gagal dengan `ErrorException: Trying to access array offset on null`; di MariaDB (simulasi review)
+   gagal dengan `QueryException 1146 Table 'activities' doesn't exist`. Setelah `config:clear` penyimpanan yang sama berhasil.
+   Karena log ditulis dari webhook Midtrans/LMS dan semua aksi admin, webhook pembayaran dan aksi admin bisa menjawab 500 sampai
+   langkah ini selesai.
+   Supaya jendela itu hilang: jalankan langkah 6 dan 7 sebagai satu rantai perintah dan, bila memungkinkan, di dalam mode
+   pemeliharaan (pengunjung dan webhook mendapat 503, bukan 500):
+
+   ```bash
+   php artisan down
+   git pull && composer install --no-dev --optimize-autoloader \
+     && php artisan config:clear && php artisan route:clear && php artisan view:clear \
+     && php artisan up
+   ```
+
+   Bila rantai berhenti di tengah, `php artisan up` memang tidak dijalankan: perbaiki penyebabnya, selesaikan sisa langkah 6-7, baru
+   `php artisan up`. Sesudah deploy, buka dashboard Midtrans dan pastikan tidak ada notifikasi pembayaran yang tertunda atau gagal
+   terkirim selama jendela deploy.
 
 **Yang sudah diuji (MariaDB 10.11.14, bukan MySQL):** (a) simulasi urutan di atas pada worktree tanpa paket dan tanpa
 `config/activitylog.php`: `migrate --force` sukses, `migrate:rollback --step=4` sukses, `migrate` lagi sukses, dan hasilnya
@@ -95,7 +114,7 @@ dan sukses dengan skema identik; (d) skema akhir identik dengan skema migrasi ve
 sesuai daftar langkah 5; (e) bentrokan `git pull` pada langkah 6 direproduksi di repo git percobaan (bukan di cPanel): `git pull`
 di atas berkas migrasi yang diunggah manual berhenti dengan error di atas, sedangkan menghapus berkasnya lalu `git pull`, atau
 `git fetch` + `git reset --hard origin/<cabang>`, berhasil dan meninggalkan `git status` bersih; `git checkout -f <commit>` berhasil
-tetapi membuat HEAD terlepas. **Belum diuji:** MySQL 5.7/8.0 dan hak
+tetapi membuat HEAD terlepas; (f) risiko cache config lama pada langkah 7 (lihat di sana). **Belum diuji:** MySQL 5.7/8.0 dan hak
 akses database yang lebih sempit dari ALL PRIVILEGES.
 
 **Catatan ukuran indeks (analisis, bukan hasil uji di MySQL).** `log_name` `varchar(255)` utf8mb4 bernilai 1020 byte, dan indeks
