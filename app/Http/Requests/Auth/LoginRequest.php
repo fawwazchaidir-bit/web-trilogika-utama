@@ -28,8 +28,20 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
+            // max sebelum email (bail): isian raksasa ditolak murah, tanpa diparse sebagai alamat email,
+            // dan tidak pernah sampai ke throttle key, pencarian akun, maupun log.
+            'email' => ['bail', 'required', 'string', 'max:255', 'email'],
             'password' => ['required', 'string'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'email.max' => 'Email terlalu panjang (maksimal 255 karakter).',
         ];
     }
 
