@@ -113,8 +113,8 @@ di `.env`:
   `periode_selesai`, `terakhir`). Bila jatah global jam itu habis (serangan dari banyak IP), sisanya masuk satu baris ringkasan
   global per kelompok per jam (`cakupan = global`, kolom IP kosong). Jadi baris baru per jam paling banyak batas global + 1.
 - Baris ringkasan = tanda **ada serangan atau salah ketik massal**: lihat IP dan `jumlah`-nya. Sebelum 1 jam berlalu, nilainya terus naik.
-- Email yang dicatat dipotong 100 karakter dan dibersihkan dari karakter kontrol. Isian yang **bukan format email** (sering kali
-  password yang salah diketik di kolom email) tidak disimpan: hanya tertulis `[bukan format email, N karakter]`.
+- Email yang dicatat paling panjang 100 karakter. Isian yang **bukan format email** (sering kali password yang salah diketik di
+  kolom email, atau berisi karakter kontrol/CR-LF/UTF-8 rusak) tidak disimpan mentah: hanya tertulis `[bukan format email, N karakter]`.
 - Hitungan disimpan di cache (`CACHE_DRIVER=file` di produksi cukup). Setelah `php artisan cache:clear` hitungan mulai dari nol
   (jatah jam itu bisa terpakai sekali lagi); itu tidak berbahaya.
 - Di sisi permintaan, `POST /login` dibatasi **30 per menit dan 300 per jam per IP** (limiter `login`, konstanta di
