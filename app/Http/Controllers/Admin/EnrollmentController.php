@@ -24,7 +24,16 @@ class EnrollmentController extends Controller
             ->orderBy('created_at', 'desc')
             ->paginate(15);
 
-        return view('enrollment.index', compact('payments'));
+        $response = response()->view('enrollment.index', compact('payments'));
+
+        // Halaman yang baru saja memuat kredensial (password LMS, tersamar di layar) tidak boleh disimpan
+        // cache atau dipulihkan dari riwayat peramban lewat tombol kembali. Flash sesi sendiri hilang
+        // setelah permintaan ini, jadi muat ulang biasa sudah tidak menampilkan kredensial.
+        if (session()->has('credentials')) {
+            $response->headers->set('Cache-Control', 'no-store, private');
+        }
+
+        return $response;
     }
 
     /**

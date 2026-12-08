@@ -8,8 +8,12 @@
       wrapperClass kelas untuk pembungkus (taruh margin/lebar di sini, mis. "mt-1 w-3/4"), bukan di input,
                    supaya tombol mata tetap sejajar dengan kotak input.
 
+      secret       HANYA untuk layar kredensial sekali-tampil yang password-nya dibuat sistem lain (kredensial LMS):
+                   nilai dirender sebagai value input TERSAMAR yang read-only, tidak pernah sebagai teks polos.
+                   Dipakai terbatas: tes arsitektur (LayarPasswordTeksTest) hanya mengizinkan view yang di-whitelist.
+
     Atribut lain (id, name, class, autocomplete, required, ...) diteruskan ke <input>.
-    Nilai password TIDAK PERNAH dirender balik ke HTML (tanpa atribut value).
+    Tanpa `secret`, nilai password TIDAK PERNAH dirender balik ke HTML (atribut value dibuang, walau dikirim pemanggil).
 
     Tata letak memakai inline style agar tidak bergantung pada build Tailwind (warna tombol ada di <style>,
     supaya :hover dan mode gelap bisa bekerja). Skrip dimuat sekali per halaman (blok once di bawah) dan memakai
@@ -18,7 +22,7 @@
     Aksesibilitas: label tombol TETAP ("Tampilkan password"); status dibawa oleh aria-pressed. Fokus tidak
     dipindah saat tombol ditekan lewat keyboard.
 --}}
-@props(['variant' => 'tailwind', 'wrapperClass' => ''])
+@props(['variant' => 'tailwind', 'wrapperClass' => '', 'secret' => null])
 
 @php
     $isBootstrap = $variant === 'bootstrap';
@@ -32,7 +36,8 @@
 @endphp
 
 <div data-password-field data-variant="{{ $isBootstrap ? 'bootstrap' : 'tailwind' }}" class="{{ $wrapperClass }}" style="position:relative;">
-    <input type="password" {!! $attributes->except(['type', 'value'])->merge(['class' => $defaultClass, 'style' => $inputStyle]) !!}>
+    <input type="password" {!! $attributes->except(['type', 'value'])->merge(['class' => $defaultClass, 'style' => $inputStyle]) !!}
+        @if ($secret !== null) value="{{ $secret }}" readonly @endif>
     <button type="button" data-password-toggle
         @if ($inputId !== '') aria-controls="{{ $inputId }}" @endif
         aria-pressed="false"

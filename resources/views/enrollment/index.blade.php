@@ -15,14 +15,24 @@
         @endif
 
         @if (session('credentials'))
+            {{--
+                Kredensial LMS: password dibuat/dikelola sistem LMS dan harus sampai ke peserta, jadi tetap tampil,
+                tetapi TERSAMAR secara bawaan (tombol mata untuk melihat) dan tidak pernah sebagai teks polos.
+                Flash sesi: hanya hidup untuk SATU permintaan ini; muat ulang halaman = hilang.
+            --}}
+            <style>
+                /* Isian password berada di pembungkus komponen, bukan anak langsung input-group: ratakan sudut & lebarnya */
+                .cred-secret { flex: 1 1 auto; width: 1%; min-width: 0; }
+                .cred-secret input { border-radius: 0; }
+            </style>
             <div class="alert alert-info" role="alert">
                 <h5 class="alert-heading"><i class="bi bi-key-fill me-2"></i>Kredensial User Baru</h5>
-                <p class="mb-2">Silakan berikan informasi login berikut kepada user:</p>
+                <p class="mb-2">Silakan berikan informasi login berikut kepada user. Password tersamar; klik ikon mata untuk melihatnya, atau gunakan Copy.</p>
                 <div class="row g-2">
                     <div class="col-md-6">
                         <div class="input-group">
                             <span class="input-group-text"><i class="bi bi-envelope"></i></span>
-                            <input type="text" class="form-control" id="cred-email" value="{{ session('credentials')['email'] }}" readonly>
+                            <input type="text" class="form-control" id="cred-email" value="{{ data_get(session('credentials'), 'email') }}" readonly>
                             <button class="btn btn-outline-primary" type="button" onclick="copyToClipboard('cred-email', this)">
                                 <i class="bi bi-clipboard"></i> Copy
                             </button>
@@ -31,7 +41,8 @@
                     <div class="col-md-6">
                         <div class="input-group">
                             <span class="input-group-text"><i class="bi bi-lock"></i></span>
-                            <input type="text" class="form-control" id="cred-password" value="{{ session('credentials')['password'] }}" readonly>
+                            <x-password-input variant="bootstrap" wrapper-class="cred-secret" id="cred-password"
+                                :secret="(string) data_get(session('credentials'), 'password')" autocomplete="off" />
                             <button class="btn btn-outline-primary" type="button" onclick="copyToClipboard('cred-password', this)">
                                 <i class="bi bi-clipboard"></i> Copy
                             </button>
@@ -42,7 +53,6 @@
                 <button class="btn btn-sm btn-primary" type="button" onclick="copyAllCredentials()">
                     <i class="bi bi-clipboard-check me-1"></i> Copy Semua
                 </button>
-                <small class="text-muted ms-2">Email: {{ session('credentials')['email'] }} | Password: {{ session('credentials')['password'] }}</small>
             </div>
 
             <script>
@@ -60,10 +70,11 @@
                     });
                 }
 
+                // Hanya menyalin ke clipboard atas permintaan admin; teksnya tidak pernah ditampilkan di layar.
                 function copyAllCredentials() {
                     const email = document.getElementById('cred-email').value;
-                    const password = document.getElementById('cred-password').value;
-                    const text = 'Email: ' + email + '\nPassword: ' + password + '\n\nSilakan login di: {{ config('app.url') }}';
+                    const sandi = document.getElementById('cred-password').value;
+                    const text = 'Email: ' + email + '\nPassword: ' + sandi + '\n\nSilakan login di: {{ config('app.url') }}';
                     navigator.clipboard.writeText(text).then(() => {
                         alert('Kredensial berhasil dicopy!');
                     });
