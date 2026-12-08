@@ -29,9 +29,14 @@ class AdminInvitation extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $jam = (int) round($this->expireMinutes / 60);
-        $judul = in_array(strtolower($this->roleLabel), ['admin', 'super-admin'], true)
-            ? 'Undangan Admin Trilogika Edutama'
-            : 'Undangan Akun Trilogika Edutama';
+        $staf = in_array(strtolower($this->roleLabel), ['admin', 'super-admin'], true);
+        $judul = $staf ? 'Undangan Admin Trilogika Edutama' : 'Undangan Akun Trilogika Edutama';
+
+        // Staf minta kirim ulang ke super-admin; alumni/pengguna lain tidak punya jalur itu, jadi mereka
+        // diarahkan ke "Lupa password" di halaman login untuk meminta link baru sendiri.
+        $bilaKedaluwarsa = $staf
+            ? 'minta super-admin mengirim ulang undangan.'
+            : 'gunakan "Lupa password" di halaman login untuk meminta link baru.';
 
         $mail = (new MailMessage)
             ->subject($judul)
@@ -40,7 +45,7 @@ class AdminInvitation extends Notification
                 .($this->invitedBy ? ' oleh '.$this->invitedBy : '').'.')
             ->line('Klik tombol di bawah ini untuk mengatur password Anda sendiri. Setelah itu Anda bisa langsung masuk.')
             ->action('Atur Password', $this->url)
-            ->line('Link ini berlaku '.$jam.' jam dan hanya bisa dipakai untuk mengatur password. Jika sudah kedaluwarsa, minta super-admin mengirim ulang undangan.')
+            ->line('Link ini berlaku '.$jam.' jam dan hanya bisa dipakai untuk mengatur password. Jika sudah kedaluwarsa, '.$bilaKedaluwarsa)
             ->line('Jika Anda tidak merasa diundang, abaikan email ini.');
 
         return $mail->salutation('Salam, Trilogika Edutama');

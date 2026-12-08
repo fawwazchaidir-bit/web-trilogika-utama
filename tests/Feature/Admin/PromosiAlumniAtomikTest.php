@@ -126,7 +126,8 @@ class PromosiAlumniAtomikTest extends TestCase
 
         $res = $this->promosi($order)->assertOk()->assertJson(['success' => true, 'message' => 'Alumni berhasil dibuat!']);
 
-        $this->assertNotEmpty($res->json('password'));
+        $this->assertTrue($res->json('akun_baru'));
+        $this->assertArrayNotHasKey('password', $res->json());
         $this->assertSame(1, User::where('email', 'dewi@example.com')->count());
         $this->assertSame($res->json('user_id'), $order->fresh()->alumni_user_id);
     }

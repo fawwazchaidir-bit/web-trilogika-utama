@@ -8,8 +8,9 @@ use App\Models\PromoCode;
 use App\Models\ReferralCode;
 use App\Models\Setting;
 use App\Models\User;
+use App\Notifications\AdminInvitation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -196,8 +197,12 @@ class ReferralCodeAdminTest extends TestCase
         $this->assertSame([$program->id], $kode->programs()->pluck('programs.id')->all());
     }
 
-    public function test_store_untuk_user_baru_membuat_akun_alumni_dan_menampilkan_password(): void
+    public function test_store_untuk_user_baru_membuat_akun_alumni_dan_mengundang_lewat_email_tanpa_password(): void
     {
+        // Dulu pesan sukses memuat "Email: ... | Password: ..." (password 8 karakter tampil di layar admin).
+        // Kini akun baru diundang mengatur passwordnya sendiri lewat email; admin tidak melihat password apa pun.
+        Notification::fake();
+
         $res = $this->actingAs($this->admin)->post(route('admin.referral-code.store'), [
             'selection_type' => 'new',
             'new_name' => 'Rina Wati',
@@ -207,18 +212,20 @@ class ReferralCodeAdminTest extends TestCase
         ]);
 
         $res->assertRedirect(route('admin.referral-code.index'));
-        $pesan = session('success');
-        $this->assertMatchesRegularExpression(
-            '/^Kode referral berhasil dibuat untuk Rina Wati\. Kode: RINAWA \| Email: rina@example\.com \| Password: (\w{8})$/',
-            $pesan
+        $this->assertSame(
+            'Kode referral berhasil dibuat untuk Rina Wati. Kode: RINAWA | Akun alumni baru dibuat. '
+            .'Email undangan untuk mengatur password sudah dikirim ke rina@example.com (berlaku 24 jam).',
+            session('success')
         );
-        preg_match('/Password: (\w{8})$/', $pesan, $m);
+        $this->assertStringNotContainsStringIgnoringCase('Password:', session('success'));
 
         $user = User::where('email', 'rina@example.com')->firstOrFail();
         $this->assertSame('Rina Wati', $user->name);
-        $this->assertTrue(Hash::check($m[1], $user->password));
+        $this->assertNotNull($user->password);
+        $this->assertNull($user->password_set_at);
         $this->assertNotNull($user->email_verified_at);
         $this->assertTrue($user->hasRole('alumni'));
+        Notification::assertSentTo($user, AdminInvitation::class);
 
         $kode = ReferralCode::where('code', 'RINAWA')->firstOrFail();
         $this->assertSame('discount', $kode->type);

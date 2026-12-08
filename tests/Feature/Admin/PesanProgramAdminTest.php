@@ -6,8 +6,9 @@ use App\Models\PesanProgram;
 use App\Models\Peserta;
 use App\Models\Program;
 use App\Models\User;
+use App\Notifications\AdminInvitation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -117,23 +118,30 @@ class PesanProgramAdminTest extends TestCase
     // Promosi ke alumni
     // ------------------------------------------------------------------
 
-    public function test_promosi_alumni_membuat_akun_baru_dengan_password_acak(): void
+    public function test_promosi_alumni_membuat_akun_baru_tanpa_menampilkan_password(): void
     {
+        // Dulu respons memuat password 8 karakter yang tampil di layar admin. Kini admin tidak pernah
+        // memegang password: akun dibuat dengan password acak panjang dan pemilik diundang lewat email.
+        Notification::fake();
         $order = $this->pesanan();
 
         $res = $this->actingAs($this->admin)->postJson(route('admin.pesan-program.promote-to-alumni', $order->id))
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('message', 'Alumni berhasil dibuat!')
-            ->assertJsonPath('email', 'dewi@example.com');
+            ->assertJsonPath('email', 'dewi@example.com')
+            ->assertJsonPath('akun_baru', true)
+            ->assertJsonPath('undangan_terkirim', true)
+            ->assertJsonMissingPath('password');
 
         $user = User::where('email', 'dewi@example.com')->firstOrFail();
         $this->assertSame('Dewi Lestari', $user->name);
         $this->assertNotNull($user->email_verified_at);
         $this->assertTrue($user->hasRole('alumni'));
-        $this->assertMatchesRegularExpression('/^\w{8}$/', $res->json('password'));
-        $this->assertTrue(Hash::check($res->json('password'), $user->password));
+        $this->assertNotEmpty($user->password);
+        $this->assertNull($user->password_set_at);
         $this->assertSame($user->id, $res->json('user_id'));
+        Notification::assertSentTo($user, AdminInvitation::class);
 
         $order->refresh();
         $this->assertTrue((bool) $order->is_alumni);
@@ -152,8 +160,8 @@ class PesanProgramAdminTest extends TestCase
                 'success' => true,
                 'message' => 'Berhasil ditandai sebagai alumni (user sudah ada).',
                 'email' => 'dewi@example.com',
-                'password' => null,
                 'user_id' => $user->id,
+                'akun_baru' => false,
             ]);
 
         $user->refresh();
@@ -171,7 +179,7 @@ class PesanProgramAdminTest extends TestCase
         $order = $this->pesanan();
 
         $this->actingAs($this->admin)->postJson(route('admin.pesan-program.promote-to-alumni', $order->id))
-            ->assertOk()->assertJsonPath('success', true)->assertJsonPath('password', null);
+            ->assertOk()->assertJsonPath('success', true)->assertJsonMissingPath('password');
 
         $this->assertSame(1, $user->fresh()->roles()->where('name', 'alumni')->count());
     }

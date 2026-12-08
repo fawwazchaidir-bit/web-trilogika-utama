@@ -89,7 +89,7 @@ class ReferralCodeController extends Controller
         // tidak meninggalkan akun alumni yatim (termasuk baris model_has_roles-nya).
         try {
             $hasil = DB::transaction(function () use ($request, $validated, $promoteToAlumni) {
-                $password = null;
+                $akunBaru = false;
 
                 if ($request->selection_type === 'existing') {
                     // Query pertama di dalam transaksi: kunci baris user agar klik ganda atau dua
@@ -98,8 +98,8 @@ class ReferralCodeController extends Controller
                     $user = User::whereKey($request->user_id)->lockForUpdate()->firstOrFail();
                     $user = $promoteToAlumni->ensureRole($user);
                 } else {
-                    // Create new user with generated password
-                    [$user, $password] = $promoteToAlumni->forEmail($request->new_name, $request->new_email);
+                    // Akun baru: password acak yang tidak pernah ditampilkan; pemilik diundang mengatur sendiri
+                    [$user, $akunBaru] = $promoteToAlumni->forEmail($request->new_name, $request->new_email, 'kode_referral');
                 }
 
                 // Satu user satu kode. Diperiksa di dalam transaksi (setelah kunci) agar klik ganda
@@ -129,7 +129,7 @@ class ReferralCodeController extends Controller
                 // Sync programs
                 $referralCode->programs()->sync($request->programs);
 
-                return ['user' => $user, 'password' => $password, 'code' => $code];
+                return ['user' => $user, 'akun_baru' => $akunBaru, 'code' => $code];
             });
         } catch (UniqueConstraintViolationException $e) {
             // Kode referral atau email bentrok dengan permintaan lain yang selesai lebih dulu.
@@ -149,21 +149,32 @@ class ReferralCodeController extends Controller
             return back()->withInput()->withErrors(['user_id' => $hasil['ditolak']]);
         }
 
-        ['user' => $user, 'password' => $password, 'code' => $code] = $hasil;
+        ['user' => $user, 'akun_baru' => $akunBaru, 'code' => $code] = $hasil;
 
         $nameForCode = $user->name;
         $emailForMsg = $user->email;
 
-        // Build success message
+        // Build success message. Password tidak pernah dibuat/ditampilkan: akun baru diundang lewat email.
         $message = "Kode referral berhasil dibuat untuk {$nameForCode}. Kode: {$code}";
-        if ($password) {
-            $message .= " | Email: {$emailForMsg} | Password: {$password}";
+        if ($akunBaru) {
+            // Email dikirim setelah transaksi selesai: kegagalan SMTP tidak boleh membatalkan akun/kode.
+            $undangan = $promoteToAlumni->undang($user, $request->user());
+
+            $message .= $undangan['terkirim']
+                ? " | Akun alumni baru dibuat. Email undangan untuk mengatur password sudah dikirim ke {$emailForMsg} (berlaku {$this->jam($undangan['berlaku_menit'])} jam)."
+                : " | Akun alumni baru dibuat untuk {$emailForMsg}, tetapi email undangan GAGAL terkirim. Buka menu Daftar User, cari akun ini, lalu pakai tombol Salin Link Reset (ikon tautan) dan sampaikan link-nya lewat kanal yang aman.";
         } else {
             $message .= " (User sudah ada, role alumni/affiliate dipastikan)";
         }
 
         return redirect()->route('admin.referral-code.index')
             ->with('success', $message);
+    }
+
+    /** Menit -> jam bulat (minimal 1), untuk teks masa berlaku link undangan. */
+    private function jam(int $menit): int
+    {
+        return max(1, (int) round($menit / 60));
     }
 
     /**
