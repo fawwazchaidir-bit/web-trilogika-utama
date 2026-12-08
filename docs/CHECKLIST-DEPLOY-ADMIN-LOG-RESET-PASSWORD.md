@@ -340,7 +340,7 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
   tidak berlaku di sini: hapusnya justru ditolak). Uji di staging: ganti nama tabel `activity_log` sementara, coba hapus akun uji, harus 503 dan akunnya tetap ada; kembalikan nama tabel.
 - **Pengaman "super-admin aktif terakhir" tahan balapan di MySQL/MariaDB.** Hapus, suspend, dan ubah role berjalan dalam transaksi yang diawali **satu locking read** atas
   seluruh super-admin aktif (`User::kuerySuperAdminAktifTerkunci()`, join tanpa subquery, `FOR UPDATE`), lalu mengunci baris akun yang dituju; keputusan "terakhir" diambil dari daftar id hasil
-  pembacaan terkunci itu. Alasannya: isolasi bawaan InnoDB (REPEATABLE READ) membentuk snapshot pada SELECT biasa pertama dalam transaksi. Versi sebelumnya memulai dengan SELECT biasa
+  pembacaan terkunci itu (dua pengaman yang masing-masing sudah cukup; di MariaDB invarian baru pecah lagi bila KEDUANYA dilepas, 8 dari 8 percobaan). Alasannya: isolasi bawaan InnoDB (REPEATABLE READ) membentuk snapshot pada SELECT biasa pertama dalam transaksi. Versi sebelumnya memulai dengan SELECT biasa
   (scope `role()` mencari tabel `roles`), sehingga setelah menunggu kunci, `refresh()` dan `COUNT` membaca data lama. Diuji di MariaDB 10.11 dengan `php -S` 6 worker dan sesi nyata
   (dua super-admin aktif saling hapus/suspend/turunkan role bersamaan, dua DELETE ke akun bersih yang sama, dan permintaan yang menunggu kunci saat sesi lain menghapus aktornya):
   sebelum perbaikan saling hapus melanggar invarian 6 dari 8 percobaan, saling suspend 6 dari 6, saling turunkan role 6 dari 6, permintaan yang menunggu kunci 6 dari 6

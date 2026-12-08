@@ -445,11 +445,15 @@ class UserController extends Controller
      *
      * Dua kunci diambil dengan urutan tetap: seluruh super-admin aktif dulu (User::kunciSuperAdminAktif, SELECT biasa
      * tidak boleh mendahuluinya, lihat alasannya di sana), baru baris target. Urutan yang sama di tiga aksi mencegah
-     * dua permintaan saling menunggu melingkar (deadlock). Kunci target membuat dua DELETE serentak ke akun yang sama
-     * berurutan: yang kedua menunggu, lalu mendapati akunnya sudah hilang.
+     * dua permintaan saling menunggu melingkar (deadlock). Kunci super-admin saja sudah membuat tiga aksi ini
+     * berurutan satu sama lain (termasuk dua DELETE serentak ke akun yang sama: yang kedua menunggu, lalu mendapati
+     * akunnya sudah hilang). Kunci target melindungi dari aksi lain yang mengubah akun yang sama tanpa mengambil kunci
+     * super-admin (aktivasi, edit, hapus akun sendiri), dan memastikan keadaan target dibaca segar sebelum diputuskan.
      *
-     * Keputusan "terakhir" diambil dari daftar id hasil pembacaan terkunci itu, bukan dari COUNT/refresh biasa:
-     * daftar itu sudah pasti terbaru, dan sesudah kedua kunci didapat SELECT biasa berikutnya (snapshot baru) pun segar.
+     * Keputusan "terakhir" diambil dari daftar id hasil pembacaan terkunci itu, bukan dari COUNT/refresh biasa.
+     * Dua pengaman yang masing-masing sudah cukup untuk invarian ini dipertahankan bersama (diuji di MariaDB):
+     * kunci sebagai pernyataan pertama (snapshot baru terbentuk sesudah kunci didapat, jadi SELECT biasa berikutnya
+     * pun segar) dan keputusan dari daftar terkunci (segar apa pun yang terbaca sebelumnya).
      *
      * @return bool|null null = target sudah tidak ada; true = target adalah super-admin aktif terakhir
      */

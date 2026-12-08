@@ -172,8 +172,12 @@ test('kueri kunci super-admin hanya mengembalikan super-admin yang aktif', funct
     $aktif = ksaUser('super-admin', 'Aktif');
     $suspend = ksaUser('super-admin', 'Suspend');
     $suspend->forceFill(['suspended_at' => now()])->save();
-    ksaUser('admin', 'Admin Biasa');
+    $biasa = ksaUser('admin', 'Admin Biasa');
     ksaUser('alumni', 'Alumni');
+    // Role super-admin milik model LAIN yang kebetulan berid sama dengan user biasa tidak boleh ikut terhitung.
+    DB::table('model_has_roles')->insert([
+        'role_id' => Role::findByName('super-admin')->id, 'model_type' => 'App\\Models\\BukanUser', 'model_id' => $biasa->id,
+    ]);
 
     expect(User::kunciSuperAdminAktif())->toBe([$aktif->id]);
 
