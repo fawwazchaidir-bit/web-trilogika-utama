@@ -467,8 +467,12 @@ class MassAssignmentTest extends TestCase
 
     public function test_lead_fb_tersimpan_dan_admin_bisa_toggle_status(): void
     {
+        // fbads_id harus iklan yang ada (R16: exists:fb_ads,id).
+        $iklan = \App\Models\FbAds::create([
+            'title' => 'Iklan Uji', 'price' => 1000, 'image' => 'x.jpg', 'pixels' => '123', 'link' => 'iklan-uji',
+        ]);
         $this->postJson(route('meta.store'), [
-            'phone' => '+628123456789', 'fbads_id' => 1, 'name' => 'Lead Uji',
+            'phone' => '+628123456789', 'fbads_id' => $iklan->id, 'name' => 'Lead Uji',
             'institution' => 'PT Uji', 'status' => 'check',
         ])->assertOk()->assertJson(['success' => true]);
 

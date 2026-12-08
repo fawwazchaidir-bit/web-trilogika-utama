@@ -24,8 +24,8 @@ class MetaLeadController extends Controller
         // Validasi input
         $request->validate([
             'phone' => ['required', 'regex:/^\+?[0-9]{6,20}$/'],
-            'fbads_id' => 'required|integer',
-            'name' => 'required|string',
+            'fbads_id' => 'required|integer|exists:fb_ads,id',
+            'name' => 'required|string|max:255',
             'institution' => 'nullable|string',
         ]);
 
