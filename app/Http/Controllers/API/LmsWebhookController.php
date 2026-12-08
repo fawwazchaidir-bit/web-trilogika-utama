@@ -127,7 +127,7 @@ class LmsWebhookController extends Controller
             return 'course.status tidak ada';
         }
 
-        if (! Program::where('lms_course_id', $id)->exists()
+        if (! Program::withTrashed()->where('lms_course_id', $id)->exists()
             && ! (isset($course['title']) && is_string($course['title']))) {
             return 'course.title tidak ada atau bukan string';
         }
@@ -234,8 +234,9 @@ class LmsWebhookController extends Controller
      */
     protected function createProgram(array $course)
     {
-        // Check if already exists (idempotency)
-        $existing = Program::where('lms_course_id', $course['id'])->first();
+        // Check if already exists (idempotency). withTrashed: program yang dihapus admin tetap dianggap ada
+        // (S3), supaya tidak dibuat ulang dan langsung bisa dibeli lagi; updateProgram yang mengabaikannya.
+        $existing = $this->cariProgram($course['id']);
         if ($existing) {
             return $this->updateProgram($course);
         }
@@ -255,7 +256,7 @@ class LmsWebhookController extends Controller
 
         try {
             // Pemeriksaan ulang di dalam kunci: webhook lain mungkin baru saja membuat program ini.
-            $sudahAda = Program::where('lms_course_id', $course['id'])->exists();
+            $sudahAda = Program::withTrashed()->where('lms_course_id', $course['id'])->exists();
 
             if (! $sudahAda) {
                 return $this->buatProgram($course);
@@ -379,15 +380,40 @@ class LmsWebhookController extends Controller
     }
 
     /**
+     * Program untuk kursus LMS, termasuk yang sudah di-soft-delete admin (S3). Bila ada lebih dari satu
+     * (mis. program yang dulu dibuat ulang oleh webhook setelah dihapus), yang aktif didahulukan supaya
+     * update tetap sampai ke program yang sedang dijual.
+     */
+    protected function cariProgram(mixed $lmsCourseId): ?Program
+    {
+        return Program::withTrashed()
+            ->where('lms_course_id', $lmsCourseId)
+            ->orderByRaw('deleted_at IS NOT NULL')
+            ->orderBy('id')
+            ->first();
+    }
+
+    /**
      * Update existing program (Create-Only: preserve title, content, image)
      */
     protected function updateProgram(array $course)
     {
-        $program = Program::where('lms_course_id', $course['id'])->first();
+        $program = $this->cariProgram($course['id']);
 
         if (!$program) {
             // Program doesn't exist, create it instead
             return $this->createProgram($course);
+        }
+
+        // S3: program yang sudah dihapus admin tidak dihidupkan lagi dan datanya tidak diubah. Respons 200
+        // supaya LMS tidak mengulang kirim; tanda anti-replay tetap terpakai.
+        if ($program->trashed()) {
+            Log::info('LMS Webhook: program sudah dihapus admin, event diabaikan', [
+                'program_id' => $program->id,
+                'lms_course_id' => $course['id'],
+            ]);
+
+            return response()->json(['message' => 'Program deleted, event ignored', 'program_id' => $program->id]);
         }
 
         // Create-Only Logic: Only update price and status
