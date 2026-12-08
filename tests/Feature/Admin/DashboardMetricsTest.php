@@ -533,7 +533,8 @@ test('D5: admin biasa melihat program favorit menurut jumlah transaksi tanpa nom
 test('D5: judul program berisi HTML dibersihkan dari label grafik program favorit (anti stored XSS)', function () {
     $jahat = dbmProgram('<img src=x onerror=window.__xss=1>Judul Jahat');
     $kosong = dbmProgram('<script>alert(1)</script>');
-    $panjang = dbmProgram(str_repeat('Pelatihan Panjang ', 20));
+    // 180 karakter: tetap melewati batas label (80) tetapi muat di kolom title varchar(255) di MySQL/MariaDB
+    $panjang = dbmProgram(str_repeat('Pelatihan Panjang ', 10));
     foreach ([$jahat, $kosong, $panjang] as $program) {
         dbmPesanan(['id_program' => $program->id, 'harga' => 1000000]);
     }
@@ -856,7 +857,11 @@ test('E.3: hasil hitungan di-cache 5 menit per periode', function () {
 });
 
 test('E.3: migrasi index status dan paid_at idempoten', function () {
-    $ada = fn () => DB::selectOne("select 1 as ada from sqlite_master where type = 'index' and name = 'pesan_programs_status_paid_at_index'") !== null;
+    // Tabel sistem berbeda per driver: CI memakai SQLite, produksi MySQL/MariaDB
+    $ada = fn () => (DB::connection()->getDriverName() === 'sqlite'
+        ? DB::selectOne("select 1 as ada from sqlite_master where type = 'index' and name = 'pesan_programs_status_paid_at_index'")
+        : DB::selectOne("select 1 as ada from information_schema.statistics where table_schema = database() and table_name = 'pesan_programs' and index_name = 'pesan_programs_status_paid_at_index' limit 1")
+    ) !== null;
     $migrasi = require database_path('migrations/2026_12_08_180000_add_status_paid_at_index_to_pesan_programs_table.php');
 
     expect($ada())->toBeTrue();
