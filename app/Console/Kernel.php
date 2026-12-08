@@ -21,6 +21,10 @@ class Kernel extends ConsoleKernel
         // Retensi log aktivitas: log otentikasi 180 hari, log lain 365 hari.
         $schedule->command('audit:prune-auth --days=180')->dailyAt('02:10');
         $schedule->command('activitylog:clean --days=365 --force')->dailyAt('02:20');
+
+        // Token undangan admin (24 jam) yang kedaluwarsa tidak dipakai lagi tetapi barisnya menumpuk di tabelnya.
+        // Broker `invites` bukan broker bawaan, jadi namanya harus disebut agar yang dibersihkan tabel yang benar.
+        $schedule->command('auth:clear-resets invites')->dailyAt('02:30');
     }
 
     /**

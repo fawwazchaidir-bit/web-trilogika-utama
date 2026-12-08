@@ -15,6 +15,16 @@ class RouteServiceProvider extends ServiceProvider
     public const PUBLIC_FORM_PER_HOUR = 500;
 
     /**
+     * Batas POST /login per IP. LoginRequest sudah membatasi 5 percobaan per kombinasi email + IP, tetapi itu
+     * tidak menghentikan penyerang yang memutar email dari satu IP (tiap percobaan tetap memeriksa database dan
+     * memicu penulisan log). Angkanya longgar karena banyak pengguna sah keluar lewat SATU IP publik (NAT kantor
+     * atau kampus): puluhan orang login bersamaan tidak boleh terblokir.
+     */
+    public const LOGIN_PER_MINUTE = 30;
+
+    public const LOGIN_PER_HOUR = 300;
+
+    /**
      * The path to your application's "home" route.
      *
      * Typically, users are redirected here after authentication.
@@ -66,6 +76,14 @@ class RouteServiceProvider extends ServiceProvider
             return [
                 Limit::perMinute(self::PUBLIC_FORM_PER_MINUTE)->by('m:' . $key)->response($this->tooManyRequests(...)),
                 Limit::perHour(self::PUBLIC_FORM_PER_HOUR)->by('h:' . $key)->response($this->tooManyRequests(...)),
+            ];
+        });
+
+        // POST /login: lihat catatan LOGIN_PER_MINUTE. Key m:/h: dibedakan karena alasan yang sama dengan public-form.
+        RateLimiter::for('login', function (Request $request) {
+            return [
+                Limit::perMinute(self::LOGIN_PER_MINUTE)->by('login:m:' . $request->ip())->response($this->tooManyRequests(...)),
+                Limit::perHour(self::LOGIN_PER_HOUR)->by('login:h:' . $request->ip())->response($this->tooManyRequests(...)),
             ];
         });
 

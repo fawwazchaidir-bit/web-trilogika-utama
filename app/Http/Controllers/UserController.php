@@ -209,16 +209,10 @@ class UserController extends Controller
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
         ]);
 
-        $emailLama = $user->email;
-
         $user->name = $data['name'];
         $user->email = $data['email'];
+        // Bila email berganti, token undangan/reset yang terikat ke email lama dicabut otomatis oleh hook model User.
         $user->save();
-
-        // Token undangan terikat ke email lama: cabut agar tidak tersisa link yang menunjuk alamat yang sudah diganti.
-        if ($emailLama !== $user->email) {
-            DB::table('admin_invitation_tokens')->where('email', $emailLama)->delete();
-        }
 
         // Perubahan nama/email tercatat otomatis (log data).
         return redirect()->route('admin.user.index')->with('success', 'Data user berhasil diperbarui');

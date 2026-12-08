@@ -3,10 +3,23 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Certificate;
+use App\Models\ESertif;
+use App\Models\PesanProgram;
+use App\Models\Program;
+use App\Models\PromoCode;
+use App\Models\ReferralCode;
+use App\Models\SertifikatKompetensi;
+use App\Models\Setting;
+use App\Models\Surat;
 use App\Models\User;
+use App\Support\AuditLog;
 use App\Support\DataTableOrder;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
 
 /**
@@ -20,7 +33,7 @@ class ActivityLogController extends Controller
 
     /** Event yang dikenal, untuk dropdown filter (event lain tetap tercatat dan tampil). */
     public const EVENTS = [
-        'login', 'logout', 'login_gagal', 'login_terkunci', 'login_ditolak_suspend', 'password_direset',
+        'login', 'logout', 'login_gagal', 'login_gagal_ditekan', 'login_terkunci', 'login_ditolak_suspend', 'password_direset',
         'created', 'updated', 'deleted', 'restored',
         'user_dibuat', 'user_dihapus', 'role_diubah', 'password_diganti_admin',
         'undangan_dikirim', 'undangan_gagal_dikirim', 'undangan_link_disalin', 'undangan_diterima',
@@ -28,6 +41,35 @@ class ActivityLogController extends Controller
         'sertifikat_dipublish', 'surat_dipublish', 'export_data',
         'reset_password_dikirim', 'reset_password_gagal_dikirim', 'reset_password_link_disalin',
         'reset_password_alumni', 'reset_password_lms',
+    ];
+
+    /**
+     * Satu-satunya kunci yang boleh dikirim ke browser untuk tiap baris (sama dengan kolom tabel di view).
+     * Yajra menyerialisasi seluruh baris Activity beserta relasi yang di-eager-load (subject/causer berisi SEMUA kolom
+     * modelnya: nilai Setting, alamat KTP, no. HP, snap token, ...), jadi keluaran HARUS dibatasi lewat daftar ini.
+     * (DT_RowIndex ditambahkan Yajra sendiri setelah only(), jadi tidak perlu disebut di sini.)
+     */
+    private const RESPONSE_COLUMNS = ['created_at', 'pelaku', 'jenis', 'event', 'objek', 'ip_address', 'detail'];
+
+    /**
+     * Kolom model yang boleh dibaca untuk label objek, per model; hanya kolom ini (plus id) yang di-select, bukan seluruh
+     * model. Daftar kosong = tanpa label, hanya "Kelas #id" (PesanProgram memuat data pribadi pendaftar). Setiap model
+     * yang bisa menjadi subject log sebaiknya terdaftar di sini; yang tidak terdaftar tetap tidak dikirim ke browser
+     * (dijaga only()), tetapi dimuat penuh di server.
+     *
+     * @var array<class-string, list<string>>
+     */
+    private const SUBJECT_LABEL_COLUMNS = [
+        User::class => ['name', 'email'],
+        Program::class => ['title'],
+        PromoCode::class => ['name', 'code'],
+        ReferralCode::class => ['code'],
+        SertifikatKompetensi::class => ['no_sertifikat'],
+        ESertif::class => ['no_sertifikat'],
+        Certificate::class => ['certificate_number'],
+        Setting::class => ['key'],
+        PesanProgram::class => [],
+        Surat::class => [],
     ];
 
     public function index(Request $request)
@@ -44,11 +86,17 @@ class ActivityLogController extends Controller
 
     private function data(Request $request)
     {
-        $query = Activity::query()->with(['causer', 'subject'])->select('activity_log.*');
+        $query = Activity::query()
+            ->with([
+                'causer' => fn (MorphTo $relation) => $relation->constrain([User::class => fn ($q) => $q->select(['id', 'name', 'email'])]),
+                'subject' => fn (MorphTo $relation) => $relation->constrain($this->subjectConstraints()),
+            ])
+            ->select('activity_log.*');
 
-        return datatables()->eloquent($query)
+        $response = datatables()->eloquent($query)
             // Whitelist (bukan blacklist): hanya kolom yang tampil yang boleh dicari lewat kotak pencarian.
-            ->whitelist(['description', 'event', 'log_name', 'ip_address'])
+            // 'description' tidak tampil di tabel, jadi tidak boleh bisa dicari (tidak ada jalan mengintip isinya).
+            ->whitelist(['event', 'log_name', 'ip_address'])
             ->filter(function ($q) use ($request) {
                 $this->applyFilters($q, $request);
             }, true)
@@ -73,14 +121,57 @@ class ActivityLogController extends Controller
             ->addColumn('objek', fn ($row) => $this->subjectLabel($row))
             // 'detail' dipakai skrip halaman sebagai JSON (JSON.parse), lalu ditampilkan lewat .text(); karena itu
             // kolom ini raw (tidak di-escape HTML). 'pelaku' raw karena memuat <br>, dan isinya sudah di-escape manual.
+            // Properties disamarkan lagi saat dibaca: baris lama atau pemanggil yang ceroboh tidak boleh membocorkan PII.
             ->addColumn('detail', fn ($row) => json_encode([
                 'event' => $row->event,
                 'description' => $row->description,
-                'properties' => $row->properties,
+                'properties' => $this->maskedProperties($row),
                 'user_agent' => $row->user_agent,
             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT))
             ->rawColumns(['pelaku', 'detail'])
+            // Pagar terakhir: apa pun yang tidak ada di daftar ini (subject, causer, properties, id, ...) tidak dikirim.
+            ->only(self::RESPONSE_COLUMNS)
             ->make(true);
+
+        // Mode debug Yajra menambah SQL beserta binding dan seluruh input request ke respons; tidak untuk halaman ini.
+        if ($response instanceof JsonResponse) {
+            $payload = $response->getData(true);
+            unset($payload['queries'], $payload['input']);
+            $response->setData($payload);
+        }
+
+        return $response;
+    }
+
+    /**
+     * Properties untuk ditampilkan: kunci sensitif disamarkan, dan untuk log Setting, value hanya tampil bila kunci
+     * Setting-nya ada di daftar putih (sama dengan sisi tulis). Sisi tulis saja tidak cukup: baris dari versi awal fitur
+     * ini (yang mencatat value polos) atau yang disisipkan langsung ke tabel sudah ada di database. Kunci Setting
+     * diambil dari subject (hanya kolom id + key yang dimuat) karena log yang hanya mengubah value tidak memuat kunci.
+     *
+     * @return array<string, mixed>
+     */
+    private function maskedProperties(Activity $row): array
+    {
+        $properties = AuditLog::mask($row->properties?->toArray() ?? []);
+
+        if ($row->subject_type === Setting::class) {
+            $properties = AuditLog::maskSettingValues($properties, [$row->subject?->key]);
+        }
+
+        return $properties;
+    }
+
+    /** Subject hanya dimuat dengan id + kolom label (lihat SUBJECT_LABEL_COLUMNS). */
+    private function subjectConstraints(): array
+    {
+        $constraints = [];
+
+        foreach (self::SUBJECT_LABEL_COLUMNS as $class => $columns) {
+            $constraints[$class] = fn ($q) => $q->select(array_merge(['id'], $columns));
+        }
+
+        return $constraints;
     }
 
     private function applyFilters($q, Request $request): void
@@ -133,12 +224,35 @@ class ActivityLogController extends Controller
         }
 
         $name = class_basename($row->subject_type).' #'.$row->subject_id;
+        $columns = self::SUBJECT_LABEL_COLUMNS[$row->subject_type] ?? [];
+
+        // Model tanpa kolom label (mis. PesanProgram: data pribadi) sengaja hanya "Kelas #id".
+        if ($columns === []) {
+            return $name;
+        }
+
         $subject = $row->subject;
-        $attributes = $row->properties['attributes'] ?? $row->properties['old'] ?? [];
+        $properties = AuditLog::mask($row->properties?->toArray() ?? []);
+        // Aksi seperti user_dihapus menyimpan nama di properties sebagai 'nama' (dicoba sebelum email).
+        $fallbackColumns = $row->subject_type === User::class ? ['name', 'nama', 'email'] : $columns;
 
-        $label = $subject?->title ?? $subject?->name ?? $subject?->email
-            ?? $attributes['title'] ?? $attributes['name'] ?? $attributes['email'] ?? $row->properties['email'] ?? null;
+        $label = null;
+        foreach ($columns as $column) {
+            $label = $subject?->{$column};
+            if (filled($label)) {
+                break;
+            }
+        }
 
-        return $label ? $name.' · '.$label : $name;
+        if (blank($label)) {
+            foreach ($fallbackColumns as $column) {
+                $label = $properties['attributes'][$column] ?? $properties['old'][$column] ?? $properties[$column] ?? null;
+                if (is_string($label) && $label !== '') {
+                    break;
+                }
+            }
+        }
+
+        return is_string($label) && $label !== '' ? $name.' · '.Str::limit($label, 80) : $name;
     }
 }

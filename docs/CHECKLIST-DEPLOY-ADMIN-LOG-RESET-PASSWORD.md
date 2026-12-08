@@ -12,28 +12,207 @@ Server: cPanel, `QUEUE_CONNECTION=sync`, cron `schedule:run` aktif.
 Kode baru menulis ke tabel `activity_log` setiap ada perubahan data penting, **termasuk dari webhook Midtrans dan LMS** (perubahan
 status `PesanProgram`). Bila kode aktif lebih dulu dari migrasinya, webhook pembayaran bisa gagal 500 sampai migrasi selesai.
 
-Migrasi PR-A **aditif** (tabel baru), jadi menjalankannya lebih dulu aman untuk kode lama:
+Migrasi PR-A **aditif** (tabel baru), jadi menjalankannya lebih dulu aman untuk kode lama. Keempat migrasi **mandiri**: tidak
+membaca `config/activitylog.php`, tidak memakai kelas paket `spatie/laravel-activitylog` maupun kelas aplikasi, dan nama tabelnya
+punya cadangan literal `activity_log`. Itu yang membuat urutan di bawah bisa jalan saat server masih memakai kode, `vendor/`, dan
+config lama. (Versi sebelumnya bergantung pada `config('activitylog.table_name')`, yang bernilai kosong di saat itu, dan `migrate`
+gagal di MySQL/MariaDB dengan error 1103 `Incorrect table name ''`.)
+
+**Prasyarat**
+
+- Akun database aplikasi (yang dipakai `.env`) punya hak `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX` pada database; `DROP`
+  hanya perlu untuk rollback (A.2). Pembacaan `information_schema` (cek keberadaan kolom/indeks) tidak butuh hak tambahan. Di cPanel,
+  menambahkan user ke database dengan **ALL PRIVILEGES** sudah mencakup semuanya. Yang diuji hanya ALL PRIVILEGES; hak yang lebih
+  sempit belum diuji.
+- Di `.env`, **jangan** mengisi `ACTIVITY_LOGGER_TABLE_NAME` dan `ACTIVITY_LOGGER_DB_CONNECTION` (biarkan komentar seperti di
+  `.env.example`). Migrasi yang jalan sebelum config baru ada selalu membuat tabel `activity_log` di koneksi bawaan.
+- **Ketahui topologi dan siapkan `TRUSTED_PROXIES` sebelum deploy.** Apakah situs diakses langsung (cPanel biasa) atau di belakang
+  Cloudflare/proxy? Bila di belakang proxy, siapkan daftar IP/CIDR-nya (lihat `docs/TUGAS-DEVELOPER.md`, bagian *Syarat Deploy:
+  Reverse Proxy*). Alasannya ada di **A.1, syarat go/no-go**: batas login per IP (A.1b) menjadi senjata bagi penyerang bila IP
+  pengunjung yang terbaca salah.
+
+**Langkah**
 
 1. Backup database.
-2. `php artisan migrate:status`, lalu `php artisan migrate --pretend`: pastikan yang pending hanya empat migrasi log aktivitas
-   (`create_activity_log_table`, `add_event_column_...`, `add_batch_uuid_column_...`, `add_ip_and_user_agent_to_activity_log_table`).
-3. Unggah **hanya berkas migrasi tadi** ke `database/migrations/`, jalankan `php artisan migrate --force`, baru `git pull` /
-   unggah sisa kode dan `composer install --no-dev --optimize-autoloader` (paket baru `spatie/laravel-activitylog`).
-4. `php artisan config:clear && php artisan route:clear && php artisan view:clear` (config baru `activitylog`).
+2. Unggah **hanya keempat berkas migrasi** ke `database/migrations/`:
+   `2026_12_07_151737_create_activity_log_table.php`, `2026_12_07_151738_add_event_column_to_activity_log_table.php`,
+   `2026_12_07_151739_add_batch_uuid_column_to_activity_log_table.php`, `2026_12_07_160000_add_ip_and_user_agent_to_activity_log_table.php`.
+3. `php artisan migrate:status`: yang berstatus **Pending** hanya keempat migrasi itu. Lalu `php artisan migrate --pretend`: SQL
+   `create table` yang tampil harus menyebut tabel bernama `activity_log`. Bila nama tabelnya kosong, berhenti dan periksa berkas
+   migrasi yang terunggah (itu gejala versi lama yang bergantung pada config).
+4. `php artisan migrate --force`. Hasil yang benar: empat baris `DONE`.
+   **Bila berhenti di tengah** (koneksi putus, timeout): DDL MySQL tidak bisa dibatalkan, tetapi keempat migrasi aman diulang.
+   Cukup jalankan `php artisan migrate --force` lagi sampai empat baris selesai. Jangan menghapus tabel atau kolom secara manual.
+5. **Verifikasi pasca-migrasi** (phpMyAdmin tab SQL, atau klien `mysql`):
+
+   ```sql
+   SELECT index_name, GROUP_CONCAT(column_name ORDER BY seq_in_index) AS kolom
+   FROM information_schema.statistics
+   WHERE table_schema = DATABASE() AND table_name = 'activity_log'
+   GROUP BY index_name ORDER BY index_name;
+   ```
+
+   Harus ada enam baris: `PRIMARY` (id), `subject` (subject_type,subject_id), `causer` (causer_type,causer_id),
+   `activity_log_log_name_index` (log_name), `activity_log_causer_created_idx` (causer_id,created_at),
+   `activity_log_logname_created_idx` (log_name,created_at).
+
+   ```sql
+   SELECT column_name FROM information_schema.columns
+   WHERE table_schema = DATABASE() AND table_name = 'activity_log'
+     AND column_name IN ('event', 'batch_uuid', 'ip_address', 'user_agent');
+   ```
+
+   Harus mengembalikan empat baris. Terakhir `php artisan migrate:status`: keempat migrasi log berstatus **Ran**.
+6. Baru sesudah itu pasang sisa kode, lalu `composer install --no-dev --optimize-autoloader` (paket baru
+   `spatie/laravel-activitylog`).
+   - **Server memakai git: hapus dulu keempat berkas migrasi dari langkah 2, baru `git pull`.** Berkas yang diunggah manual itu
+     untracked di mata git, sehingga `git pull` menolak (`error: The following untracked working tree files would be overwritten by
+     merge ... Aborting`). Tidak ada data yang rusak, tetapi deploy berhenti di sini. Hapus keempat berkas itu (isinya identik dengan
+     yang akan datang dari git; migrasi tetap berstatus Ran karena yang dicatat tabel `migrations` hanya namanya):
+
+     ```bash
+     cd database/migrations && rm 2026_12_07_151737_create_activity_log_table.php \
+       2026_12_07_151738_add_event_column_to_activity_log_table.php \
+       2026_12_07_151739_add_batch_uuid_column_to_activity_log_table.php \
+       2026_12_07_160000_add_ip_and_user_agent_to_activity_log_table.php && cd ../..
+     git pull
+     ```
+
+     Alternatif: `git fetch origin && git reset --hard origin/<cabang-deploy>` (menimpa berkas bentrok tanpa perlu menghapus, tetapi
+     juga **membuang perubahan lokal di berkas terlacak**; periksa `git status` dulu). Jangan memakai `git checkout -f <commit>`: itu
+     berhasil menimpa berkas bentrok, tetapi meninggalkan HEAD terlepas (detached) sehingga `git pull` berikutnya gagal.
+     Bila kode diunggah lewat zip/FTP, cukup timpa; tidak ada yang perlu dihapus.
+   - Sesudahnya `git status` tidak boleh menampilkan berkas migrasi sebagai untracked/modified, dan `php artisan migrate:status`
+     tetap menampilkan keempat migrasi log berstatus **Ran**.
+7. `php artisan config:clear && php artisan route:clear && php artisan view:clear` (config baru `activitylog`). Langkah ini **wajib**
+   bila config pernah di-cache (`config:cache`), dan **harus menyusul langkah 6 tanpa jeda**. Config lama yang ter-cache tidak punya
+   bagian `activitylog`, sehingga selama kode baru sudah aktif dan cache belum dibersihkan, **setiap penulisan log melempar error**
+   (bukan sekadar log yang tidak lengkap). Simulasi kode baru + `bootstrap/cache/config.php` tanpa bagian `activitylog`: di SQLite,
+   menyimpan satu `Setting` gagal dengan `ErrorException: Trying to access array offset on null`; di MariaDB (simulasi review)
+   gagal dengan `QueryException 1146 Table 'activities' doesn't exist`. Setelah `config:clear` penyimpanan yang sama berhasil.
+   Karena log ditulis dari webhook Midtrans/LMS dan semua aksi admin, webhook pembayaran dan aksi admin bisa menjawab 500 sampai
+   langkah ini selesai.
+   Supaya jendela itu hilang: jalankan langkah 6 dan 7 sebagai satu rantai perintah dan, bila memungkinkan, di dalam mode
+   pemeliharaan (pengunjung dan webhook mendapat 503, bukan 500):
+
+   ```bash
+   php artisan down
+   git pull && composer install --no-dev --optimize-autoloader \
+     && php artisan config:clear && php artisan route:clear && php artisan view:clear \
+     && php artisan up
+   ```
+
+   Bila rantai berhenti di tengah, `php artisan up` memang tidak dijalankan: perbaiki penyebabnya, selesaikan sisa langkah 6-7, baru
+   `php artisan up`. Sesudah deploy, buka dashboard Midtrans dan pastikan tidak ada notifikasi pembayaran yang tertunda atau gagal
+   terkirim selama jendela deploy.
+
+**Yang sudah diuji (MariaDB 10.11.14, bukan MySQL):** (a) simulasi urutan di atas pada worktree tanpa paket dan tanpa
+`config/activitylog.php`: `migrate --force` sukses, `migrate:rollback --step=4` sukses, `migrate` lagi sukses, dan hasilnya
+identik; (b) `migrate:fresh` penuh; (c) kegagalan buatan di enam titik berbeda (setelah `CREATE TABLE`, setelah indeks pertama,
+setelah kolom `event`, `batch_uuid`, `ip_address`/`user_agent`, dan setelah indeks pertama migrasi terakhir), lalu `migrate` diulang
+dan sukses dengan skema identik; (d) skema akhir identik dengan skema migrasi versi lama, dan `SHOW CREATE TABLE` / `SHOW INDEX`
+sesuai daftar langkah 5; (e) bentrokan `git pull` pada langkah 6 direproduksi di repo git percobaan (bukan di cPanel): `git pull`
+di atas berkas migrasi yang diunggah manual berhenti dengan error di atas, sedangkan menghapus berkasnya lalu `git pull`, atau
+`git fetch` + `git reset --hard origin/<cabang>`, berhasil dan meninggalkan `git status` bersih; `git checkout -f <commit>` berhasil
+tetapi membuat HEAD terlepas; (f) risiko cache config lama pada langkah 7 (lihat di sana). **Belum diuji:** MySQL 5.7/8.0 dan hak
+akses database yang lebih sempit dari ALL PRIVILEGES.
+
+**Catatan ukuran indeks (analisis, bukan hasil uji di MySQL).** `log_name` `varchar(255)` utf8mb4 bernilai 1020 byte, dan indeks
+gabungan `(log_name, created_at)` sekitar 1025 byte. Itu muat di batas 3072 byte format baris `DYNAMIC` (bawaan MySQL 5.7 ke atas dan
+MariaDB 10.2 ke atas), tetapi melebihi batas 767 byte per kolom pada format `COMPACT` (bawaan MySQL 5.6 dan MariaDB 10.1). Di MariaDB
+10.11, tabel `COMPACT` memang menolak `varchar(255)` utf8mb4 yang diindeks (error 1709; MySQL menyebutnya error 1071). Risiko ini bukan
+hal baru: `users.email` (unique), `categories.slug`, `e_sertifs.uuid`, dan beberapa tabel lain yang sudah berjalan di produksi memakai
+kolom `varchar(255)` utf8mb4 yang diindeks, sama lebarnya dengan indeks bawaan paket (`log_name`, `subject_type`, `causer_type`).
+Karena itu kolom tidak diperkecil (skemanya tetap sama dengan bawaan paket). Bila `migrate` tetap berhenti dengan error 1071 atau
+1709, jangan dipaksa: itu berarti server memakai format `COMPACT`; laporkan versi dan format baris tabelnya.
 
 ### A.1 Setelah deploy
 
 - Login sebagai super-admin: menu **Setting → Log Aktivitas** harus muncul, dan baris `login` Anda harus tampil.
 - Login sebagai admin biasa: menu itu tidak tampil dan `/admin/activity-log` menjawab 403.
-- **Cek IP (`TRUSTED_PROXIES`):** bila situs di belakang proxy/Cloudflare, `request()->ip()` berisi IP proxy. Lihat kolom IP di
-  halaman log sehari setelah deploy; bila semua baris berisi IP yang sama, isi `TRUSTED_PROXIES` di `.env` sesuai dokumentasi hosting.
+- **SYARAT GO/NO-GO, cek IP (`TRUSTED_PROXIES`), SEGERA setelah deploy (jangan menunggu sehari):** `POST /login` dibatasi 30 per
+  menit per IP (A.1b). Bila situs di belakang proxy/Cloudflare dan `TRUSTED_PROXIES` kosong, `request()->ip()` berisi IP proxy,
+  seluruh pengunjung berbagi satu jatah, dan satu orang yang mengirim 30 percobaan login per menit bisa memblokir login semua orang.
+  Caranya: (1) login sebagai super-admin dari perangkat Anda, buka **Log Aktivitas**, dan lihat kolom IP baris `login` terbaru;
+  nilainya harus sama dengan IP publik Anda (cek di situs "what is my IP"), **bukan** IP proxy/Cloudflare; (2) ulangi dari jaringan
+  lain (mis. data seluler): IP baris barunya harus sama dengan IP publik jaringan itu. Cek (1) yang menentukan; cek (2) hanya
+  pelengkap (di belakang Cloudflare, dua jaringan bisa lewat node berbeda sehingga IP yang berbeda saja belum membuktikan apa-apa).
+  Bila salah satunya gagal, status **NO-GO**: isi
+  `TRUSTED_PROXIES` di `.env` dengan IP/CIDR proxy (jangan `*` kecuali proxy dijamin menimpa `X-Forwarded-For`), jalankan
+  `php artisan config:clear`, lalu ulangi pengecekan. Rilis belum dianggap selesai sebelum kedua cek lolos. Cek lagi sehari kemudian
+  (kolom IP tidak boleh didominasi satu alamat).
+- **Cek kebocoran (sekali):** buka halaman Log Aktivitas dengan DevTools > Network, lalu lihat respons `activity-log?...`. Tiap baris
+  hanya boleh berisi kunci `created_at`, `pelaku`, `jenis`, `event`, `objek`, `ip_address`, `detail`, `DT_RowIndex`; tidak boleh ada
+  `subject`, `causer`, atau `properties` di luar `detail`. Pastikan juga `APP_DEBUG=false` di `.env` produksi. Nilai Setting hanya
+  dicatat untuk kunci di daftar putih `AuditLog::LOGGABLE_SETTING_KEYS` (`sertifikat_pejabat_nama`, `sertifikat_pejabat_instansi`,
+  `referral_cashback_percentage`); untuk kunci lain (mis. `midtrans_server_key`, atau kunci baru yang belum didaftarkan) nilainya
+  tampil `[disembunyikan]` di kolom Detail. Menambah Setting baru yang nilainya perlu terlihat di log berarti menambahkan kuncinya
+  ke daftar itu, setelah memastikan nilainya bukan rahasia atau data pribadi. Daftar putih yang sama dipakai **saat membaca**:
+  baris log Setting yang sudah ada di tabel (mis. di staging/dev yang pernah menjalankan versi awal PR ini, yang mencatat `value`
+  polos) tetap tampil `[disembunyikan]` bila kuncinya tidak terdaftar. Itu hanya penyamaran tampilan; isi kolom `properties` di
+  database tidak berubah. Produksi tidak terdampak (tabel `activity_log` baru dibuat oleh rilis ini). Untuk lingkungan lain yang
+  databasenya pernah memuat versi awal, hapus barisnya bila nilai polosnya tidak boleh tersisa:
+  `DELETE FROM activity_log WHERE subject_type = 'App\\Models\\Setting';` (MySQL membaca `\\` sebagai satu backslash).
 - Retensi berjalan otomatis lewat cron yang sudah ada: log otentikasi 180 hari (`audit:prune-auth`), semua log 365 hari
-  (`activitylog:clean`). Cek sekali: `php artisan schedule:list`.
+  (`activitylog:clean`). Cek sekali: `php artisan schedule:list`. Baris ringkasan `login_gagal_ditekan` (lihat A.1b) berlog
+  `auth`, jadi ikut dipangkas pada 180 hari.
+
+### A.1b Batas penulisan log login gagal (anti-banjir)
+
+`login_gagal` dan `login_terkunci` bisa dipicu siapa pun tanpa login. Supaya tabel `activity_log` tidak bisa dibanjiri, jumlah
+**baris rinci** dibatasi di `config/audit.php` (kunci `login_gagal`); semua angka punya bawaan yang wajar dan **tidak wajib diisi**
+di `.env`:
+
+| Pengaturan (`.env`) | Bawaan | Arti |
+|---|---|---|
+| `AUDIT_LOGIN_GAGAL_PER_IP_PER_MENIT` | 10 | Baris rinci dari satu IP per menit (email tak dikenal atau akun non-staff) |
+| `AUDIT_LOGIN_GAGAL_GLOBAL_PER_JAM` | 500 | Total baris (rinci + ringkasan per IP) per jam, semua IP, untuk kelompok yang sama |
+| `AUDIT_LOGIN_GAGAL_STAFF_PER_IP_PER_MENIT` | 30 | Sama, untuk percobaan pada akun **admin/super-admin yang nyata** (jatah terpisah) |
+| `AUDIT_LOGIN_GAGAL_STAFF_GLOBAL_PER_JAM` | 500 | Sama, total per jam kelompok staff |
+
+- Kelompok staff dan umum punya jatah terpisah supaya banjir email acak tidak menyembunyikan serangan pada akun admin.
+- **Tidak ada percobaan yang hilang tanpa terhitung.** Di atas batas, percobaan dihitung di baris ringkasan **`login_gagal_ditekan`**
+  (halaman Log Aktivitas, filter event): satu baris **per IP per jam** yang di-update (properti `jumlah`, `periode_mulai`,
+  `periode_selesai`, `terakhir`). Bila jatah global jam itu habis (serangan dari banyak IP), sisanya masuk satu baris ringkasan
+  global per kelompok per jam (`cakupan = global`, kolom IP kosong). Jadi untuk permintaan yang berurutan, baris baru per jam paling
+  banyak batas global + 1; di bawah konkurensi tinggi angka ini kasar (lihat butir "Hitungan disimpan di cache" di bawah).
+- Baris ringkasan = tanda **ada serangan atau salah ketik massal**: lihat IP dan `jumlah`-nya. Sebelum 1 jam berlalu, nilainya terus naik.
+- Email yang dicatat paling panjang 100 karakter. Isian yang **bukan format email** (sering kali password yang salah diketik di
+  kolom email, atau berisi karakter kontrol/CR-LF/UTF-8 rusak) tidak disimpan mentah: hanya tertulis `[bukan format email, N karakter]`.
+- Hitungan disimpan di cache (`CACHE_DRIVER=file` di produksi cukup). Setelah `php artisan cache:clear` hitungan mulai dari nol
+  (jatah jam itu bisa terpakai sekali lagi); itu tidak berbahaya.
+- **Batas ini kasar, bukan batas keras.** Di driver `file`, penambahan hitungan adalah baca-ubah-tulis tanpa kunci. Bila banyak
+  percobaan login gagal tiba benar-benar bersamaan (konkurensi tinggi), sebagian hitungan saling menimpa dan baris rinci yang lolos
+  bisa beberapa kali lipat batas. Pengukuran: 8 proses PHP paralel, batas 500, yang lolos sekitar 750 sampai 2.200 baris per jam per
+  kelompok; tidak ada batas atas yang dijamin. Jumlahnya tidak ikut naik sebanding dengan jumlah percobaan (3.200 dan 24.000
+  percobaan menghasilkan angka yang sebanding), jadi tabel tetap tidak bisa dibanjiri: ribuan baris per jam per kelompok, bukan
+  ratusan ribu; `POST /login` juga dibatasi per IP (butir di bawah). Jangan membaca angka batas di tabel di atas sebagai jaminan
+  jumlah baris. Bila suatu saat perlu batas yang ketat, pakai cache yang atomik: `CACHE_DRIVER=database` (diuji: 8 proses
+  paralel, batas 500, tepat 500 yang lolos) atau `redis`, tanpa mengubah kode pembatas; atau penghitung SQL `UPDATE ... SET n = n + 1`.
+  Catatan: repo ini belum punya migrasi tabel cache. Sebelum mengganti ke `CACHE_DRIVER=database`, buat tabelnya dulu
+  (`php artisan cache:table` lalu `php artisan migrate`); bila hanya `.env` yang diganti, setiap akses cache (termasuk throttle
+  login) gagal sampai tabel itu ada.
+- Di sisi permintaan, `POST /login` dibatasi **30 per menit dan 300 per jam per IP** (limiter `login`, konstanta di
+  `RouteServiceProvider`), di atas batas lama 5 percobaan per kombinasi email + IP. Lewat batas: halaman 429 berbahasa Indonesia.
+  Pengguna sah di belakang satu NAT kantor/kampus tidak terganggu pada angka ini; bila ada lokasi dengan >30 login per menit
+  (jarang), naikkan konstanta `LOGIN_PER_MINUTE`. `POST /register` memakai limiter form publik (60 per menit, 500 per jam per IP).
+  **Semua batas per IP bergantung pada IP yang benar** (lihat A.1, syarat go/no-go `TRUSTED_PROXIES`): bila situs di belakang
+  proxy/Cloudflare dan `TRUSTED_PROXIES` belum diisi, seluruh pengunjung terlihat sebagai satu IP, sehingga mereka berbagi satu jatah
+  login (30 per menit) dan satu jatah baris rinci log, dan satu penyerang cukup untuk membuat login semua orang menjawab 429.
+  (Batas lama per kombinasi email + IP hanya bisa mengunci satu akun, bukan login semua orang.) Jalankan cek go/no-go di A.1 SEBELUM mengandalkan batas ini.
+- Pembuatan user lewat pendaftaran publik/login Google **tidak lagi** menulis baris log (barisnya sendiri di tabel `users` sudah
+  menjadi catatan). User yang dibuat admin tetap tercatat (`user_dibuat`). Webhook Midtrans/LMS dan API server-to-server hanya menulis
+  log setelah signature/API key valid, dan perubahan status pembayaran dari webhook **tetap tercatat**.
+- Setelah deploy: `php artisan config:clear` (ada `config/audit.php` baru; sudah tercakup di langkah 7 A.0). Cek sehari kemudian:
+  filter event `login_gagal_ditekan` di halaman log. Banyak baris dengan `cakupan = global` berarti ada serangan dari banyak IP,
+  atau batas global terlalu kecil untuk trafik Anda.
 
 ### A.2 Rollback
 
-Rollback kode aman. Tabel `activity_log` boleh dibiarkan (data audit). Hanya bila benar-benar perlu:
-`php artisan migrate:rollback --step=4`.
+Rollback kode aman. Tabel `activity_log` boleh dibiarkan (data audit). Hanya bila benar-benar perlu membuang tabelnya:
+`php artisan migrate:status` dulu, lalu `php artisan migrate:rollback --step=4` **hanya bila** keempat migrasi log adalah empat migrasi
+terakhir yang berstatus Ran (bila ada migrasi lain sesudahnya, mis. dari PR-B/PR-C, `--step=4` akan membatalkan migrasi yang salah).
+Rollback ini membuang seluruh data log. Diuji di MariaDB 10.11 (lihat A.0).
 
 ---
 
@@ -68,6 +247,11 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
 
 - `/admin/user` sebagai super-admin: muncul kolom **Status** (Aktif / Belum aktivasi / Ter-suspend). Admin lama harus berstatus **Aktif**.
 - Tambah user uji (role `admin`, email Anda sendiri): email "Undangan Admin Trilogika Edutama" tiba, tombol **Atur Password** membuka halaman set password, setelah itu bisa login. Hapus akun uji sesudahnya.
+- **Link undangan mati setelah password diatur (uji sekali):** undang akun uji (email Anda sendiri), JANGAN klik tombol di email. Buka
+  "Lupa Password" untuk email itu dan selesaikan reset dari email kedua. Lalu buka lagi link dari email pertama: harus tampil
+  "Link undangan ini sudah tidak berlaku" tanpa form. Hapus akun uji sesudahnya.
+- Cek jadwal: `php artisan schedule:list` memuat `auth:clear-resets invites` (harian 02:30, membersihkan token undangan kedaluwarsa;
+  butuh cron `schedule:run` yang sudah ada).
 - Suspend akun uji lain: login ditolak dengan pesan "Akun Anda dinonaktifkan. Hubungi super-admin."; sesi yang sedang terbuka terlempar pada klik berikutnya.
 - Login sebagai admin biasa: tombol Tambah User, Role, Suspend, Hapus, dan undangan **tidak tampil**; tombol Edit hanya untuk akun alumni/guest.
 
@@ -76,6 +260,21 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
 - Form **Tambah User** tidak punya field password lagi (semua role, termasuk alumni/guest, menerima undangan). Form **Edit User** juga tidak lagi bisa mengganti password; reset ada di PR-C.
 - **Hapus permanen** hanya super-admin dan hanya untuk akun yang tidak punya data: promo/referral/surat buatannya, pendaftaran alumni, data sertifikasi, atau aktivitas non-login di log. FK `created_by` bersifat `cascade`, jadi menghapus pembuat akan ikut menghapus promo/referral/surat miliknya. Untuk akun seperti itu gunakan **Suspend**.
 - Admin biasa tidak bisa lagi menghapus user atau menyunting admin/super-admin lain (sebelumnya policy mengizinkan; tombolnya memang sudah disembunyikan).
+- **Link undangan hanya hidup sampai password akun ditetapkan, lewat jalur apa pun** (link undangan itu sendiri, Lupa Password, ganti password di
+  profil, link reset dari super-admin, tinker/command). Pencabutan dipasang di model `User` (event `updated`), jadi berlaku untuk semua jalur.
+  Token undangan dan token Lupa Password atas email itu juga dicabut saat **email diganti**, akun **di-suspend**, atau akun **dihapus**.
+  Konsekuensi: setelah akun yang belum aktivasi di-suspend lalu diaktifkan kembali, super-admin harus memakai **Kirim Ulang Undangan**.
+- Form undangan menolak akun yang `password_set_at`-nya sudah terisi (balasan sama dengan token tidak valid), dan halaman link undangan yang
+  sudah mati tidak menampilkan form. Ini lapis kedua untuk perubahan yang melewati event model.
+- **Token hanya bisa dipakai sekali, juga bila dikirim bersamaan.** Dua request dengan token yang sama (link bocor ditekan pada detik yang sama dengan
+  pemiliknya) dulu bisa sama-sama berhasil dan password terakhir menang. Sekarang pemakaian token berjalan dalam satu transaksi: baris akun dikunci,
+  lalu token diambil lewat satu `DELETE` yang hasilnya diperiksa. Berlaku untuk link undangan dan link Lupa Password. Diuji dengan 6 request
+  serentak ke MariaDB: tepat 1 yang berhasil.
+- **Batasan yang diketahui:** `password_set_at` kosong berarti pemilik belum pernah memilih password sendiri. Akun yang mendaftar sendiri sudah
+  diisi saat mendaftar. Akun alumni yang dibuat sistem dengan password acak, dan akun yang hanya pernah masuk lewat Google (tanpa password), tetap kosong:
+  bila dinaikkan jadi admin mereka tampil **Belum aktivasi** dan bisa dibuatkan link undangan, itu disengaja karena memang belum punya password pilihan sendiri.
+- **Catatan operasional:** mengubah password lewat SQL mentah / query builder (`UPDATE users SET password = ...`) TIDAK memicu event model. Bila
+  terpaksa, isi juga `password_set_at` dan hapus barisnya: `DELETE FROM admin_invitation_tokens WHERE email = '...'` (juga `password_reset_tokens`).
 - Akun ter-suspend dicek di setiap request web (middleware `EnsureUserIsActive` di grup `web`): berlaku untuk admin, alumni, login Google, dan "ingat saya". Token API (Sanctum) dicabut saat suspend.
 
 ### B.4 Rollback
