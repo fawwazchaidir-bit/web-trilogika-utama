@@ -91,7 +91,42 @@ Karena itu kolom tidak diperkecil (skemanya tetap sama dengan bawaan paket). Bil
   `subject`, `causer`, atau `properties` di luar `detail`. Pastikan juga `APP_DEBUG=false` di `.env` produksi. Nilai Setting yang
   kuncinya sensitif (mis. `midtrans_server_key`) tampil `[disembunyikan]` di kolom Detail.
 - Retensi berjalan otomatis lewat cron yang sudah ada: log otentikasi 180 hari (`audit:prune-auth`), semua log 365 hari
-  (`activitylog:clean`). Cek sekali: `php artisan schedule:list`.
+  (`activitylog:clean`). Cek sekali: `php artisan schedule:list`. Baris ringkasan `login_gagal_ditekan` (lihat A.1b) berlog
+  `auth`, jadi ikut dipangkas pada 180 hari.
+
+### A.1b Batas penulisan log login gagal (anti-banjir)
+
+`login_gagal` dan `login_terkunci` bisa dipicu siapa pun tanpa login. Supaya tabel `activity_log` tidak bisa dibanjiri, jumlah
+**baris rinci** dibatasi di `config/audit.php` (kunci `login_gagal`); semua angka punya bawaan yang wajar dan **tidak wajib diisi**
+di `.env`:
+
+| Pengaturan (`.env`) | Bawaan | Arti |
+|---|---|---|
+| `AUDIT_LOGIN_GAGAL_PER_IP_PER_MENIT` | 10 | Baris rinci dari satu IP per menit (email tak dikenal atau akun non-staff) |
+| `AUDIT_LOGIN_GAGAL_GLOBAL_PER_JAM` | 500 | Total baris (rinci + ringkasan per IP) per jam, semua IP, untuk kelompok yang sama |
+| `AUDIT_LOGIN_GAGAL_STAFF_PER_IP_PER_MENIT` | 30 | Sama, untuk percobaan pada akun **admin/super-admin yang nyata** (jatah terpisah) |
+| `AUDIT_LOGIN_GAGAL_STAFF_GLOBAL_PER_JAM` | 500 | Sama, total per jam kelompok staff |
+
+- Kelompok staff dan umum punya jatah terpisah supaya banjir email acak tidak menyembunyikan serangan pada akun admin.
+- **Tidak ada percobaan yang hilang tanpa terhitung.** Di atas batas, percobaan dihitung di baris ringkasan **`login_gagal_ditekan`**
+  (halaman Log Aktivitas, filter event): satu baris **per IP per jam** yang di-update (properti `jumlah`, `periode_mulai`,
+  `periode_selesai`, `terakhir`). Bila jatah global jam itu habis (serangan dari banyak IP), sisanya masuk satu baris ringkasan
+  global per kelompok per jam (`cakupan = global`, kolom IP kosong). Jadi baris baru per jam paling banyak batas global + 1.
+- Baris ringkasan = tanda **ada serangan atau salah ketik massal**: lihat IP dan `jumlah`-nya. Sebelum 1 jam berlalu, nilainya terus naik.
+- Email yang dicatat dipotong 100 karakter dan dibersihkan dari karakter kontrol. Isian yang **bukan format email** (sering kali
+  password yang salah diketik di kolom email) tidak disimpan: hanya tertulis `[bukan format email, N karakter]`.
+- Hitungan disimpan di cache (`CACHE_DRIVER=file` di produksi cukup). Setelah `php artisan cache:clear` hitungan mulai dari nol
+  (jatah jam itu bisa terpakai sekali lagi); itu tidak berbahaya.
+- Di sisi permintaan, `POST /login` dibatasi **30 per menit dan 300 per jam per IP** (limiter `login`, konstanta di
+  `RouteServiceProvider`), di atas batas lama 5 percobaan per kombinasi email + IP. Lewat batas: halaman 429 berbahasa Indonesia.
+  Pengguna sah di belakang satu NAT kantor/kampus tidak terganggu pada angka ini; bila ada lokasi dengan >30 login per menit
+  (jarang), naikkan konstanta `LOGIN_PER_MINUTE`. `POST /register` memakai limiter form publik (60 per menit, 500 per jam per IP).
+- Pembuatan user lewat pendaftaran publik/login Google **tidak lagi** menulis baris log (barisnya sendiri di tabel `users` sudah
+  menjadi catatan). User yang dibuat admin tetap tercatat (`user_dibuat`). Webhook Midtrans/LMS dan API server-to-server hanya menulis
+  log setelah signature/API key valid, dan perubahan status pembayaran dari webhook **tetap tercatat**.
+- Setelah deploy: `php artisan config:clear` (ada `config/audit.php` baru; sudah tercakup di langkah 7 A.0). Cek sehari kemudian:
+  filter event `login_gagal_ditekan` di halaman log. Banyak baris dengan `cakupan = global` berarti ada serangan dari banyak IP,
+  atau batas global terlalu kecil untuk trafik Anda.
 
 ### A.2 Rollback
 
