@@ -83,15 +83,18 @@ class CheckoutController extends Controller
 
     public function pay($uuid)
     {
-        $pesanProgram = PesanProgram::where('uuid', $uuid)->first();
+        $pesanProgram = PesanProgram::with('program')->where('uuid', $uuid)->first();
 
         if (! $pesanProgram) {
             abort(404, 'Data pembayaran tidak ditemukan.');
         }
 
-        $program = Program::where('id', $pesanProgram->id_program)->first();
+        // Relasi program memuat program yang sudah dihapus (withTrashed): pendaftar yang sudah
+        // bayar tetap bisa membuka halamannya walau program kemudian dihapus admin. Pesanan yang
+        // belum lunas tetap 404 untuk program terhapus (program itu sudah tidak dijual).
+        $program = $pesanProgram->program;
 
-        if (! $program) {
+        if (! $program || ($program->trashed() && ! in_array($pesanProgram->status, MidtransPaymentService::PAID_STATUSES, true))) {
             abort(404, 'Program tidak ditemukan.');
         }
 
