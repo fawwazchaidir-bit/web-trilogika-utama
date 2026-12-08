@@ -139,9 +139,10 @@ class User extends Authenticatable
     }
 
     /**
-     * Akun yang sudah dipakai sebagai pembuat/pemilik data tidak boleh dihapus permanen:
-     * FK created_by bersifat cascade, jadi menghapus user ikut menghapus promo, referral, dan surat
-     * miliknya. Aktivitas non-auth di log aktivitas juga dihitung (jejak audit yang tidak boleh yatim).
+     * Akun yang sudah dipakai sebagai pembuat/pemilik data tidak boleh dihapus permanen: FK created_by memang
+     * SET NULL (promo, referral, dan surat tidak ikut terhapus), tetapi riwayatnya jadi yatim tanpa pembuat.
+     * Aktivitas non-auth di log aktivitas juga dihitung (jejak audit yang tidak boleh yatim). Kaitan tanpa FK
+     * (order lewat email, sertifikat lewat peserta) dicek terpisah oleh DataTerkaitAkun::ada().
      * Untuk akun seperti ini gunakan Suspend.
      */
     public function hasTransactionalData(): bool

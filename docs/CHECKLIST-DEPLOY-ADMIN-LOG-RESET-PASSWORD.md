@@ -326,7 +326,11 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
 ### B.3 Perubahan perilaku yang perlu diketahui tim
 
 - Form **Tambah User** tidak punya field password lagi (semua role, termasuk alumni/guest, menerima undangan). Form **Edit User** juga tidak lagi bisa mengganti password; reset ada di PR-C.
-- **Hapus permanen** hanya super-admin dan hanya untuk akun yang tidak punya data: promo/referral/surat buatannya, pendaftaran alumni, data sertifikasi, atau aktivitas non-login di log. FK `created_by` bersifat `cascade`, jadi menghapus pembuat akan ikut menghapus promo/referral/surat miliknya. Untuk akun seperti itu gunakan **Suspend**.
+- **Hapus permanen** hanya super-admin dan hanya untuk akun yang tidak punya data terkait. Ditolak bila `User::hasTransactionalData()` (promo/referral/surat buatannya,
+  pendaftaran alumni, data sertifikasi, atau aktivitas non-login di log) **atau** `DataTerkaitAkun::ada()` (order yang cocok lewat email, sertifikat lewat data peserta,
+  dst.; kontrak T1 dari main). Penolakan dijawab **HTTP 409** `{"message": "Akun ini punya data terkait. Gunakan fitur Suspend."}` (bukan 422); penolakan super-admin
+  aktif terakhir tetap 422. Pemeriksaan dan penghapusan satu transaksi dengan kunci baris super-admin; log `user_dihapus` hanya ditulis bila semua pemeriksaan lolos.
+  FK `created_by` kini `SET NULL` (migrasi T1), jadi menghapus pembuat tidak lagi ikut menghapus promo/referral/surat; guard di atas tetap berlaku. Untuk akun seperti itu gunakan **Suspend**.
 - Admin biasa tidak bisa lagi menghapus user atau menyunting admin/super-admin lain (sebelumnya policy mengizinkan; tombolnya memang sudah disembunyikan).
 - **Link undangan hanya hidup sampai password akun ditetapkan, lewat jalur apa pun** (link undangan itu sendiri, Lupa Password, ganti password di
   profil, link reset dari super-admin, tinker/command). Pencabutan dipasang di model `User` (event `updated`), jadi berlaku untuk semua jalur.

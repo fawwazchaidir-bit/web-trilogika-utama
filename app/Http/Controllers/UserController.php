@@ -229,7 +229,8 @@ class UserController extends Controller
 
     /**
      * Hapus permanen: hanya super-admin, bukan diri sendiri, bukan super-admin aktif terakhir,
-     * dan hanya untuk akun TANPA data transaksi/riwayat (selebihnya: gunakan Suspend).
+     * dan hanya untuk akun TANPA data transaksi/riwayat/data terkait (selebihnya: gunakan Suspend).
+     * Penolakan karena data terkait dijawab 409 (kontrak T1); super-admin terakhir 422.
      */
     public function destroy(Request $request, User $user)
     {
