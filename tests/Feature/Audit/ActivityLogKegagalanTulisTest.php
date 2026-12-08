@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\Handler;
+use App\Exceptions\JejakAktivitasTidakTerbacaException;
 use App\Models\ESertif;
 use App\Models\PesanProgram;
 use App\Models\Peserta;
@@ -319,12 +320,16 @@ test('admin mengubah nama user lewat form kelola user tetap berhasil walau log g
         ->and($penangkap->laporan)->not->toBe([]);
 })->with('cara log gagal');
 
-test('menghapus user tetap berhasil (JSON 200) walau log gagal', function (string $mode) {
+// Hapus permanen dua sisi: gagal MENULIS log tidak menggagalkan aksi (kontrak PR-A), tetapi gagal MEMBACA log
+// (pengaman hasTransactionalData) menolak aksinya: hapus tidak bisa dibatalkan, jadi log yang tidak terbaca tidak
+// boleh dianggap "tidak ada jejak" (fail-closed, audit putaran 2 temuan hapus fail-open). Dulu satu tes ini
+// menegaskan 200 untuk kedua cara log rusak; mode 'tabel' kini 503 karena pengamannya ikut tidak bisa membaca.
+test('menghapus user tetap berhasil (JSON 200) walau PENULISAN log gagal', function () {
     $target = User::factory()->create(['email' => 'target-hapus@example.test']);
     $target->assignRole('guest');
     $this->actingAs($this->super);
     $penangkap = tangkapLaporan();
-    rusakkanLog($mode);
+    rusakkanLog('hook');
 
     $this->deleteJson(route('admin.user.destroy', $target))
         ->assertOk()
@@ -332,7 +337,22 @@ test('menghapus user tetap berhasil (JSON 200) walau log gagal', function (strin
 
     expect(User::find($target->id))->toBeNull()
         ->and($penangkap->laporan)->not->toBe([]);
-})->with('cara log gagal');
+});
+
+test('menghapus user ditolak 503 bila log tidak bisa DIBACA, akun tetap ada, dan kegagalannya dilaporkan', function () {
+    $target = User::factory()->create(['email' => 'target-hapus@example.test']);
+    $target->assignRole('guest');
+    $this->actingAs($this->super);
+    $penangkap = tangkapLaporan();
+    rusakkanLog('tabel');
+
+    $this->deleteJson(route('admin.user.destroy', $target))
+        ->assertStatus(503)
+        ->assertExactJson(['message' => JejakAktivitasTidakTerbacaException::PESAN]);
+
+    expect(User::find($target->id))->not->toBeNull()
+        ->and($penangkap->laporan)->not->toBe([]);
+});
 
 test('mengubah role user tetap berhasil walau log gagal', function (string $mode) {
     $this->actingAs($this->super);
