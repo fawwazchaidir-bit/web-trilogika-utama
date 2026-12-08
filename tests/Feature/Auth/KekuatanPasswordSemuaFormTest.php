@@ -280,6 +280,8 @@ test('daftar password umum menolak pola kata umum + angka/simbol di belakang, ap
     'leetspeak brand + tahun' => ['Tr1l0g1k42026'],
     'leetspeak welcome dengan 0 dan 3 di ujung' => ['Welc0m3'],
     'leetspeak letmein dengan 3 dan 1' => ['L3tm31n!'],
+    'leetspeak angka 1 sebagai l' => ['We1come2026'],
+    'leetspeak angka 1 sebagai l di awal' => ['1etmein99'],
     'nama peran + angka berurutan' => ['Alumni123'],
     'nama peran + tahun' => ['Alumni2026'],
     'nama peran kapital semua + tahun' => ['ALUMNI2026'],
