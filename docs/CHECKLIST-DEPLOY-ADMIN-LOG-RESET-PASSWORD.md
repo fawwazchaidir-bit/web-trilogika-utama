@@ -63,8 +63,27 @@ gagal di MySQL/MariaDB dengan error 1103 `Incorrect table name ''`.)
    ```
 
    Harus mengembalikan empat baris. Terakhir `php artisan migrate:status`: keempat migrasi log berstatus **Ran**.
-6. Baru sesudah itu `git pull` / unggah sisa kode, lalu `composer install --no-dev --optimize-autoloader` (paket baru
+6. Baru sesudah itu pasang sisa kode, lalu `composer install --no-dev --optimize-autoloader` (paket baru
    `spatie/laravel-activitylog`).
+   - **Server memakai git: hapus dulu keempat berkas migrasi dari langkah 2, baru `git pull`.** Berkas yang diunggah manual itu
+     untracked di mata git, sehingga `git pull` menolak (`error: The following untracked working tree files would be overwritten by
+     merge ... Aborting`). Tidak ada data yang rusak, tetapi deploy berhenti di sini. Hapus keempat berkas itu (isinya identik dengan
+     yang akan datang dari git; migrasi tetap berstatus Ran karena yang dicatat tabel `migrations` hanya namanya):
+
+     ```bash
+     cd database/migrations && rm 2026_12_07_151737_create_activity_log_table.php \
+       2026_12_07_151738_add_event_column_to_activity_log_table.php \
+       2026_12_07_151739_add_batch_uuid_column_to_activity_log_table.php \
+       2026_12_07_160000_add_ip_and_user_agent_to_activity_log_table.php && cd ../..
+     git pull
+     ```
+
+     Alternatif: `git fetch origin && git reset --hard origin/<cabang-deploy>` (menimpa berkas bentrok tanpa perlu menghapus, tetapi
+     juga **membuang perubahan lokal di berkas terlacak**; periksa `git status` dulu). Jangan memakai `git checkout -f <commit>`: itu
+     berhasil menimpa berkas bentrok, tetapi meninggalkan HEAD terlepas (detached) sehingga `git pull` berikutnya gagal.
+     Bila kode diunggah lewat zip/FTP, cukup timpa; tidak ada yang perlu dihapus.
+   - Sesudahnya `git status` tidak boleh menampilkan berkas migrasi sebagai untracked/modified, dan `php artisan migrate:status`
+     tetap menampilkan keempat migrasi log berstatus **Ran**.
 7. `php artisan config:clear && php artisan route:clear && php artisan view:clear` (config baru `activitylog`). Langkah ini **wajib**
    bila config pernah di-cache (`config:cache`): config lama yang ter-cache tidak punya bagian `activitylog`, sehingga log tidak tercatat dengan benar.
 
@@ -73,7 +92,11 @@ gagal di MySQL/MariaDB dengan error 1103 `Incorrect table name ''`.)
 identik; (b) `migrate:fresh` penuh; (c) kegagalan buatan di enam titik berbeda (setelah `CREATE TABLE`, setelah indeks pertama,
 setelah kolom `event`, `batch_uuid`, `ip_address`/`user_agent`, dan setelah indeks pertama migrasi terakhir), lalu `migrate` diulang
 dan sukses dengan skema identik; (d) skema akhir identik dengan skema migrasi versi lama, dan `SHOW CREATE TABLE` / `SHOW INDEX`
-sesuai daftar langkah 5. **Belum diuji:** MySQL 5.7/8.0 dan hak akses database yang lebih sempit dari ALL PRIVILEGES.
+sesuai daftar langkah 5; (e) bentrokan `git pull` pada langkah 6 direproduksi di repo git percobaan (bukan di cPanel): `git pull`
+di atas berkas migrasi yang diunggah manual berhenti dengan error di atas, sedangkan menghapus berkasnya lalu `git pull`, atau
+`git fetch` + `git reset --hard origin/<cabang>`, berhasil dan meninggalkan `git status` bersih; `git checkout -f <commit>` berhasil
+tetapi membuat HEAD terlepas. **Belum diuji:** MySQL 5.7/8.0 dan hak
+akses database yang lebih sempit dari ALL PRIVILEGES.
 
 **Catatan ukuran indeks (analisis, bukan hasil uji di MySQL).** `log_name` `varchar(255)` utf8mb4 bernilai 1020 byte, dan indeks
 gabungan `(log_name, created_at)` sekitar 1025 byte. Itu muat di batas 3072 byte format baris `DYNAMIC` (bawaan MySQL 5.7 ke atas dan
