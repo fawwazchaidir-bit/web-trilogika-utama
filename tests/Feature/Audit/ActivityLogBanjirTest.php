@@ -171,11 +171,12 @@ test('hitungan per IP dan global tidak menghalangi login gagal jam berikutnya', 
 test('email 1 MB atau berisi karakter kontrol disimpan terpotong dan aman', function () {
     banjirGagal(str_repeat('a', 1_000_000).'@example.test');
     banjirGagal("adm\x00in\x1b[31m\r\n@example.test");
+    banjirGagal("admin@example.test\r\n2026-12-07 login berhasil: super@example.test"); // memalsukan baris log
     banjirGagal("\xC3\x28rusak@example.test"); // UTF-8 tidak valid: tidak boleh membuat insert JSON gagal
     banjirGagal(str_repeat('x', 60).'@'.str_repeat('y', 63).'.'.str_repeat('z', 63).'.com'); // format sah tetapi panjang
 
     $rows = Activity::where('event', 'login_gagal')->get();
-    expect($rows)->toHaveCount(4);
+    expect($rows)->toHaveCount(5);
 
     foreach ($rows as $row) {
         $email = $row->properties['email'];
@@ -270,6 +271,30 @@ test('login_terkunci berulang dari satu IP hanya menulis satu baris, sisanya dir
     expect(Activity::where('event', 'login_terkunci')->count())->toBe(1)
         ->and(Activity::where('event', 'login_gagal_ditekan')->count())->toBe(1)
         ->and((int) Activity::where('event', 'login_gagal_ditekan')->first()->properties['jumlah'])->toBe(29);
+});
+
+test('login_terkunci dari banyak akun staff atau banyak IP tetap dibatasi jatah staff', function () {
+    // Dedupe per akun + IP tidak cukup: banyak akun dari satu IP, atau satu akun dari banyak IP.
+    foreach (range(1, 12) as $i) {
+        $staf = User::factory()->create(['email' => "staf-{$i}@example.test"]);
+        $staf->assignRole('admin');
+        banjirDariIp('203.0.113.9');
+        event(new Lockout(Request::create('/login', 'POST', ['email' => $staf->email])));
+    }
+
+    expect(Activity::where('event', 'login_terkunci')->count())->toBe(10) // staff_per_ip_per_menit
+        ->and(banjirTotalTerhitung() - Activity::where('event', 'login_gagal')->count())->toBe(2);
+
+    Activity::query()->delete();
+    Cache::flush();
+
+    foreach (range(1, 100) as $i) {
+        banjirDariIp('10.6.0.'.$i);
+        event(new Lockout(Request::create('/login', 'POST', ['email' => $this->admin->email])));
+    }
+
+    expect(Activity::where('event', 'login_terkunci')->count())->toBe(40) // staff_global_per_jam
+        ->and(Activity::where('event', 'login_gagal_ditekan')->count())->toBe(1);
 });
 
 test('batas bawaan yang dikirim ke produksi wajar', function () {

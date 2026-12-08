@@ -92,27 +92,27 @@ final class AuthLogLimiter
     }
 
     /**
-     * Email untuk disimpan di log: hanya yang berformat email, tanpa karakter kontrol, dan paling panjang
-     * email_max_panjang. Selain itu (sering kali password yang salah diketik di kolom email) TIDAK disimpan mentah:
-     * hanya penanda "[bukan format email, N karakter]".
+     * Email untuk disimpan di log: hanya yang berformat email dan paling panjang email_max_panjang. Selain itu
+     * (sering kali password yang salah diketik di kolom email, atau string raksasa) TIDAK disimpan mentah: hanya
+     * penanda "[bukan format email, N karakter]".
+     *
+     * filter_var(FILTER_VALIDATE_EMAIL) hanya meloloskan ASCII polos, jadi karakter kontrol (null, escape, CR/LF) dan
+     * UTF-8 rusak otomatis jatuh ke penanda. Itu yang menjaga baris log tidak bisa dipalsukan dan json_encode
+     * kolom properties tidak gagal; penandanya sendiri ASCII.
      */
     public static function emailUntukLog(mixed $mentah): string
     {
         $maks = max(10, (int) config('audit.login_gagal.email_max_panjang', 100));
 
-        // Nilai non-string tidak mungkin email; UTF-8 rusak dibersihkan dulu karena json_encode kolom properties akan gagal.
-        $teks = is_string($mentah) ? mb_scrub($mentah, 'UTF-8') : '';
-        $panjangAsli = mb_strlen($teks, 'UTF-8');
+        $teks = is_string($mentah) ? $mentah : '';
+        $bersih = trim($teks);
 
-        // Karakter kontrol/format (null, escape, CR/LF, zero-width) dibuang: baris log tidak boleh dipalsukan lewat email.
-        // Email sah tidak mungkin sepanjang itu; jangan memproses string besar lebih jauh.
-        $bersih = strlen($teks) > 2048 ? '' : trim((string) preg_replace('/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/u', '', $teks));
-
+        // Email sah paling panjang 254 karakter; string yang lebih panjang tidak perlu diperiksa lebih jauh.
         if ($bersih === '' || strlen($bersih) > 254 || filter_var($bersih, FILTER_VALIDATE_EMAIL) === false) {
-            return '[bukan format email, '.$panjangAsli.' karakter]';
+            return '[bukan format email, '.mb_strlen($teks, 'UTF-8').' karakter]';
         }
 
-        return mb_strlen($bersih, 'UTF-8') > $maks ? mb_substr($bersih, 0, $maks - 1, 'UTF-8').'…' : $bersih;
+        return strlen($bersih) > $maks ? substr($bersih, 0, $maks - 1).'…' : $bersih;
     }
 
     private static function ringkasGlobal(string $kelompok, Carbon $sekarang): void
