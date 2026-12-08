@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Support\PesanFormAdmin;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\Rule;
 
 /**
  * Dasar form program admin (tambah dan ubah): aturan yang sama di kedua form dan
@@ -32,6 +34,18 @@ abstract class ProgramRequest extends FormRequest
     }
 
     /**
+     * Pesan Indonesia untuk sampul yang bermasalah (terlalu besar, format salah) dan link kembar.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return PesanFormAdmin::gambar() + [
+            'link.unique' => 'Link sudah dipakai program lain (termasuk program yang sudah dihapus). Pakai link yang berbeda.',
+        ];
+    }
+
+    /**
      * Aturan bersama; hanya gambar sampul yang berbeda (wajib saat tambah, opsional saat ubah).
      *
      * @return array<string, mixed>
@@ -56,7 +70,9 @@ abstract class ProgramRequest extends FormRequest
             'content_images.*' => 'nullable|string',
             'image' => $imageRule,
             'rundown' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
-            'link' => 'nullable|string|max:255',
+            // Kolom programs.link unique dan barisnya ikut yang sudah dihapus (soft delete): tanpa aturan ini
+            // link kembar lolos validasi lalu simpan gagal 500. Program yang sedang diubah dikecualikan.
+            'link' => ['nullable', 'string', 'max:255', Rule::unique('programs', 'link')->ignore($this->route()?->parameter('program'))],
             'status' => 'required',
             'tipe_pelaksanaan' => 'nullable|in:online,offline,hybrid',
             'harga_dp' => 'required|numeric|min:0|lte:harga',

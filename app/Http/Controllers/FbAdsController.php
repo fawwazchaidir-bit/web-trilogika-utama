@@ -29,7 +29,7 @@ class FbAdsController extends Controller
                     ';
                 })
                 ->addColumn('image', function ($row) {
-                    return '<img src="' . asset('storage/fbadds/' . $row->image) . '" width="100" height="100" alt="Image">';
+                    return '<img src="' . e(asset('image/fbadds/' . $row->image)) . '" width="100" height="100" alt="Image">';
                 })
                 ->addColumn('pixels', function ($row) {
                     return $row->pixels; // Menampilkan pixel_id yang disimpan di kolom pixels
@@ -155,9 +155,12 @@ class FbAdsController extends Controller
     public function destroy(FbAds $fbAd)
     {
         try {
-            // Menghapus gambar dari storage
-            if (Storage::exists('public/image/fbadds/' . $fbAd->image)) {
-                Storage::delete('public/image/fbadds/' . $fbAd->image);
+            // Menghapus file gambar (disimpan di public/image/fbadds saat tambah/ubah). basename() menutup
+            // kemungkinan path traversal bila kolom image berisi path, dan is_file() mencegah unlink folder
+            // saat kolom image kosong.
+            $gambar = $fbAd->image ? public_path('image/fbadds/' . basename($fbAd->image)) : null;
+            if ($gambar && is_file($gambar)) {
+                unlink($gambar);
             }
 
             // Menghapus record FbAd
