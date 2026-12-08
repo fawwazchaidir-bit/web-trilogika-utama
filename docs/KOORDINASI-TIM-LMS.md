@@ -126,3 +126,65 @@ Format laporan:
 | LMS belum bisa kirim `course_id` dalam waktu dekat | Merge #45 tetap aman (tidak lagi 500). Minta developer menyimpan `lms_course_id` saat program cocok lewat judul (temuan #45 di `AUDIT-PR-39-50.md`) |
 | URL login berbeda dari domain API | Tambah variabel `.env` `LMS_LOGIN_URL` (perubahan kecil di #49) |
 | Semua OK | Merge #45 dan #49. Deploy **bersamaan** dengan perubahan LMS (bila ada) |
+
+---
+
+## Hasil konfirmasi Tim LMS (8 Des 2026) dan tindak lanjut
+
+### Ringkasan jawaban LMS
+| # | Jawaban LMS | Dampak ke website |
+|---|---|---|
+| 1 | Tidak ada LMS di produksi yang memanggil `/api/lms/certificates` | **#45 aman di-merge.** Kode status baru tidak memengaruhi siapa pun. |
+| 2 | Pengirim webhook LMS lama masih mengirim secret mentah, sehingga ditolak 401 oleh website (HMAC). Patch LMS PR #5 siap. | **Sinkron kursus LMS → website saat ini kemungkinan putus** (sejak HMAC live). Perlu aktivasi bersamaan, lihat T-1. |
+| 3 | Login peserta di `{domain}/login`; `/` adalah landing page | #49 perlu menambahkan `/login` (T-2) |
+| 4 | Email atur/reset password dikirim setelah respons. `enroll`: 200/401/422/500. `reset-password`: 200/401/422/429/500. `/courses/{id}` akan berhenti mengirim `content` lesson. | Pesan admin disesuaikan (T-3). **Website tidak membaca `content` lesson** (dicek di kode), jadi aman. |
+| 5 | LMS lama (sebelum 27 Feb 2026) mengirim `credentials` berisi password plaintext. Website masih membacanya. | **Benar** (dicek di kode). Hapus kode itu dan bersihkan salinan di sesi (T-4) |
+
+### Tindak lanjut developer
+
+**T-1. Aktivasi webhook HMAC (bersamaan dengan LMS PR #5). Prioritas tinggi, sinkron kursus sedang putus.**
+1. Buat secret baru di server website: `openssl rand -hex 32`.
+2. Isi `LMS_WEBHOOK_SECRET` di `.env` produksi website, lalu `php artisan config:clear`.
+3. Serahkan nilai yang **sama** ke tim LMS untuk `WEB_UTAMA_WEBHOOK_SECRET` lewat jalur aman: password manager bersama atau tautan sekali-buka. **Jangan** lewat WhatsApp/email biasa.
+4. Pastikan jam kedua server sinkron (NTP); toleransi website 300 detik.
+5. Tim LMS men-deploy PR #5 dan menjalankan `php artisan courses:sync-to-main`.
+6. Cek di website: program hasil sinkron terbarui, dan `storage/logs` tidak berisi 401 webhook baru.
+
+**T-2. #49: URL login LMS ditambah `/login` (sebelum merge #49).**
+- `LmsService::loginUrl()` mengembalikan `{skema}://{host}[:port]/login`.
+- Tambahkan `LMS_LOGIN_URL` (opsional) di `.env.example` + `config/services.php`. Bila terisi, nilainya dipakai apa adanya. Ini berguna kalau hosting LMS kelak berbeda dari domain API.
+- Sesuaikan test `loginUrl`.
+
+**T-3. Pesan admin enroll/reset password LMS.**
+- Sukses (200): ganti "Password berhasil direset" menjadi **"Permintaan berhasil. Tautan atur password dikirim ke email peserta (bisa butuh beberapa menit)."** Teks lama terdengar seperti email sudah pasti sampai.
+- `reset-password` 429: tampilkan "Terlalu sering meminta reset untuk peserta ini. Coba lagi beberapa menit lagi." (bukan pesan error umum).
+
+**T-4. Hapus pembacaan `credentials` plaintext dari respons LMS. Prioritas tinggi (keamanan).**
+- **Lokasi:**
+  - `app/Http/Controllers/Admin/EnrollmentController.php:57-63` dan `:86-91` (`->with('credentials', ...)`);
+  - `resources/views/enrollment/index.blade.php:17-45` (menampilkan email + password dan tombol "Copy Semua").
+- **Ubah:**
+  - Jangan pernah membaca `data.credentials`.
+  - Pakai `data.is_new_user`. Bila `true`, tampilkan "Akun LMS baru dibuat; tautan atur password dikirim ke email peserta". Bila `false`, tampilkan "Peserta sudah punya akun LMS dan sudah didaftarkan ke kursus".
+  - Blok kredensial dan teks "Copy Semua" yang memuat password dihapus. "Copy Semua" cukup berisi URL login (T-2) + email.
+- **Kerjakan di atas #39** (atau setelah #39 merge), karena #39 menyentuh `EnrollmentController` yang sama (`AuditLog`).
+- **Bersihkan salinan lama di server** (sekali, setelah deploy):
+  - Sesi: `grep -l 'credentials' storage/framework/sessions/* | xargs -r rm`. Hanya admin yang sesinya berisi kredensial yang perlu login ulang.
+  - Log: `grep -n '"password"' storage/logs/*.log` harus kosong. Kode saat ini hanya mencatat email saat sukses dan body respons saat gagal.
+- **Test:**
+  - Respons LMS palsu yang masih berisi `credentials` → halaman enrollment **tidak** memuat password.
+  - `is_new_user` true/false menampilkan pesan yang sesuai.
+
+### Jawaban untuk Tim LMS (siap kirim)
+
+> Terima kasih atas konfirmasinya. Jawaban kami:
+>
+> **(a) Secret webhook:** kami buatkan secret baru, diisi di `LMS_WEBHOOK_SECRET` produksi website, dan diserahkan ke tim LMS lewat [password manager / tautan sekali-buka] pada [tanggal, jam]. Mohon PR #5 dideploy di jam yang sama, lalu jalankan `php artisan courses:sync-to-main` dan kabari hasilnya.
+>
+> **(b) URL LMS:** `LMS_API_URL` produksi website = `[isi dari .env produksi]`. Kami setuju menambahkan `/login`. Mohon konfirmasi domain final dari hosting (`https://lms.trilogikaedutama.id`?).
+>
+> **(c) `content` lesson:** website **tidak** membaca `content` lesson. Website hanya memanggil `/enroll`, `/reset-password`, dan `/courses` (daftar), dan dari webhook hanya memakai `description`. PR LMS #4 aman di-merge.
+>
+> **(5) `credentials`:** benar, website masih membacanya. Kami hapus dan ganti dengan `is_new_user`, serta membersihkan sisa di sesi server.
+>
+> Fawwaz Chaidir, CEO Trilogika Edutama
