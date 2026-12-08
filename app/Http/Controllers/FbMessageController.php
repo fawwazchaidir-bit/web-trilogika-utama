@@ -119,7 +119,7 @@ class FbMessageController extends Controller
     }
 
     public function updateStatus($id){
-        $fbMessage = FbMessage::find($id);
+        $fbMessage = FbMessage::findOrFail($id);
         // dd($data);
         if ($fbMessage->status == "check") {
             $fbMessage->forceFill([

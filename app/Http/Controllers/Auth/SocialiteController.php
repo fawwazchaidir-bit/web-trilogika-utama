@@ -54,7 +54,7 @@ class SocialiteController extends Controller
         auth()->login($authUser);
         $request->session()->regenerate();
 
-        return redirect()->route('dashboard');
+        return redirect()->intended(route('dashboard'));
     }
 
     /**

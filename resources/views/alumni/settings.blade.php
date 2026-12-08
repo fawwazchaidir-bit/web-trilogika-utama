@@ -30,6 +30,9 @@
             <h5 class="mb-0"><i class="fas fa-key me-2"></i> Ubah Password</h5>
         </div>
         <div class="card-body">
+            @if (blank($user->password))
+                <p class="text-muted mb-0">Akun Anda belum memiliki password karena masuk lewat Google. Untuk membuat password, keluar lalu gunakan tautan lupa password di halaman login.</p>
+            @else
             <form action="{{ route('alumni.update-password') }}" method="POST">
                 @csrf
                 @method('PUT')
@@ -62,6 +65,7 @@
                     <i class="fas fa-save me-1"></i> Simpan Password
                 </button>
             </form>
+            @endif
         </div>
     </div>
 @endsection

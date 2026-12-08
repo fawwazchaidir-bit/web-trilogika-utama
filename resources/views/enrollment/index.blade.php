@@ -63,7 +63,8 @@
                 function copyAllCredentials() {
                     const email = document.getElementById('cred-email').value;
                     const password = document.getElementById('cred-password').value;
-                    const text = 'Email: ' + email + '\nPassword: ' + password + '\n\nSilakan login di: {{ config('app.url') }}';
+                    const loginUrl = @js($lmsLoginUrl);
+                    const text = 'Email: ' + email + '\nPassword: ' + password + (loginUrl ? '\n\nSilakan login di: ' + loginUrl : '');
                     navigator.clipboard.writeText(text).then(() => {
                         alert('Kredensial berhasil dicopy!');
                     });
