@@ -87,6 +87,10 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
   Konsekuensi: setelah akun yang belum aktivasi di-suspend lalu diaktifkan kembali, super-admin harus memakai **Kirim Ulang Undangan**.
 - Form undangan menolak akun yang `password_set_at`-nya sudah terisi (balasan sama dengan token tidak valid), dan halaman link undangan yang
   sudah mati tidak menampilkan form. Ini lapis kedua untuk perubahan yang melewati event model.
+- **Token hanya bisa dipakai sekali, juga bila dikirim bersamaan.** Dua request dengan token yang sama (link bocor ditekan pada detik yang sama dengan
+  pemiliknya) dulu bisa sama-sama berhasil dan password terakhir menang. Sekarang pemakaian token berjalan dalam satu transaksi: baris akun dikunci,
+  lalu token diambil lewat satu `DELETE` yang hasilnya diperiksa. Berlaku untuk link undangan dan link Lupa Password. Diuji dengan 6 request
+  serentak ke MariaDB: tepat 1 yang berhasil.
 - **Catatan operasional:** mengubah password lewat SQL mentah / query builder (`UPDATE users SET password = ...`) TIDAK memicu event model. Bila
   terpaksa, isi juga `password_set_at` dan hapus barisnya: `DELETE FROM admin_invitation_tokens WHERE email = '...'` (juga `password_reset_tokens`).
 - Akun ter-suspend dicek di setiap request web (middleware `EnsureUserIsActive` di grup `web`): berlaku untuk admin, alumni, login Google, dan "ingat saya". Token API (Sanctum) dicabut saat suspend.

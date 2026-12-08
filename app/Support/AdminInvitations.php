@@ -81,14 +81,30 @@ class AdminInvitations
         self::hapusToken('users', $emails);
     }
 
-    /** @param  array<int, string>  $emails */
-    private static function hapusToken(string $broker, array $emails): void
+    /**
+     * Ambil (hapus) token milik email ini dengan SATU pernyataan DELETE dan beri tahu apakah barisnya memang masih
+     * ada. Pemeriksaan "token cocok" lalu "hapus token" yang terpisah tidak cukup: dua request dengan token sama
+     * bisa sama-sama lolos pemeriksaan. DELETE hanya menghapus satu kali, jadi hanya satu request yang mendapat
+     * true; yang lain (false) harus berhenti dan tidak boleh menetapkan password.
+     */
+    public static function klaim(string $broker, string $email): bool
+    {
+        return self::hapusToken($broker, [$email]) > 0;
+    }
+
+    /**
+     * @param  array<int, string>  $emails
+     * @return int jumlah baris token yang terhapus
+     */
+    private static function hapusToken(string $broker, array $emails): int
     {
         $emails = array_values(array_unique(array_filter($emails, fn ($e) => $e !== '')));
 
-        if ($emails !== []) {
-            DB::table(config("auth.passwords.{$broker}.table"))->whereIn('email', $emails)->delete();
+        if ($emails === []) {
+            return 0;
         }
+
+        return DB::table(config("auth.passwords.{$broker}.table"))->whereIn('email', $emails)->delete();
     }
 
     public static function expireMinutes(): int

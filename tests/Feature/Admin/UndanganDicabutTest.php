@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 
 /**
@@ -483,3 +484,97 @@ test('alur nyata: super-admin mengundang, admin memakai Lupa Password, link unda
     $this->post('/login', ['email' => $admin->email, 'password' => SANDI_ADMIN]);
     $this->assertAuthenticatedAs($admin);
 });
+
+// ---- token hanya boleh dipakai sekali, juga saat dua request berpapasan -----------------------------------
+
+/** Siapkan token valid untuk jalur 'undangan' (broker invites) atau 'lupa' (broker users); kembalikan data form-nya. */
+function undanganSiapkanToken(string $jalur, User $admin): array
+{
+    if ($jalur === 'undangan') {
+        return undanganData(AdminInvitations::createUrl($admin));
+    }
+
+    Password::sendResetLink(['email' => $admin->email]);
+
+    return ['token' => undanganTokenLupaPassword($admin), 'email' => $admin->email];
+}
+
+/**
+ * Meniru dua request yang berpapasan dalam satu proses (SQLite in-memory tidak bisa menjalankan dua koneksi sekaligus):
+ * request pertama sudah lolos pemeriksaan token tetapi belum menulis password, lalu request kedua dengan TOKEN YANG
+ * SAMA masuk. Hook `saving` berjalan tepat di celah itu. Request kedua tidak boleh ikut berhasil.
+ */
+test('dua request berpapasan dengan token yang sama: hanya satu yang berhasil', function (string $jalur) {
+    Notification::fake();
+    $admin = undanganAdminBelumAktif();
+    $data = undanganSiapkanToken($jalur, $admin);
+
+    $kedua = null;
+    User::saving(function (User $u) use (&$kedua, $admin, $data) {
+        if ($kedua !== null || $u->getKey() !== $admin->getKey()) {
+            return;
+        }
+
+        $kedua = false; // save milik request kedua memicu hook ini lagi; jangan berulang
+        auth()->forgetGuards();
+        $kedua = test()->post('/reset-password', $data + [
+            'password' => SANDI_PENYUSUP, 'password_confirmation' => SANDI_PENYUSUP,
+        ]);
+    });
+
+    auth()->forgetGuards();
+    $pertama = $this->post('/reset-password', $data + [
+        'password' => SANDI_ADMIN, 'password_confirmation' => SANDI_ADMIN,
+    ]);
+
+    expect($kedua)->not->toBeNull()->not->toBeFalse();
+    // Yang gagal dikembalikan ke form (back()), yang berhasil dikirim ke halaman login.
+    expect($pertama->headers->get('Location'))->toBe(route('login'))
+        ->and($kedua->headers->get('Location'))->not->toBe(route('login'));
+
+    expect(Hash::check(SANDI_ADMIN, $admin->fresh()->password))->toBeTrue()
+        ->and(DB::table('admin_invitation_tokens')->where('email', $admin->email)->exists())->toBeFalse()
+        ->and(DB::table('password_reset_tokens')->where('email', $admin->email)->exists())->toBeFalse();
+
+    if ($jalur === 'undangan') {
+        expect(Activity::where('event', 'undangan_diterima')->where('subject_id', $admin->id)->count())->toBe(1);
+    }
+})->with(['link undangan' => ['undangan'], 'link Lupa Password' => ['lupa']]);
+
+/**
+ * Celah yang lain: request kedua sudah lolos pemeriksaan token DAN request lain mengambil token itu tepat sebelum
+ * DELETE klaim milik request ini. Dalam proses tunggal hal itu ditiru dengan menghapus baris token sendiri tepat
+ * sebelum DELETE pertama pada tabel token dijalankan. DELETE yang tidak menghapus apa pun berarti token sudah
+ * dipakai pihak lain, jadi password tidak boleh ditulis.
+ */
+test('token diambil request lain tepat sebelum klaim: password tidak boleh berubah', function (string $jalur, string $tabel) {
+    Notification::fake();
+    $admin = undanganAdminBelumAktif();
+    $data = undanganSiapkanToken($jalur, $admin);
+
+    $diambil = false;
+    DB::beforeExecuting(function (string $sql) use (&$diambil, $admin, $tabel) {
+        if ($diambil || ! str_starts_with($sql, 'delete from') || ! str_contains($sql, $tabel)) {
+            return;
+        }
+
+        $diambil = true; // hapus yang kita lakukan di bawah juga melewati hook ini
+        DB::table($tabel)->where('email', $admin->email)->delete();
+    });
+
+    auth()->forgetGuards();
+    $respons = $this->post('/reset-password', $data + [
+        'password' => SANDI_PENYUSUP, 'password_confirmation' => SANDI_PENYUSUP,
+    ]);
+
+    expect($diambil)->toBeTrue()
+        ->and($respons->headers->get('Location'))->not->toBe(route('login'));
+
+    $admin->refresh();
+    expect(Hash::check('password', $admin->password))->toBeTrue() // password awal dari factory, tidak tertimpa
+        ->and($admin->password_set_at)->toBeNull()
+        ->and(Activity::where('event', 'undangan_diterima')->where('subject_id', $admin->id)->exists())->toBeFalse();
+})->with([
+    'link undangan' => ['undangan', 'admin_invitation_tokens'],
+    'link Lupa Password' => ['lupa', 'password_reset_tokens'],
+]);
