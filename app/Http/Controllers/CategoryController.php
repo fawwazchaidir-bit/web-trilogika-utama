@@ -77,7 +77,7 @@ class CategoryController extends Controller
 
         // prevent setting itself as parent
         if(isset($data['parent_id']) && $data['parent_id'] == $category->id){
-            return back()->withErrors(['parent_id' => 'Tidak boleh memilih diri sendiri sebagai parent']);
+            return back()->withInput()->withErrors(['parent_id' => 'Tidak boleh memilih diri sendiri sebagai parent']);
         }
 
         // Hanya dua level (induk > sub): kategori yang sudah punya sub-kategori tidak boleh dipindah ke bawah

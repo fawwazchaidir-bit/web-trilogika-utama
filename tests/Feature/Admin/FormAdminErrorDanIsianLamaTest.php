@@ -101,8 +101,22 @@ class FormAdminErrorDanIsianLamaTest extends TestCase
             ->post(route('admin.categories.store'), ['name' => '']);
 
         $respons->assertOk();
-        $this->assertSame(1, substr_count($respons->getContent(), 'The name field is required.'));
+        // Pesan diambil dari validator aplikasi supaya tidak bergantung bahasa (locale 'id' dipasang PR reset password).
+        $pesanNama = e(\Illuminate\Support\Facades\Validator::make(['name' => ''], ['name' => 'required'])->errors()->first('name'));
+        $this->assertSame(1, substr_count($respons->getContent(), $pesanNama));
         $respons->assertDontSee('admin-error-global', false);
+    }
+
+    public function test_s10_kategori_memilih_diri_sendiri_sebagai_induk_mempertahankan_isian(): void
+    {
+        $kategori = Category::create(['name' => 'Kategori Lama', 'slug' => 'kategori-lama']);
+
+        $this->actingAs($this->admin)
+            ->from(route('admin.categories.edit', $kategori->id))
+            ->put(route('admin.categories.update', $kategori->id), ['name' => 'Nama Baru Diketik', 'parent_id' => $kategori->id])
+            ->assertRedirect(route('admin.categories.edit', $kategori->id))
+            ->assertSessionHasErrors('parent_id')
+            ->assertSessionHasInput('name', 'Nama Baru Diketik');
     }
 
     // ------------------------------------------------------------------
