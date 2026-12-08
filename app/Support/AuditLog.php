@@ -4,7 +4,9 @@ namespace App\Support;
 
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Log;
 use Spatie\Activitylog\Models\Activity;
+use Throwable;
 
 /**
  * Satu-satunya pintu pencatatan log aktivitas dari kode aplikasi.
@@ -12,7 +14,8 @@ use Spatie\Activitylog\Models\Activity;
  * Semua controller/listener memanggil AuditLog::record(), bukan activity() langsung, supaya:
  *  - kunci sensitif (password, token, API key, ...) SELALU dibuang sebelum disimpan;
  *  - IP dan user agent selalu terisi dengan cara yang sama;
- *  - log yang dibuat otomatis oleh trait di model (AuditsChanges) ikut melewati masking yang sama.
+ *  - log yang dibuat otomatis oleh trait di model (AuditsChanges) ikut melewati masking yang sama;
+ *  - kegagalan MENULIS log tidak pernah menggagalkan aksi bisnis (lihat tahanGagal()).
  */
 final class AuditLog
 {
@@ -48,7 +51,10 @@ final class AuditLog
     public const HIDDEN = '[disembunyikan]';
 
     /**
-     * Catat satu aksi.
+     * Catat satu aksi. TIDAK PERNAH melempar: bila log gagal ditulis (tabel hilang, database menolak INSERT, hook gagal,
+     * config rusak), exception dilaporkan lewat report() dan hasilnya null, sedangkan aksi bisnis yang memanggilnya
+     * jalan terus. Alasannya: aksi sudah terjadi (password sudah berganti, sertifikat sudah terbit) ketika log ditulis,
+     * jadi admin yang menerima error 500 akan mengulang aksi yang sebenarnya sudah berhasil.
      *
      * @param  string  $event  mis. 'role_diubah', 'login', 'reset_password_lms'
      * @param  Model|null  $subject  objek yang terkena aksi (opsional)
@@ -58,20 +64,58 @@ final class AuditLog
      */
     public static function record(string $event, ?Model $subject = null, array $properties = [], string $log = 'admin', ?Authenticatable $causer = null): ?Activity
     {
-        $logger = activity($log)
-            ->event($event)
-            ->withProperties(self::sanitize($properties))
-            ->tap(fn (Activity $activity) => self::stamp($activity));
+        return self::tahanGagal(function () use ($event, $subject, $properties, $log, $causer) {
+            $logger = activity($log)
+                ->event($event)
+                ->withProperties(self::sanitize($properties))
+                ->tap(fn (Activity $activity) => self::stamp($activity));
 
-        if ($causer instanceof Model) {
-            $logger->causedBy($causer);
+            if ($causer instanceof Model) {
+                $logger->causedBy($causer);
+            }
+
+            if ($subject) {
+                $logger->performedOn($subject);
+            }
+
+            return $logger->log($event);
+        }, "event {$event}");
+    }
+
+    /**
+     * Jalankan penulisan/pembacaan log tanpa pernah melempar ke pemanggil. Kegagalan DILAPORKAN (report() + satu baris
+     * peringatan yang mudah dicari di log aplikasi), bukan ditelan diam-diam, lalu hasilnya null.
+     *
+     * Dipakai di setiap jalur yang menyentuh log dari alur bisnis: record(), ActivityLoggerAman (log otomatis model,
+     * yang jalan di dalam save() dan sering di dalam DB::transaction milik aksi bisnis), dan listener otentikasi.
+     * Exception ditangkap di titik panggilnya sehingga transaksi bisnis yang membungkusnya tidak ikut dibatalkan:
+     * yang gagal hanya satu statement INSERT log, bukan transaksi.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $kerjakan
+     * @return T|null
+     */
+    public static function tahanGagal(callable $kerjakan, string $konteks = '')
+    {
+        try {
+            return $kerjakan();
+        } catch (Throwable $e) {
+            self::laporkan($e, $konteks);
+
+            return null;
         }
+    }
 
-        if ($subject) {
-            $logger->performedOn($subject);
+    /** Laporkan kegagalan log. Pelaporan yang ikut gagal (mis. folder log tak bisa ditulis) tidak boleh melempar juga. */
+    public static function laporkan(Throwable $e, string $konteks = ''): void
+    {
+        try {
+            report($e);
+            Log::warning('Log aktivitas gagal ditulis; aksi bisnis tetap dilanjutkan.', ['konteks' => $konteks, 'exception' => $e::class]);
+        } catch (Throwable) {
+            // Tidak ada lagi tempat melapor; aksi bisnis tetap harus lanjut.
         }
-
-        return $logger->log($event);
     }
 
     /** Isi IP dan user agent pada baris log (dipanggil juga oleh trait model lewat tapActivity). */

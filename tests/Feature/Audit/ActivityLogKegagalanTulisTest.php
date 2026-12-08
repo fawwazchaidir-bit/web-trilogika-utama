@@ -1,0 +1,595 @@
+<?php
+
+use App\Exceptions\Handler;
+use App\Models\ESertif;
+use App\Models\PesanProgram;
+use App\Models\Peserta;
+use App\Models\Program;
+use App\Models\PromoCode;
+use App\Models\Schema as SchemaModel;
+use App\Models\SertifikatKompetensi;
+use App\Models\Setting;
+use App\Models\Surat;
+use App\Models\User;
+use App\Providers\AppServiceProvider;
+use App\Services\SertifikatService;
+use App\Services\SuratService;
+use App\Support\AuditLog;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository;
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Spatie\Activitylog\ActivityLogger;
+use Spatie\Activitylog\CauserResolver;
+use Spatie\Activitylog\Models\Activity;
+use Spatie\Permission\Models\Role;
+
+/**
+ * Kegagalan MENULIS log aktivitas tidak boleh menggagalkan aksi bisnis (audit putaran 2, bagian 1 butir 1).
+ *
+ * Kegagalan disimulasikan dengan dua cara, keduanya pada penulisan ke activity_log: hook Activity::saving yang
+ * melempar RuntimeException ("hook"), dan tabel activity_log yang tidak ada ("tabel", QueryException dari
+ * database). Seluruh jalur tulis diuji: AuditLog::record, log otomatis model (spatie LogsActivity, termasuk yang
+ * terjadi di dalam DB::transaction milik aksi bisnis), dan listener otentikasi (beserta pembatas penulisannya).
+ */
+
+/** Pengganti exception handler yang mencatat semua yang dilaporkan lewat report(), tetapi tetap merender seperti biasa. */
+class PenangkapLaporanLog extends Handler
+{
+    /** @var array<int, Throwable> */
+    public array $laporan = [];
+
+    public function report(Throwable $e): void
+    {
+        $this->laporan[] = $e;
+    }
+
+    /** @return array<int, string> */
+    public function pesan(): array
+    {
+        return array_map(fn (Throwable $e) => $e->getMessage(), $this->laporan);
+    }
+}
+
+/** Exception handler yang pelaporannya sendiri gagal (mis. folder log tidak bisa ditulis). */
+class PelaporanRusakUntukLog extends Handler
+{
+    public function report(Throwable $e): void
+    {
+        throw new RuntimeException('pelaporan ikut gagal (uji)');
+    }
+}
+
+/** Setting yang sanitasi propertinya gagal: menguji bahwa kegagalan sanitasi TIDAK berujung baris log mentah. */
+class SettingSanitasiGagal extends Setting
+{
+    protected $table = 'settings';
+
+    protected function sanitizeAuditProperties(array $properties): array
+    {
+        throw new RuntimeException('sanitasi gagal (uji)');
+    }
+}
+
+/** User yang pencarian perannya gagal (mis. tabel role bermasalah): listener otentikasi memakainya untuk memilah staf. */
+class UserPeranRusakUntukLog extends User
+{
+    protected $table = 'users';
+
+    public function hasAnyRole(...$roles): bool
+    {
+        throw new RuntimeException('pencarian peran gagal (uji)');
+    }
+}
+
+/** Cache yang menolak semua kunci pembatas log (audit:auth:*), seperti tabel cache yang belum dibuat. */
+class ArrayStoreRusakUntukLog extends ArrayStore
+{
+    public function get($key)
+    {
+        $this->tolakBilaKunciLog($key);
+
+        return parent::get($key);
+    }
+
+    public function put($key, $value, $seconds)
+    {
+        $this->tolakBilaKunciLog($key);
+
+        return parent::put($key, $value, $seconds);
+    }
+
+    public function increment($key, $value = 1)
+    {
+        $this->tolakBilaKunciLog($key);
+
+        return parent::increment($key, $value);
+    }
+
+    private function tolakBilaKunciLog(string $key): void
+    {
+        if (str_contains($key, 'audit:auth:')) {
+            throw new RuntimeException('cache pembatas log rusak (uji)');
+        }
+    }
+}
+
+beforeEach(function () {
+    foreach (['super-admin', 'admin', 'alumni', 'guest'] as $role) {
+        Role::findOrCreate($role);
+    }
+
+    $this->super = User::factory()->create(['email' => 'super-gagal@example.test']);
+    $this->super->assignRole('super-admin');
+    $this->admin = User::factory()->create(['email' => 'admin-gagal@example.test']);
+    $this->admin->assignRole('admin');
+    $this->alumni = User::factory()->create(['email' => 'alumni-gagal@example.test', 'password' => Hash::make('PasswordLamaAlumni1')]);
+    $this->alumni->assignRole('alumni');
+
+    // Gambar QR memerlukan ekstensi imagick yang tidak ada di lingkungan tes; alur publish selebihnya asli.
+    Storage::fake('public');
+    $this->partialMock(SertifikatService::class, fn ($mock) => $mock
+        ->shouldReceive('generateQRCode')->andReturnUsing(fn ($uuid) => 'qrcodes/'.$uuid.'.png'));
+    $this->partialMock(SuratService::class, fn ($mock) => $mock
+        ->shouldReceive('generateQRCode')->andReturnUsing(fn ($uuid) => 'qrcodes/surat_'.$uuid.'.png'));
+
+    Activity::query()->delete();
+});
+
+afterEach(fn () => Activity::flushEventListeners());
+
+/** Rusakkan penulisan ke activity_log. $mode: 'hook' (INSERT dibatalkan hook) atau 'tabel' (tabel tidak ada). */
+function rusakkanLog(string $mode): void
+{
+    if ($mode === 'hook') {
+        Activity::saving(function () {
+            throw new RuntimeException('simulasi: INSERT activity_log gagal');
+        });
+
+        return;
+    }
+
+    // SQLite (CI): tabelnya benar-benar dihapus; DDL ikut dibatalkan oleh rollback RefreshDatabase. MySQL/MariaDB
+    // melakukan commit implisit pada DROP TABLE, jadi di sana model diarahkan ke tabel yang tidak ada (galat
+    // "table doesn't exist" dari database yang sama, tanpa DDL).
+    if (DB::connection()->getDriverName() === 'sqlite') {
+        Schema::drop('activity_log');
+    } else {
+        config(['activitylog.table_name' => 'activity_log_tidak_ada']);
+    }
+}
+
+/** Pasang penangkap report(); semua exception yang dilaporkan aplikasi terkumpul di ->laporan. */
+function tangkapLaporan(): PenangkapLaporanLog
+{
+    $penangkap = new PenangkapLaporanLog(app());
+    app()->instance(ExceptionHandler::class, $penangkap);
+
+    return $penangkap;
+}
+
+function gagalProgram(array $lain = []): Program
+{
+    return Program::create(array_merge([
+        'title' => 'Program Uji', 'content' => 'c', 'status' => 'active',
+        'slug' => 'program-uji-'.Str::random(5), 'link' => 'program-uji-'.Str::random(5), 'harga' => 1000000,
+    ], $lain));
+}
+
+dataset('cara log gagal', ['hook Activity::saving melempar' => 'hook', 'tabel activity_log tidak ada' => 'tabel']);
+
+// ---- AuditLog::record ---------------------------------------------------------------------------------
+
+test('AuditLog::record tidak melempar bila penulisan gagal, mengembalikan null, dan melaporkan exception-nya', function (string $mode) {
+    $this->actingAs($this->admin);
+    $penangkap = tangkapLaporan();
+    rusakkanLog($mode);
+
+    $hasil = AuditLog::record('uji_aksi', $this->alumni, ['catatan' => 'ok']);
+
+    expect($hasil)->toBeNull()
+        ->and($penangkap->laporan)->toHaveCount(1);
+    expect($penangkap->pesan()[0])->toContain($mode === 'hook' ? 'INSERT activity_log gagal' : 'activity_log');
+})->with('cara log gagal');
+
+test('AuditLog::record juga aman bila kegagalan terjadi SEBELUM tahap tulis (resolusi pelaku)', function () {
+    $penangkap = tangkapLaporan();
+    app(CauserResolver::class)->resolveUsing(fn () => throw new RuntimeException('pelaku tidak bisa ditentukan (uji)'));
+
+    $hasil = AuditLog::record('uji_aksi', $this->alumni);
+
+    expect($hasil)->toBeNull()
+        ->and($penangkap->pesan())->toBe(['pelaku tidak bisa ditentukan (uji)']);
+});
+
+test('AuditLog::record yang berhasil tetap mengembalikan baris log dan tidak melaporkan apa pun', function () {
+    $this->actingAs($this->admin);
+    $penangkap = tangkapLaporan();
+
+    $hasil = AuditLog::record('uji_aksi', $this->alumni, ['catatan' => 'ok']);
+
+    expect($hasil)->not->toBeNull()
+        ->and($hasil->exists)->toBeTrue()
+        ->and($penangkap->laporan)->toBe([]);
+});
+
+test('kegagalan log menghasilkan satu baris peringatan yang mudah dicari, selain laporan exception-nya', function () {
+    $this->actingAs($this->admin);
+    tangkapLaporan();
+    Log::spy();
+    rusakkanLog('hook');
+
+    AuditLog::record('uji_aksi', $this->alumni);
+
+    Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $pesan, array $konteks) => $pesan === 'Log aktivitas gagal ditulis; aksi bisnis tetap dilanjutkan.'
+        && $konteks['konteks'] === 'event uji_aksi'
+        && $konteks['exception'] === RuntimeException::class);
+});
+
+test('pelaporan yang ikut gagal tetap tidak menggagalkan aksi bisnis', function () {
+    $this->actingAs($this->super);
+    app()->instance(ExceptionHandler::class, new PelaporanRusakUntukLog(app()));
+    rusakkanLog('hook');
+
+    $this->postJson(route('admin.alumni.reset-password', $this->alumni->id))->assertOk()->assertJson(['success' => true]);
+
+    expect(AuditLog::record('uji_aksi'))->toBeNull();
+});
+
+test('logger yang gagal menulis tidak membawa sisa baris gagal ke penulisan berikutnya pada instance yang sama', function () {
+    tangkapLaporan();
+    $gagal = true;
+    Activity::saving(function () use (&$gagal) {
+        if ($gagal) {
+            throw new RuntimeException('gagal sekali (uji)');
+        }
+    });
+
+    $logger = app(ActivityLogger::class);
+    expect($logger->performedOn($this->alumni)->withProperties(['sisa' => 'harus-hilang'])->log('pertama'))->toBeNull();
+
+    $gagal = false;
+    $hasil = $logger->event('kedua')->log('kedua');
+
+    expect($hasil)->not->toBeNull()
+        ->and($hasil->properties->all())->toBe([])
+        ->and($hasil->subject_id)->toBeNull();
+});
+
+test('config activitylog yang hilang (config:cache lama) dipulihkan dari berkas config, jadi log dan aksi tetap jalan', function () {
+    $this->actingAs($this->admin);
+    $penangkap = tangkapLaporan();
+
+    // Cache config buatan sebelum rilis ini tidak punya bagian 'activitylog' (mergeConfigFrom paket dilewati).
+    config(['activitylog' => null]);
+    app()->getProvider(AppServiceProvider::class)->register();
+
+    Setting::setValue('sertifikat_pejabat_nama', 'Pejabat Cache Lama');   // log otomatis model
+    $this->postJson(route('admin.alumni.reset-password', $this->alumni->id))->assertOk();   // AuditLog::record
+
+    expect(Setting::where('key', 'sertifikat_pejabat_nama')->value('value'))->toBe('Pejabat Cache Lama')
+        ->and(Activity::where('event', 'created')->where('subject_type', Setting::class)->count())->toBe(1)
+        ->and(Activity::where('event', 'reset_password_alumni')->count())->toBe(1)
+        ->and($penangkap->laporan)->toBe([]);
+});
+
+// ---- aksi bisnis administrator ------------------------------------------------------------------------
+
+test('admin mereset password alumni tetap berhasil dan password benar-benar berganti walau log gagal', function (string $mode) {
+    $this->actingAs($this->super);
+    $penangkap = tangkapLaporan();
+    rusakkanLog($mode);
+
+    $res = $this->postJson(route('admin.alumni.reset-password', $this->alumni->id))->assertOk()->assertJson(['success' => true]);
+
+    expect(Hash::check('PasswordLamaAlumni1', $this->alumni->fresh()->password))->toBeFalse();
+    expect(Hash::check($res->json('password'), $this->alumni->fresh()->password))->toBeTrue();
+    expect($penangkap->laporan)->not->toBe([]);
+})->with('cara log gagal');
+
+test('admin mengganti password user lewat form kelola user tetap berhasil walau log gagal', function (string $mode) {
+    $this->actingAs($this->super);
+    $penangkap = tangkapLaporan();
+    rusakkanLog($mode);
+
+    $this->put(route('admin.user.update', $this->alumni->id), [
+        'name' => 'Alumni Diubah', 'email' => $this->alumni->email,
+        'password' => 'PasswordBaruAlumni9', 'password_confirmation' => 'PasswordBaruAlumni9',
+    ])->assertRedirect(route('admin.user.index'))->assertSessionHas('success');
+
+    $alumni = $this->alumni->fresh();
+    expect($alumni->name)->toBe('Alumni Diubah')
+        ->and(Hash::check('PasswordBaruAlumni9', $alumni->password))->toBeTrue()
+        ->and($penangkap->laporan)->not->toBe([]);
+})->with('cara log gagal');
+
+test('menghapus user tetap berhasil (JSON 200) walau log gagal', function (string $mode) {
+    $target = User::factory()->create(['email' => 'target-hapus@example.test']);
+    $target->assignRole('guest');
+    $this->actingAs($this->super);
+    $penangkap = tangkapLaporan();
+    rusakkanLog($mode);
+
+    $this->deleteJson(route('admin.user.destroy', $target))
+        ->assertOk()
+        ->assertExactJson(['message' => 'data berhasil di hapus']);
+
+    expect(User::find($target->id))->toBeNull()
+        ->and($penangkap->laporan)->not->toBe([]);
+})->with('cara log gagal');
+
+test('mengubah role user tetap berhasil walau log gagal', function (string $mode) {
+    $this->actingAs($this->super);
+    rusakkanLog($mode);
+
+    $this->patchJson(route('admin.user.update-role', $this->alumni->id), ['role' => 'guest'])->assertOk();
+
+    expect($this->alumni->fresh()->hasRole('guest'))->toBeTrue();
+})->with('cara log gagal');
+
+test('membuat user baru lewat form admin tetap berhasil walau log gagal', function (string $mode) {
+    $this->actingAs($this->super);
+    rusakkanLog($mode);
+
+    $this->post(route('admin.user.store'), [
+        'name' => 'Admin Baru', 'email' => 'admin-baru@example.test', 'role' => 'admin',
+        'password' => 'PasswordAdminBaru9', 'password_confirmation' => 'PasswordAdminBaru9',
+    ])->assertRedirect(route('admin.user.index'))->assertSessionHas('success');
+
+    expect(User::where('email', 'admin-baru@example.test')->first()?->hasRole('admin'))->toBeTrue();
+})->with('cara log gagal');
+
+// ---- publish (di dalam DB::transaction milik aksi bisnis) ---------------------------------------------
+
+function gagalDrafSertifikat(string $kelas): Model
+{
+    $program = Program::unguarded(fn () => Program::create(['title' => 'Program Sert', 'link' => 'program-sert-'.Str::random(5), 'harga' => 1000, 'content' => 'isi', 'status' => 'active']));
+    $schema = SchemaModel::unguarded(fn () => SchemaModel::create(['nomor' => 'SKM-'.Str::random(5), 'jenis' => 'KKNI', 'judul' => 'Skema Uji']));
+    $peserta = Peserta::unguarded(fn () => Peserta::create(['nama' => 'Peserta Sert', 'email' => 'peserta-sert@example.test', 'alamat' => 'Jl. Uji']));
+
+    return $kelas::unguarded(fn () => $kelas::create([
+        'peserta_id' => $peserta->id, 'program_id' => $program->id, 'schema_id' => $schema->id, 'status' => 'draft',
+    ]));
+}
+
+test('publish e-sertifikat tetap terbit dan sukses walau log gagal (update di dalam transaksi service)', function (string $mode) {
+    $draf = gagalDrafSertifikat(ESertif::class);
+    $this->actingAs($this->super);
+    $penangkap = tangkapLaporan();
+    rusakkanLog($mode);
+
+    $this->post(route('admin.esertif.publish', $draf->id))
+        ->assertSessionHas('success')
+        ->assertSessionMissing('error');
+
+    $draf = $draf->fresh();
+    expect($draf->status)->toBe('published')
+        ->and($draf->no_sertifikat)->not->toBeNull()
+        ->and($draf->uuid)->not->toBeNull()
+        ->and($penangkap->laporan)->not->toBe([]);
+})->with('cara log gagal');
+
+test('publish sertifikat kompetensi tetap terbit dan sukses walau log gagal', function (string $mode) {
+    $draf = gagalDrafSertifikat(SertifikatKompetensi::class);
+    $this->actingAs($this->super);
+    rusakkanLog($mode);
+
+    $this->post(route('admin.sertifikat-kompetensi.publish', $draf->id))
+        ->assertSessionHas('success')
+        ->assertSessionMissing('error');
+
+    expect($draf->fresh()->status)->toBe('published');
+})->with('cara log gagal');
+
+test('publish surat tetap terbit dan sukses walau log gagal', function (string $mode) {
+    $surat = Surat::forceCreate([
+        'tipe' => 'external', 'perihal' => 'Penawaran', 'tanggal_surat' => '2026-12-01', 'tujuan_nama' => 'Bapak Uji',
+        'isi_surat' => '<p>Isi</p>', 'penandatangan_nama' => 'CEO', 'penandatangan_jabatan' => 'Direktur',
+        'status' => 'draft', 'created_by' => $this->admin->id,
+    ]);
+    $this->actingAs($this->super);
+    rusakkanLog($mode);
+
+    $this->post(route('admin.surat.publish', $surat->id))
+        ->assertSessionHas('success')
+        ->assertSessionMissing('error');
+
+    $surat = $surat->fresh();
+    expect($surat->status)->toBe('published')->and($surat->nomor_surat)->not->toBeNull();
+})->with('cara log gagal');
+
+// ---- log otomatis model -------------------------------------------------------------------------------
+
+test('create, update, dan delete model teraudit tetap tersimpan walau log gagal', function (string $mode) {
+    $program = gagalProgram();
+    $order = PesanProgram::create([
+        'nama' => 'Peserta', 'email' => 'p-gagal@example.test', 'no_hp' => '0812', 'tempat_lahir' => 'Y', 'tgl_lahir' => '1995-01-01',
+        'jenis_kelamin' => 'L', 'profesi' => 'g', 'instansi' => 'i', 'alamat_ktp' => 'a', 'alamat_domisili' => 'a',
+        'pendidikan' => 'S1', 'nama_sekolah' => 'U', 'id_program' => $program->id, 'payment_method' => 'bank_transfer',
+    ]);
+    $promo = PromoCode::create(['code' => 'GAGAL1', 'name' => 'Promo', 'value' => 50000, 'is_percentage' => false, 'is_active' => true, 'used_count' => 0]);
+    $this->actingAs($this->admin);
+    $penangkap = tangkapLaporan();
+    rusakkanLog($mode);
+
+    $program->update(['harga' => 2500000]);
+    $order->forceFill(['status' => 'paid_full'])->save();
+    $promo->update(['name' => 'Promo Baru']);
+    Setting::setValue('sertifikat_pejabat_nama', 'Pejabat Baru');
+    $baru = gagalProgram(['title' => 'Program Baru']);
+    $baru->delete();
+    $this->admin->update(['name' => 'Admin Ganti Nama']);
+
+    expect((int) $program->fresh()->harga)->toBe(2500000)
+        ->and($order->fresh()->status)->toBe('paid_full')
+        ->and($promo->fresh()->name)->toBe('Promo Baru')
+        ->and(Setting::where('key', 'sertifikat_pejabat_nama')->value('value'))->toBe('Pejabat Baru')
+        ->and(Program::onlyTrashed()->whereKey($baru->id)->exists())->toBeTrue()
+        ->and($this->admin->fresh()->name)->toBe('Admin Ganti Nama')
+        ->and($penangkap->laporan)->not->toBe([]);
+})->with('cara log gagal');
+
+test('kegagalan log di dalam DB::transaction tidak membatalkan transaksi bisnis dan tidak merusak nesting', function (string $mode) {
+    $program = gagalProgram();
+    $this->actingAs($this->admin);
+    $penangkap = tangkapLaporan();
+    rusakkanLog($mode);
+    $levelAwal = DB::transactionLevel();
+
+    DB::transaction(function () use ($program) {
+        Setting::setValue('transaksi_sebelum', 'a');           // sebelum log gagal
+        $program->update(['harga' => 3000000]);                // log otomatis model gagal di sini
+        AuditLog::record('uji_di_transaksi', $program);        // log eksplisit gagal di sini
+        Setting::setValue('transaksi_sesudah', 'b');           // sesudahnya masih satu transaksi yang sama
+        $program->update(['harga' => 3500000]);
+    });
+
+    expect(DB::transactionLevel())->toBe($levelAwal)
+        ->and(Setting::where('key', 'transaksi_sebelum')->value('value'))->toBe('a')
+        ->and(Setting::where('key', 'transaksi_sesudah')->value('value'))->toBe('b')
+        ->and((int) $program->fresh()->harga)->toBe(3500000)
+        ->and(count($penangkap->laporan))->toBeGreaterThanOrEqual(3);
+})->with('cara log gagal');
+
+test('log yang gagal pada model tidak meninggalkan baris setengah jadi dan tidak mengganggu log berikutnya yang sehat', function () {
+    $program = gagalProgram();
+    Activity::query()->delete();
+    $this->actingAs($this->admin);
+    tangkapLaporan();
+
+    $gagal = true;
+    Activity::saving(function () use (&$gagal) {
+        if ($gagal) {
+            throw new RuntimeException('gagal sekali (uji)');
+        }
+    });
+
+    $program->update(['harga' => 1111111]);    // log gagal
+    expect(Activity::count())->toBe(0);
+
+    $gagal = false;
+    $program->update(['harga' => 2222222]);    // log sehat: old/new tidak terkontaminasi kegagalan sebelumnya
+
+    $log = Activity::where('event', 'updated')->sole();
+    expect((int) $log->properties['old']['harga'])->toBe(1111111)
+        ->and((int) $log->properties['attributes']['harga'])->toBe(2222222);
+});
+
+test('kegagalan SANITASI properti tidak berujung baris log mentah: baris dibatalkan seluruhnya dan aksi tetap jalan', function () {
+    $penangkap = tangkapLaporan();
+
+    // Jangan menelan kegagalan di tapActivity lalu lanjut menyimpan: spatie tetap save() dengan properties mentah,
+    // sehingga nilai rahasia ini akan tertulis ke tabel log.
+    $setting = SettingSanitasiGagal::create(['key' => 'midtrans_server_key', 'value' => 'SB-Mid-server-RAHASIA-MENTAH', 'type' => 'text']);
+
+    expect(Setting::where('key', 'midtrans_server_key')->value('value'))->toBe('SB-Mid-server-RAHASIA-MENTAH')
+        ->and($setting->exists)->toBeTrue()
+        ->and(Activity::count())->toBe(0)
+        ->and(DB::table('activity_log')->get()->map(fn ($r) => json_encode($r))->implode(''))->not->toContain('RAHASIA-MENTAH')
+        ->and($penangkap->pesan())->toContain('sanitasi gagal (uji)');
+});
+
+// ---- otentikasi (listener) ----------------------------------------------------------------------------
+
+test('login admin tetap berhasil, logout tetap jalan, walau log otentikasi gagal', function (string $mode) {
+    $penangkap = tangkapLaporan();
+    rusakkanLog($mode);
+
+    $this->post('/login', ['email' => $this->admin->email, 'password' => 'password'])->assertRedirect();
+    $this->assertAuthenticatedAs($this->admin);
+
+    $this->post('/logout')->assertRedirect();
+    $this->assertGuest();
+
+    expect($penangkap->laporan)->not->toBe([]);
+})->with('cara log gagal');
+
+test('login gagal dijawab error validasi biasa (bukan 500) walau log gagal, juga setelah melewati batas penguncian', function (string $mode) {
+    $penangkap = tangkapLaporan();
+    rusakkanLog($mode);
+
+    // 6 kali: percobaan keenam memicu Lockout; akun staff nyata, jadi jalur login_gagal dan login_terkunci keduanya terpakai.
+    foreach (range(1, 6) as $i) {
+        $this->post('/login', ['email' => $this->admin->email, 'password' => 'salah-'.$i])
+            ->assertRedirect()
+            ->assertSessionHasErrors('email');
+    }
+    $this->post('/login', ['email' => 'tidak-ada@example.test', 'password' => 'salah'])->assertSessionHasErrors('email');
+    $this->assertGuest();
+
+    expect($penangkap->laporan)->not->toBe([]);
+})->with('cara log gagal');
+
+test('event reset password staf tidak melempar walau log gagal', function (string $mode) {
+    $penangkap = tangkapLaporan();
+    rusakkanLog($mode);
+
+    event(new PasswordReset($this->admin));
+
+    expect($penangkap->laporan)->not->toBe([]);
+})->with('cara log gagal');
+
+test('listener otentikasi tidak melempar walau pencarian peran akun gagal (Login, Logout, Failed, PasswordReset)', function () {
+    $penangkap = tangkapLaporan();
+    $user = new UserPeranRusakUntukLog;
+    $user->forceFill(['id' => 999, 'email' => 'peran-rusak@example.test']);
+
+    event(new Login('web', $user, false));
+    event(new Logout('web', $user));
+    event(new Failed('web', $user, ['email' => 'peran-rusak@example.test', 'password' => 'x']));
+    event(new PasswordReset($user));
+
+    expect($penangkap->pesan())->toBe(array_fill(0, 4, 'pencarian peran gagal (uji)'));
+});
+
+test('pembatas penulisan log yang gagal (cache rusak) tidak menggagalkan penguncian akun staf (Lockout)', function () {
+    Cache::extend('rusak-untuk-log', fn () => new Repository(new ArrayStoreRusakUntukLog));
+    config(['cache.stores.rusak-untuk-log' => ['driver' => 'rusak-untuk-log'], 'cache.default' => 'rusak-untuk-log']);
+    $penangkap = tangkapLaporan();
+
+    // Percobaan keenam terhadap akun staf nyata memicu Lockout: jalur Cache::add + AuthLogLimiter::reserve.
+    foreach (range(1, 7) as $i) {
+        $this->post('/login', ['email' => $this->admin->email, 'password' => 'salah-'.$i])->assertSessionHasErrors('email');
+    }
+
+    expect($penangkap->pesan())->toContain('cache pembatas log rusak (uji)');
+    $this->assertGuest();
+});
+
+test('pembatas penulisan log yang gagal (cache rusak) tidak menggagalkan login gagal maupun login berhasil', function () {
+    Cache::extend('rusak-untuk-log', fn () => new Repository(new ArrayStoreRusakUntukLog));
+    config(['cache.stores.rusak-untuk-log' => ['driver' => 'rusak-untuk-log'], 'cache.default' => 'rusak-untuk-log']);
+    $penangkap = tangkapLaporan();
+
+    $this->post('/login', ['email' => $this->admin->email, 'password' => 'salah'])->assertSessionHasErrors('email');
+    $this->post('/login', ['email' => 'tidak-ada@example.test', 'password' => 'salah'])->assertSessionHasErrors('email');
+    $this->post('/login', ['email' => $this->alumni->email, 'password' => 'PasswordLamaAlumni1'])->assertRedirect();
+    $this->assertAuthenticatedAs($this->alumni);
+
+    expect($penangkap->pesan())->toContain('cache pembatas log rusak (uji)');
+});
+
+test('memperbarui baris ringkasan login_gagal_ditekan yang gagal tidak menggagalkan login gagal', function () {
+    config(['audit.login_gagal.per_ip_per_menit' => 1]);
+    $penangkap = tangkapLaporan();
+
+    $this->post('/login', ['email' => 'a@example.test', 'password' => 'x'])->assertSessionHasErrors('email');   // baris rinci
+    $this->post('/login', ['email' => 'b@example.test', 'password' => 'x'])->assertSessionHasErrors('email');   // membuat baris ringkasan
+    expect(Activity::where('event', 'login_gagal_ditekan')->count())->toBe(1);
+
+    rusakkanLog('hook');
+    $this->post('/login', ['email' => 'c@example.test', 'password' => 'x'])->assertSessionHasErrors('email');   // update ringkasan gagal
+
+    expect($penangkap->pesan())->toContain('simulasi: INSERT activity_log gagal');
+});

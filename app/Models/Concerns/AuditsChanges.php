@@ -30,7 +30,14 @@ trait AuditsChanges
             ->dontSubmitEmptyLogs();
     }
 
-    /** Dipanggil Spatie sebelum baris log disimpan. */
+    /**
+     * Dipanggil Spatie sebelum baris log disimpan.
+     *
+     * JANGAN membungkus isinya dengan try/catch yang menelan kegagalan: spatie lanjut menyimpan baris dengan properties
+     * yang belum disanitasi, dan nilai rahasia (mis. value Setting) tertulis ke log. Biarkan exception merambat ke
+     * ActivityLoggerAman::log(), yang membatalkan seluruh penulisan baris itu, melaporkannya, dan membiarkan aksi
+     * bisnisnya jalan terus.
+     */
     public function tapActivity(Activity $activity, string $eventName): void
     {
         AuditLog::stamp($activity);
