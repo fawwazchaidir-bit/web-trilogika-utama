@@ -363,6 +363,58 @@ test('jumlah pesanan yang dicek ke Midtrans dibatasi per klik, sisanya dilanjutk
         ->and($panggilan->count())->toBe($batas + 3);
 });
 
+test('pesanan yang gagal dicek pindah ke belakang antrean supaya klik berikutnya tidak mengulang yang sama', function () {
+    $gagalA = tbmPesanan();
+    $gagalB = tbmPesanan();
+    $sehat = tbmPesanan();
+    $panggilan = tbmFakeMidtrans([
+        $gagalA->order_id => new RuntimeException('CURL Error: Operation timed out'),
+        $gagalB->order_id => new RuntimeException('CURL Error: Operation timed out'),
+        $sehat->order_id => null,
+    ]);
+
+    // Batas per klik 2 = tepat dua pesanan yang selalu gagal mengisi seluruh slot klik pertama
+    $pertama = DashboardMetrics::tandaiBatalMenggantung($this->superAdmin, batas: 2);
+
+    expect($pertama['dibatalkan'])->toBe(0)
+        ->and($pertama['gagal_cek'])->toBe(2)
+        ->and($pertama['belum_diproses'])->toBe(1)
+        ->and($panggilan->getArrayCopy())->toBe([$gagalA->order_id, $gagalB->order_id]);
+
+    // Klik kedua mendahulukan yang belum pernah dicoba, jadi pasti ada kemajuan
+    $kedua = DashboardMetrics::tandaiBatalMenggantung($this->superAdmin, batas: 2);
+
+    expect($kedua['dibatalkan'])->toBe(1)
+        ->and($sehat->fresh()->status)->toBe('canceled')
+        ->and($panggilan->getArrayCopy())->toBe([$gagalA->order_id, $gagalB->order_id, $sehat->order_id, $gagalA->order_id]);
+});
+
+test('gagal cek hanya menggeser urutan antrean: status dan updated_at pesanan tidak berubah', function () {
+    $gagal = tbmPesanan();
+    tbmFakeMidtrans([$gagal->order_id => new RuntimeException('CURL Error: Operation timed out')]);
+
+    DashboardMetrics::tandaiBatalMenggantung($this->superAdmin);
+
+    $gagal = $gagal->fresh();
+    expect($gagal->status)->toBe('process_full')
+        ->and($gagal->payment_synced_at)->toBe(now()->toDateTimeString())
+        ->and($gagal->updated_at->equalTo(now()->subDays(10)))->toBeTrue();
+});
+
+test('kegagalan tak terduga saat menerapkan status juga memindahkan pesanan ke belakang antrean', function () {
+    $rusak = tbmPesanan();
+    tbmFakeMidtrans([$rusak->order_id => tbmSettlement()]);
+    // Midtrans menjawab, tetapi menyimpan hasilnya gagal (mis. deadlock): sync() melempar, bukan mengembalikan error
+    PesanProgram::saving(fn () => throw new RuntimeException('simulasi gagal simpan'));
+
+    $hasil = DashboardMetrics::tandaiBatalMenggantung($this->superAdmin);
+
+    $rusak = $rusak->fresh();
+    expect($hasil['gagal_cek'])->toBe(1)
+        ->and($rusak->status)->toBe('process_full')
+        ->and($rusak->payment_synced_at)->toBe(now()->toDateTimeString());
+});
+
 test('anggaran waktu habis: pesanan yang belum sempat dicek tidak dibatalkan dan dihitung belum diproses', function () {
     $a = tbmPesanan();
     $b = tbmPesanan();

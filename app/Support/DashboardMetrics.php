@@ -294,6 +294,7 @@ class DashboardMetrics
         $kandidat = self::menggantung()
             // Yang paling lama belum dicek didahulukan (pola yang sama dengan payments:sync-pending),
             // sehingga klik berikutnya tidak mengulang pesanan yang baru saja dicek dan dilewati.
+            // Pesanan yang gagal dicek ikut digeser ke belakang (lihat geserKeBelakangAntrean).
             ->orderByRaw('payment_synced_at IS NOT NULL, payment_synced_at ASC')
             ->orderBy('id')
             ->limit($batas)
@@ -396,6 +397,7 @@ class DashboardMetrics
         ]);
 
         $mulai = microtime(true);
+        $idGagalCek = [];
 
         try {
             foreach ($kandidat->values() as $urutan => $pesanan) {
@@ -412,6 +414,7 @@ class DashboardMetrics
                     // Bukan hanya jaringan (sync() sudah menangkapnya): mis. baris hilang di tengah proses
                     report($e);
                     $hasil['gagal_cek']++;
+                    $idGagalCek[] = $pesanan->getKey();
 
                     continue;
                 }
@@ -427,6 +430,7 @@ class DashboardMetrics
                     $hasil['jadi_lunas'][$idPesanan] = $pesanan->order_id;
                 } elseif ($status === MidtransPaymentService::RESULT_ERROR) {
                     $hasil['gagal_cek']++;
+                    $idGagalCek[] = $idPesanan;
                 } else {
                     // Uang masuk tetapi nominal tidak cocok, perlu ditinjau, atau status Midtrans belum jelas
                     $hasil['perlu_dicek']++;
@@ -436,7 +440,30 @@ class DashboardMetrics
             MidtransConfig::$curlOptions = $opsiAsli;
         }
 
+        self::geserKeBelakangAntrean($idGagalCek);
+
         return $hasil;
+    }
+
+    /**
+     * Pesanan yang gagal dicek dipindah ke belakang antrean dengan menandainya sebagai percobaan sinkron
+     * terakhir (payment_synced_at = sekarang). sync() kembali sebelum apply() saat Midtrans error,
+     * sehingga tanpa ini pesanan yang terus gagal tetap di urutan terdepan: sebanyak $batas pesanan
+     * seperti itu mengisi seluruh slot tiap klik (klik kedua identik dengan pertama, padahal pesan hasil
+     * menyuruh menekan lagi), dan beberapa yang menggantung sampai timeout menghabiskan anggaran waktu.
+     *
+     * Query dasar tanpa Eloquent: tidak menyentuh updated_at dan tidak memicu observer, karena yang
+     * berubah hanya urutan antrean, bukan pesanannya.
+     *
+     * @param  array<int, int|string>  $idGagal
+     */
+    private static function geserKeBelakangAntrean(array $idGagal): void
+    {
+        if ($idGagal === []) {
+            return;
+        }
+
+        PesanProgram::query()->whereIn('id', $idGagal)->toBase()->update(['payment_synced_at' => now()]);
     }
 
     /** Label Indonesia + kelas badge untuk status pesanan (D10). @return array{0: string, 1: string} */
