@@ -125,6 +125,46 @@ test('sesi di perangkat lain terputus pada request berikutnya setelah password d
     $a->get($halaman)->assertOk();
 })->with('jalur ganti password');
 
+test('perangkat yang baru login dan belum membuka halaman terproteksi juga terputus setelah password diganti', function (string $peran, string $rute, string $jalur) {
+    $user = gpsUser($peran);
+    $halaman = route($rute, [], false);
+    $a = gpsPeramban($this)->masuk($user, $halaman);
+
+    // B login tetapi TIDAK mengikuti redirect: sesinya belum pernah lewat auth.session. Hash password harus sudah
+    // dicatat saat login, bukan menunggu request terproteksi pertama (saat itu password sudah berganti dan hash
+    // baru yang tercatat, sehingga sesi B lolos padahal dibuat dengan password lama).
+    $b = gpsPeramban($this);
+    $b->loginSaja($user)->assertSessionHas('password_hash_web', $user->fresh()->password);
+
+    gpsGanti($a, $jalur)->assertSessionHasNoErrors();
+
+    $b->get($halaman)->assertRedirect(route('login'));
+    $b->get($halaman)->assertRedirect(route('login'));
+    $a->get($halaman)->assertOk();
+})->with('jalur ganti password');
+
+test('perangkat baru login dengan remember me tanpa membuka halaman terproteksi juga terputus setelah password diganti', function (string $peran, string $rute, string $jalur) {
+    $user = gpsUser($peran);
+    $halaman = route($rute, [], false);
+    $a = gpsPeramban($this)->masuk($user, $halaman, ingat: true);
+    $b = gpsPeramban($this);
+    $b->loginSaja($user, ingat: true);
+
+    gpsGanti($a, $jalur)->assertSessionHasNoErrors();
+
+    $b->get($halaman)->assertRedirect(route('login'));
+    $a->get($halaman)->assertOk();
+})->with('jalur ganti password');
+
+test('login lewat cookie remember (sesi sudah kedaluwarsa) mencatat hash password di sesi barunya', function () {
+    $user = gpsUser('admin');
+    $halaman = route('admin.user.index', [], false);
+    $a = gpsPeramban($this)->masuk($user, $halaman, ingat: true)->sesiBerakhir();
+
+    // Sesi baru dibuat oleh cookie remember; tanpa login lewat form, hash di sesi harus tetap tercatat
+    $a->get($halaman)->assertOk()->assertSessionHas('password_hash_web', $user->fresh()->password);
+});
+
 test('sesi basi tidak bisa memakai route ganti password walau sudah tahu password barunya', function (string $peran, string $rute) {
     $user = gpsUser($peran);
     $halaman = route($rute, [], false);

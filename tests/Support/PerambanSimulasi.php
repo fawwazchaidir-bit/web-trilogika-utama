@@ -79,8 +79,11 @@ class PerambanSimulasi
         return $this->kirim('POST', $uri, $data);
     }
 
-    /** Login lewat form, lalu satu request ke $halaman supaya auth.session menyimpan hash password di sesi ini. */
-    public function masuk(User $user, string $halaman, bool $ingat = false, string $password = 'password'): static
+    /**
+     * Login lewat form SAJA, tanpa membuka halaman apa pun sesudahnya (tidak mengikuti redirect). Meniru perangkat
+     * yang sudah login tetapi belum pernah menyentuh halaman terproteksi: dulu hash password belum ada di sesinya.
+     */
+    public function loginSaja(User $user, bool $ingat = false, string $password = 'password'): TestResponse
     {
         $login = $this->post('/login', array_filter([
             'email' => $user->email,
@@ -88,6 +91,14 @@ class PerambanSimulasi
             'remember' => $ingat ? 'on' : null,
         ]));
         $login->assertSessionHasNoErrors();
+
+        return $login;
+    }
+
+    /** Login lewat form, lalu satu request ke $halaman supaya auth.session menyimpan hash password di sesi ini. */
+    public function masuk(User $user, string $halaman, bool $ingat = false, string $password = 'password'): static
+    {
+        $this->loginSaja($user, $ingat, $password);
 
         $this->get($halaman)->assertOk();
 
