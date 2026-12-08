@@ -129,6 +129,40 @@ final class AuditLog
         return in_array($key, self::LOGGABLE_SETTING_KEYS, true);
     }
 
+    /**
+     * Ganti 'value' di kantong attributes dan old dengan HIDDEN kecuali SEMUA kunci Setting yang bisa dinilai terdaftar
+     * di daftar putih. Dipakai di dua sisi dengan aturan yang sama: sisi tulis (sebelum baris disimpan) dan sisi baca
+     * (baris lama dari versi awal fitur ini, atau yang disisipkan langsung ke tabel, tidak lolos daftar putih tulis).
+     *
+     * Kunci dikumpulkan dari $kunciLain (kunci Setting saat ini/sebelumnya, dari model atau relasi subject) dan dari
+     * properties itu sendiri. Pada log "updated" yang hanya mengubah value, properties tidak memuat kunci, jadi
+     * $kunciLain-lah satu-satunya sumber. Satu saja kunci yang tidak terdaftar menyembunyikan semuanya (mengganti nama
+     * kunci tidak boleh membuka nilai lama maupun baru), dan tanpa kunci yang bisa dinilai bawaannya aman: disembunyikan.
+     *
+     * @param  array<string, mixed>  $properties
+     * @param  array<int, mixed>  $kunciLain
+     * @return array<string, mixed>
+     */
+    public static function maskSettingValues(array $properties, array $kunciLain = []): array
+    {
+        $kunci = array_filter(
+            [...$kunciLain, $properties['attributes']['key'] ?? null, $properties['old']['key'] ?? null],
+            'is_string'
+        );
+
+        if ($kunci !== [] && collect($kunci)->every(fn (string $k) => self::isLoggableSettingKey($k))) {
+            return $properties;
+        }
+
+        foreach (['attributes', 'old'] as $kantong) {
+            if (isset($properties[$kantong]) && is_array($properties[$kantong]) && array_key_exists('value', $properties[$kantong])) {
+                $properties[$kantong]['value'] = self::HIDDEN;
+            }
+        }
+
+        return $properties;
+    }
+
     public static function ip(): ?string
     {
         if (self::inConsole()) {

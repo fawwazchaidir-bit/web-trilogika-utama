@@ -308,6 +308,78 @@ test('baris lama yang terlanjur menyimpan PII atau rahasia tersamar saat dibaca'
     expect(DB::table('activity_log')->value('properties'))->toContain($r['alamat_ktp']);
 });
 
+/** Sisipkan baris log Setting langsung ke tabel, seperti baris dari versi awal fitur ini yang mencatat value polos. */
+function sisipBarisSettingLama(array $properties, ?Setting $subject, string $event = 'updated'): void
+{
+    DB::table('activity_log')->insert([
+        'log_name' => 'data',
+        'description' => $event,
+        'event' => $event,
+        'subject_type' => Setting::class,
+        'subject_id' => $subject?->id ?? 999999,
+        'properties' => json_encode($properties),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+}
+
+test('baris log Setting lama yang menyimpan value polos tersamar saat dibaca bila kuncinya tidak terdaftar', function () {
+    $this->actingAs($this->superAdmin);
+    $setting = Setting::setValue('midtrans_server_key', 'NILAI-SEKARANG-PPP111');
+    Activity::query()->delete();
+
+    // Bentuk lengkap (kunci ikut tercatat) maupun bentuk "hanya value yang berubah" (kunci tidak ada di properties).
+    sisipBarisSettingLama(['attributes' => ['key' => 'midtrans_server_key', 'value' => 'LEGACY-SETTING-VALUE-SECRET'], 'old' => ['value' => 'LEGACY-OLD-SECRET']], $setting);
+    sisipBarisSettingLama(['attributes' => ['value' => 'LEGACY-VALUE-TANPA-KUNCI'], 'old' => ['value' => 'LEGACY-OLD-TANPA-KUNCI']], $setting);
+    // Setting-nya sudah dihapus dan kuncinya tidak ada di properties: tidak ada dasar untuk menilai, jadi disembunyikan.
+    sisipBarisSettingLama(['attributes' => ['value' => 'LEGACY-VALUE-SUBJECT-HILANG'], 'old' => ['value' => 'LEGACY-OLD-SUBJECT-HILANG']], null);
+
+    $res = dtBocor($this)->assertOk();
+    $body = $res->getContent();
+
+    foreach (['LEGACY-SETTING-VALUE-SECRET', 'LEGACY-OLD-SECRET', 'LEGACY-VALUE-TANPA-KUNCI', 'LEGACY-OLD-TANPA-KUNCI',
+        'LEGACY-VALUE-SUBJECT-HILANG', 'LEGACY-OLD-SUBJECT-HILANG'] as $rahasia) {
+        expect($body)->not->toContain($rahasia);
+    }
+
+    $detail = collect($res->json('data'))->map(fn ($b) => json_decode($b['detail'], true)['properties']);
+    expect($detail)->toHaveCount(3);
+    foreach ($detail as $properties) {
+        expect($properties['attributes']['value'])->toBe(AuditLog::HIDDEN)
+            ->and($properties['old']['value'])->toBe(AuditLog::HIDDEN);
+    }
+    // Kuncinya tetap tampil supaya auditor tahu Setting mana yang berubah.
+    expect($detail->pluck('attributes.key')->filter()->values()->all())->toBe(['midtrans_server_key']);
+});
+
+test('baris log Setting lama dengan kunci terdaftar tetap tampil, kecuali kunci Setting-nya kini tidak terdaftar', function () {
+    $this->actingAs($this->superAdmin);
+    $terdaftar = Setting::setValue('sertifikat_pejabat_nama', 'Nama Kini');
+    $diganti = Setting::setValue('catatan_server_key', 'NILAI-KINI-QQQ222');
+    Activity::query()->delete();
+
+    sisipBarisSettingLama(['attributes' => ['key' => 'sertifikat_pejabat_nama', 'value' => 'Pejabat Lama Tampil'], 'old' => ['value' => 'Pejabat Awal Tampil']], $terdaftar);
+    // Bentuk "hanya value yang berubah": kunci dinilai dari Setting yang terkait.
+    sisipBarisSettingLama(['attributes' => ['value' => 'Hanya Value Tampil'], 'old' => ['value' => 'Value Lama Tampil']], $terdaftar);
+    // Kunci di properties terdaftar, tetapi Setting-nya kini bernama lain yang tidak terdaftar: sisi aman, disembunyikan.
+    sisipBarisSettingLama(['attributes' => ['key' => 'sertifikat_pejabat_nama', 'value' => 'LEGACY-NAMA-DIGANTI-RRR333'], 'old' => ['value' => 'LEGACY-OLD-DIGANTI-SSS444']], $diganti);
+
+    $body = dtBocor($this)->assertOk()->getContent();
+
+    foreach (['Pejabat Lama Tampil', 'Pejabat Awal Tampil', 'Hanya Value Tampil', 'Value Lama Tampil'] as $tampil) {
+        expect($body)->toContain($tampil);
+    }
+    expect($body)->not->toContain('LEGACY-NAMA-DIGANTI-RRR333')->and($body)->not->toContain('LEGACY-OLD-DIGANTI-SSS444');
+});
+
+test('penyamaran value Setting saat dibaca tidak menyentuh baris log model lain yang kebetulan punya kunci value', function () {
+    $this->actingAs($this->superAdmin);
+    activity('data')->event('updated')->on(Program::create(['title' => 'Program Value', 'content' => 'c', 'status' => 'active', 'slug' => 'program-value', 'link' => 'program-value', 'harga' => 1]))
+        ->withProperties(['attributes' => ['value' => 'VALUE-MODEL-LAIN-TAMPIL']])->log('updated');
+
+    expect(dtBocor($this)->assertOk()->getContent())->toContain('VALUE-MODEL-LAIN-TAMPIL');
+});
+
 // ---- sisi tulis ---------------------------------------------------------------------------------------
 
 test('AuditLog::sanitize membuang kunci PII dan rahasia tambahan, tetapi mempertahankan kunci audit yang sah', function () {

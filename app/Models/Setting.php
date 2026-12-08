@@ -24,23 +24,8 @@ class Setting extends Model
      */
     protected function sanitizeAuditProperties(array $properties): array
     {
-        $keys = array_filter(
-            [$this->key, $this->getOriginal('key'), $properties['attributes']['key'] ?? null, $properties['old']['key'] ?? null],
-            'is_string'
-        );
-
-        // Tanpa kunci yang bisa dinilai, bawaannya aman: nilai disembunyikan.
-        if ($keys !== [] && collect($keys)->every(fn ($key) => AuditLog::isLoggableSettingKey($key))) {
-            return $properties;
-        }
-
-        foreach (['attributes', 'old'] as $bag) {
-            if (isset($properties[$bag]) && array_key_exists('value', $properties[$bag])) {
-                $properties[$bag]['value'] = AuditLog::HIDDEN;
-            }
-        }
-
-        return $properties;
+        // Aturannya satu tempat dengan sisi baca halaman Log Aktivitas (AuditLog::maskSettingValues).
+        return AuditLog::maskSettingValues($properties, [$this->key, $this->getOriginal('key')]);
     }
 
     protected $fillable = [

@@ -147,7 +147,12 @@ Karena itu kolom tidak diperkecil (skemanya tetap sama dengan bawaan paket). Bil
   dicatat untuk kunci di daftar putih `AuditLog::LOGGABLE_SETTING_KEYS` (`sertifikat_pejabat_nama`, `sertifikat_pejabat_instansi`,
   `referral_cashback_percentage`); untuk kunci lain (mis. `midtrans_server_key`, atau kunci baru yang belum didaftarkan) nilainya
   tampil `[disembunyikan]` di kolom Detail. Menambah Setting baru yang nilainya perlu terlihat di log berarti menambahkan kuncinya
-  ke daftar itu, setelah memastikan nilainya bukan rahasia atau data pribadi.
+  ke daftar itu, setelah memastikan nilainya bukan rahasia atau data pribadi. Daftar putih yang sama dipakai **saat membaca**:
+  baris log Setting yang sudah ada di tabel (mis. di staging/dev yang pernah menjalankan versi awal PR ini, yang mencatat `value`
+  polos) tetap tampil `[disembunyikan]` bila kuncinya tidak terdaftar. Itu hanya penyamaran tampilan; isi kolom `properties` di
+  database tidak berubah. Produksi tidak terdampak (tabel `activity_log` baru dibuat oleh rilis ini). Untuk lingkungan lain yang
+  databasenya pernah memuat versi awal, hapus barisnya bila nilai polosnya tidak boleh tersisa:
+  `DELETE FROM activity_log WHERE subject_type = 'App\\Models\\Setting';` (MySQL membaca `\\` sebagai satu backslash).
 - Retensi berjalan otomatis lewat cron yang sudah ada: log otentikasi 180 hari (`audit:prune-auth`), semua log 365 hari
   (`activitylog:clean`). Cek sekali: `php artisan schedule:list`. Baris ringkasan `login_gagal_ditekan` (lihat A.1b) berlog
   `auth`, jadi ikut dipangkas pada 180 hari.

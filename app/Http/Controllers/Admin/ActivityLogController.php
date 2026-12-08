@@ -122,7 +122,7 @@ class ActivityLogController extends Controller
             ->addColumn('detail', fn ($row) => json_encode([
                 'event' => $row->event,
                 'description' => $row->description,
-                'properties' => AuditLog::mask($row->properties?->toArray() ?? []),
+                'properties' => $this->maskedProperties($row),
                 'user_agent' => $row->user_agent,
             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT))
             ->rawColumns(['pelaku', 'detail'])
@@ -138,6 +138,25 @@ class ActivityLogController extends Controller
         }
 
         return $response;
+    }
+
+    /**
+     * Properties untuk ditampilkan: kunci sensitif disamarkan, dan untuk log Setting, value hanya tampil bila kunci
+     * Setting-nya ada di daftar putih (sama dengan sisi tulis). Sisi tulis saja tidak cukup: baris dari versi awal fitur
+     * ini (yang mencatat value polos) atau yang disisipkan langsung ke tabel sudah ada di database. Kunci Setting
+     * diambil dari subject (hanya kolom id + key yang dimuat) karena log yang hanya mengubah value tidak memuat kunci.
+     *
+     * @return array<string, mixed>
+     */
+    private function maskedProperties(Activity $row): array
+    {
+        $properties = AuditLog::mask($row->properties?->toArray() ?? []);
+
+        if ($row->subject_type === Setting::class) {
+            $properties = AuditLog::maskSettingValues($properties, [$row->subject?->key]);
+        }
+
+        return $properties;
     }
 
     /** Subject hanya dimuat dengan id + kolom label (lihat SUBJECT_LABEL_COLUMNS). */
