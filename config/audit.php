@@ -17,7 +17,7 @@
 | file, penambahan hitungan adalah baca-ubah-tulis tanpa kunci, jadi di bawah konkurensi tinggi hitungan saling
 | menimpa dan baris yang lolos bisa beberapa kali lipat batas (diukur sekitar 1,5 sampai 4,5 kali pada 8 proses PHP
 | paralel). Itu cukup untuk mencegah banjir tabel; bila perlu batas ketat, pakai CACHE_DRIVER=redis atau database
-| (hitungannya atomik, kode tidak perlu diubah).
+| (hitungannya atomik, kode tidak perlu diubah; untuk database, buat dulu tabel cache: php artisan cache:table && php artisan migrate).
 |
 | Percobaan terhadap akun admin/super-admin yang NYATA memakai jatah terpisah ("staff_*"), sehingga banjir email
 | acak tidak bisa menyembunyikan serangan yang sebenarnya.

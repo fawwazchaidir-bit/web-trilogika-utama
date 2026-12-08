@@ -189,6 +189,9 @@ di `.env`:
   ratusan ribu; `POST /login` juga dibatasi per IP (butir di bawah). Jangan membaca angka batas di tabel di atas sebagai jaminan
   jumlah baris. Bila suatu saat perlu batas yang ketat, pakai cache yang atomik: `CACHE_DRIVER=database` (diuji: 8 proses
   paralel, batas 500, tepat 500 yang lolos) atau `redis`, tanpa mengubah kode pembatas; atau penghitung SQL `UPDATE ... SET n = n + 1`.
+  Catatan: repo ini belum punya migrasi tabel cache. Sebelum mengganti ke `CACHE_DRIVER=database`, buat tabelnya dulu
+  (`php artisan cache:table` lalu `php artisan migrate`); bila hanya `.env` yang diganti, setiap akses cache (termasuk throttle
+  login) gagal sampai tabel itu ada.
 - Di sisi permintaan, `POST /login` dibatasi **30 per menit dan 300 per jam per IP** (limiter `login`, konstanta di
   `RouteServiceProvider`), di atas batas lama 5 percobaan per kombinasi email + IP. Lewat batas: halaman 429 berbahasa Indonesia.
   Pengguna sah di belakang satu NAT kantor/kampus tidak terganggu pada angka ini; bila ada lokasi dengan >30 login per menit
