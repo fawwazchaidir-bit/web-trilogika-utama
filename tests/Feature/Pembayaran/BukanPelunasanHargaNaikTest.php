@@ -298,6 +298,47 @@ it('menolak bila tidak ada pembayaran lain yang berlaku (gunakan Batalkan pembay
         ->and($pelunasan->fresh()->dibatalkan_at)->toBeNull();
 });
 
+it('menolak bila pembayaran lain sudah memenuhi tagihan (selisih bukan akibat baris ini): tepat sama dan lebih', function (int $nominalLain) {
+    [$pesanan, $dp, $pelunasan] = bnpPesananHargaNaik(['email' => 'lain-penuh-'.$nominalLain.'@example.test']);
+    // Tagihan Rp1.500.000. Uang lain (bukan refund, masih berlaku) kini memenuhi atau melampauinya: pelunasan ini bukan penyebab selisih
+    $dp->forceFill(['nominal' => $nominalLain])->save();
+    F::layanan()->hitungUlang($pesanan->fresh());
+    $sebelum = $pesanan->fresh()->only(['status', 'total_tagihan', 'total_dibayar', 'discount_amount']);
+    Activity::query()->delete();
+
+    $e = F::tolak(fn () => bnpAksi($pelunasan));
+
+    expect($e->kode)->toBe(PembayaranDitolak::KODE_ATURAN_JENIS)
+        ->and($e->getMessage())->toContain('sudah memenuhi tagihan')
+        ->and($e->getMessage())->toContain('Batalkan pembayaran biasa')
+        ->and($pelunasan->fresh()->dibatalkan_at)->toBeNull()
+        ->and($pelunasan->fresh()->perlu_rekonsiliasi)->toBeTrue()
+        ->and($pesanan->fresh()->only(['status', 'total_tagihan', 'total_dibayar', 'discount_amount']))->toEqual($sebelum)
+        ->and(F::log('pembayaran_bukan_pelunasan'))->toHaveCount(0);
+})->with([
+    'tepat sama dengan tagihan' => [1500000],
+    'melebihi tagihan' => [1600000],
+]);
+
+it('pembayaran lain yang kurang satu rupiah dari tagihan belum memenuhi tagihan, jadi aksi masih berjalan', function () {
+    [$pesanan, $dp, $pelunasan] = bnpPesananHargaNaik(['email' => 'lain-kurang@example.test']);
+    $dp->forceFill(['nominal' => 1499999])->save();
+    F::layanan()->hitungUlang($pesanan->fresh());
+
+    bnpAksi($pelunasan);
+
+    expect($pelunasan->fresh()->dibatalkan_at)->not->toBeNull()
+        ->and((int) $pesanan->fresh()->total_tagihan)->toBe(1499999);
+});
+
+it('alasan void tersimpan dengan awalan "Bukan pelunasan (harga program naik): " supaya riwayat pesanan menjelaskan asal baris yang dicoret', function () {
+    [, , $pelunasan] = bnpPesananHargaNaik(['email' => 'awalan@example.test']);
+
+    bnpAksi($pelunasan, 'Harga program naik pada Februari 2026');
+
+    expect($pelunasan->fresh()->alasan_batal)->toBe('Bukan pelunasan (harga program naik): Harga program naik pada Februari 2026');
+});
+
 it('alasan terlalu panjang ditolak', function () {
     [, , $pelunasan] = bnpPesananHargaNaik();
 
