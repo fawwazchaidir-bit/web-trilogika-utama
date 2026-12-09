@@ -298,14 +298,20 @@ class PembayaranService
      * sukses dibuka lagi: aman diabaikan) dari uang yang belum pernah dibukukan (pesanan sudah dilunasi admin secara
      * manual, lalu peserta ternyata membayar lewat Midtrans juga).
      *
-     * Dianggap sudah dibukukan bila: tidak ada nominal yang bisa dibukukan; pesanan lama yang belum di-backfill (belum ada
-     * buku sama sekali); ada baris dengan midtrans_order_id transaksi ini (berlaku maupun void); atau pesanan sudah punya
-     * baris sumber midtrans/migrasi (baris migrasi mewakili pembayaran lama, yang dulu bisa lewat Midtrans maupun diubah
-     * admin dan tidak bisa dibedakan lagi, jadi tidak dituduh).
+     * Dianggap sudah dibukukan bila: tidak ada nominal yang bisa dibukukan (harga pesanan 0, atau gross_amount 0); pesanan
+     * lama yang belum di-backfill (belum ada buku sama sekali); ada baris dengan midtrans_order_id transaksi ini (berlaku
+     * maupun void); atau pesanan sudah punya baris sumber midtrans/migrasi (baris migrasi mewakili pembayaran lama, yang
+     * dulu bisa lewat Midtrans maupun diubah admin dan tidak bisa dibedakan lagi, jadi tidak dituduh).
+     *
+     * Patokan "tidak ada nominal" adalah HARGA pesanan, bukan hanya gross_amount: pesanan harga 0 yang lunas karena biaya
+     * layanan saja (kasus lama yang sah) punya gross_amount > 0 tetapi memang tidak pernah punya baris Midtrans
+     * (catatDariMidtrans mengembalikan null), jadi ketiadaan barisnya bukan tanda uang yang belum dibukukan.
      */
     public function midtransSudahDibukukan(PesanProgram $pesanan, object $transaction): bool
     {
-        if ($this->resolver->rupiah($transaction->gross_amount ?? 0) <= 0 || $pesanan->total_tagihan === null) {
+        if ($this->resolver->rupiah($transaction->gross_amount ?? 0) <= 0
+            || $this->resolver->rupiah($pesanan->harga) <= 0
+            || $pesanan->total_tagihan === null) {
             return true;
         }
 

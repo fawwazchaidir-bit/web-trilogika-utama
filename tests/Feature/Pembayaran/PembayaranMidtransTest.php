@@ -199,6 +199,22 @@ it('mencatat nominal 0 sebagai pesanan lunas tanpa baris (kasus lama: hanya biay
         ->and($segar->paid_at)->toBe('2026-12-02 10:00:00');
 });
 
+it('pesanan harga 0 yang lunas hanya karena biaya layanan: sinkron ulang tetap already_paid, bukan dituduh perlu ditinjau', function () {
+    // Tidak pernah ada baris Midtrans untuk pesanan ini (tidak ada nominal yang bisa dibukukan), jadi ketiadaan baris
+    // bukan tanda uang yang belum dibukukan. gross_amount (biaya layanan) > 0 sehingga tidak boleh jadi patokan.
+    $pesanan = F::pesanan('FULL', ['harga' => 0, 'admin_fee' => 4440, 'total_tagihan' => 0]);
+    $transaksi = mtbSettlement($pesanan);
+    mtbPalsukan($transaksi);
+
+    expect(app(MidtransPaymentService::class)->sync($pesanan))->toBe(MidtransPaymentService::RESULT_PAID);
+    expect(app(MidtransPaymentService::class)->sync($pesanan->fresh()))->toBe(MidtransPaymentService::RESULT_ALREADY_PAID);
+    mtbWebhook($pesanan, $transaksi)->assertOk()->assertJson(['result' => 'already_paid']);
+
+    expect(mtbPerluDitinjau())->toBe([])
+        ->and(PembayaranPesanan::query()->count())->toBe(0)
+        ->and($pesanan->fresh()->status)->toBe('paid_full');
+});
+
 it('memakai transaction_time bila settlement_time kosong, dan sekarang bila keduanya kosong atau di masa depan', function () {
     $a = F::pesanan('FULL');
     mtbPalsukan(mtbSettlement($a, ['settlement_time' => null, 'transaction_time' => '2026-12-03 08:15:00']));
