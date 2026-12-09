@@ -30,6 +30,7 @@ test('grup aktif mengikuti URL', function (string $path, array $diharapkan) {
     'skema' => ['/admin/schema', ['setting']],
     'user' => ['/admin/user', ['setting']],
     'data sertifikasi' => ['/admin/data-sertifikasi', ['setting']],
+    'rekonsiliasi pembayaran' => ['/admin/pembayaran/rekonsiliasi', ['pembayaran']],
     'dashboard' => ['/dashboard', []],
     'halaman publik' => ['/program/abc', []],
 ]);

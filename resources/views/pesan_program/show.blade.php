@@ -16,6 +16,15 @@
 @endphp
 @section('content')
     <h1>Detail Order</h1>
+    @include('pesan_program.partials.flash-pembayaran', ['denganSukses' => true])
+    {{-- Penolakan bisnis yang tidak punya kolom isian sendiri (modal batalkan tidak bisa dibuka ulang, jadi alasannya ikut).
+         Bila kiriman berasal dari modal catat/anggap lunas/refund yang ada di halaman ini, modal itu dibuka ulang dan latar
+         gelapnya menutupi blok ini, jadi pesannya tampil di DALAM modal (panel-pembayaran) dan tidak diulang di sini. Untuk
+         kiriman lain (batalkan, tanpa _form, atau modalnya tidak ada lagi) pesan tampil di sini. --}}
+    @php($modalDibukaUlang = $panel->adaModal((string) old('_form'), auth()->user()?->hasRole('super-admin') ?? false))
+    @unless ($modalDibukaUlang)
+        @include('pesan_program.partials.error-pembayaran', ['kunci' => array_merge(['pesanan', 'pembayaran', 'sumber'], old('_form') === 'batalkan' ? ['alasan'] : [])])
+    @endunless
     <table class="table">
         <tr>
             <td colspan="3">
@@ -81,7 +90,7 @@
         </tr>
         <tr>
             <td colspan="3" class="pt-3">
-                <h4>Pembayaran</h4>
+                <h4>Transaksi</h4>
             </td>
         </tr>
         <tr>
@@ -186,6 +195,10 @@
         </tr>
 
     </table>
+
+    {{-- Riwayat pembayaran: ringkasan tagihan, daftar pembayaran, dan aksi (catat, batalkan, refund, anggap lunas) --}}
+    @include('pesan_program.partials.panel-pembayaran', ['pesanProgram' => $pesanProgram, 'panel' => $panel])
+
     <div class="container">
         <div class="d-flex justify-content-center mb-5">
             <div>
@@ -215,6 +228,39 @@
             this.innerHTML = '<i class="bi bi-check"></i> copied';
         });
 
+        // Panel Pembayaran: modal bersama "Batalkan" diisi dari tombol baris yang diklik (tujuan form + ringkasan baris).
+        (function () {
+            var modalBatalkan = document.getElementById('modal-pembayaran-batalkan');
+            if (modalBatalkan) {
+                modalBatalkan.addEventListener('show.bs.modal', function (event) {
+                    var tombol = event.relatedTarget;
+                    if (!tombol) { return; }
+                    document.getElementById('form-batalkan-pembayaran').setAttribute('action', tombol.getAttribute('data-aksi'));
+                    document.getElementById('ringkas-batalkan').textContent = tombol.getAttribute('data-ringkas') || '';
+                });
+            }
+
+            // Form "Catat Pembayaran": ganti nominal bawaan menurut jenis yang dipilih (DP atau penuh), selama
+            // admin belum mengetik nominal sendiri.
+            var formCatat = document.querySelector('#modal-pembayaran-catat form');
+            if (formCatat) {
+                var nominal = formCatat.querySelector('input[name="nominal"]');
+                nominal.addEventListener('input', function () { nominal.dataset.diubah = '1'; });
+                formCatat.querySelectorAll('input[name="jenis"][data-nominal]').forEach(function (radio) {
+                    radio.addEventListener('change', function () {
+                        if (nominal.dataset.diubah !== '1') { nominal.value = radio.getAttribute('data-nominal') || ''; }
+                    });
+                });
+            }
+
+            // Validasi gagal: buka lagi modal yang baru dikirim supaya isian dan pesan salahnya terlihat.
+            @php($formLama = in_array(old('_form'), ['catat', 'refund', 'anggap_lunas'], true) ? old('_form') : null)
+            @if ($formLama)
+                var modalLama = document.getElementById('modal-pembayaran-{{ $formLama }}');
+                if (modalLama && window.bootstrap) { new bootstrap.Modal(modalLama).show(); }
+            @endif
+        })();
+
         document.getElementById('btnLink').addEventListener('click', function() {
             navigator.clipboard.writeText('https://trilogikaedutama.id/pay-program/{{ $pesanProgram->order_id }}');
             this.classList.remove('bg-primary');
@@ -222,4 +268,5 @@
             this.innerHTML = '<i class="bi bi-check"></i> copied';
         });
     </script>
+    @include('pesan_program.partials.cegah-kirim-ganda')
 @endsection

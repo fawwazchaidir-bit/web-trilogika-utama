@@ -16,6 +16,8 @@ use App\Http\Controllers\PageController;
 use App\Http\Controllers\PartnerController;
 use App\Http\Controllers\RobotsController;
 use App\Http\Controllers\SitemapController;
+use App\Http\Controllers\Admin\PembayaranPesananController;
+use App\Http\Controllers\Admin\RekonsiliasiPembayaranController;
 use App\Http\Controllers\PesanProgramController;
 use App\Http\Controllers\PesertaController;
 use App\Http\Controllers\PortofolioController;
@@ -168,6 +170,11 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
     Route::post('pesan-program/export-to-peserta/{pesanProgram}', [PesanProgramController::class, 'exportToPeserta'])->name('pesan-program.export-to-peserta');
     Route::post('pesan-program/promote-to-alumni/{pesanProgram}', [PesanProgramController::class, 'promoteToAlumni'])->name('pesan-program.promote-to-alumni');
 
+    // Riwayat pembayaran pesanan (panel "Pembayaran" di detail pesanan). Semua penulisan lewat PembayaranService.
+    // Catat pembayaran dan unduh bukti: admin + super-admin. Void, refund, anggap lunas: grup super-admin di bawah.
+    Route::post('pesan-program/{pesanProgram}/pembayaran', [PembayaranPesananController::class, 'store'])->name('pesan-program.pembayaran.store');
+    Route::get('pesan-program/{pesanProgram}/pembayaran/{pembayaran}/bukti', [PembayaranPesananController::class, 'bukti'])->name('pesan-program.pembayaran.bukti');
+
     // Pendaftaran Webinar (halaman terpisah)
     Route::get('pesan-webinar', [PesanProgramController::class, 'webinarIndex'])->name('pesan-webinar.index');
     Route::post('pesan-webinar/export', [PesanProgramController::class, 'export'])->name('pesan-webinar.export');
@@ -247,6 +254,14 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
 
     // Super Admin Only - ACC/Publish Sertifikat, publish surat, kelola role/suspend/undangan user
     Route::middleware('role:super-admin')->group(function () {
+        Route::post('pesan-program/{pesanProgram}/pembayaran/refund', [PembayaranPesananController::class, 'refund'])->name('pesan-program.pembayaran.refund');
+        Route::post('pesan-program/{pesanProgram}/pembayaran/anggap-lunas', [PembayaranPesananController::class, 'anggapLunas'])->name('pesan-program.pembayaran.anggap-lunas');
+        Route::post('pesan-program/{pesanProgram}/pembayaran/{pembayaran}/batalkan', [PembayaranPesananController::class, 'batalkan'])->name('pesan-program.pembayaran.batalkan');
+        // Rekonsiliasi hasil backfill (menu Pembayaran > Perlu Rekonsiliasi): konfirmasi atau koreksi tanggal/nominal
+        Route::get('pembayaran/rekonsiliasi', [RekonsiliasiPembayaranController::class, 'index'])->name('pembayaran.rekonsiliasi.index');
+        Route::post('pembayaran/rekonsiliasi/{pembayaran}/konfirmasi', [RekonsiliasiPembayaranController::class, 'konfirmasi'])->name('pembayaran.rekonsiliasi.konfirmasi');
+        Route::post('pembayaran/rekonsiliasi/{pembayaran}/koreksi', [RekonsiliasiPembayaranController::class, 'koreksi'])->name('pembayaran.rekonsiliasi.koreksi');
+        Route::post('pembayaran/rekonsiliasi/{pembayaran}/bukan-pelunasan', [RekonsiliasiPembayaranController::class, 'bukanPelunasan'])->name('pembayaran.rekonsiliasi.bukan-pelunasan');
         Route::post('esertif/{id}/publish', [ESertifController::class, 'publish'])->name('esertif.publish');
         Route::post('sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
         Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->name('surat.publish');

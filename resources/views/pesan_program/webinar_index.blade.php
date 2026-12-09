@@ -25,6 +25,8 @@
 @endsection
 
 @section('content')
+    {{-- Peringatan sesudah aksi (mis. pesanan dibatalkan padahal sudah menerima uang) tidak boleh hilang seperti toast --}}
+    @include('pesan_program.partials.flash-pembayaran')
     <div class="row justify-content-center">
         <div class="col-md-12">
             <div class="card">
@@ -39,7 +41,14 @@
                                 <option value="non_lms">Non-LMS</option>
                             </select>
                         </div>
-                        <div class="col-md-9 text-end">
+                        <div class="col-md-3">
+                            {{-- Kartu Piutang DP di dasbor menautkan ke halaman ini dengan ?ada_sisa=1 --}}
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="filter-ada-sisa" value="1" @checked(request()->boolean('ada_sisa'))>
+                                <label class="form-check-label" for="filter-ada-sisa">Ada sisa tagihan</label>
+                            </div>
+                        </div>
+                        <div class="col-md-6 text-end">
                             <button type="button" class="btn btn-primary block" data-bs-toggle="modal"
                                 data-bs-target="#default">
                                 Export Excel
@@ -48,20 +57,24 @@
                     </div>
                 </div>
                 <div class="card-body">
-                    <table id="tbl_list" class="table table-striped" cellspacing="0" width="100%">
-                        <thead>
-                            <tr>
-                                <th>No</th>
-                                <th>Nama</th>
-                                <th>Tanggal</th>
-                                <th>Program</th>
-                                <th>Status</th>
-                                <th>Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                        </tbody>
-                    </table>
+                    {{-- Kolom Dibayar / Tagihan melebarkan tabel: tanpa pembungkus ini tombol Aksi keluar dari kartu dan halaman bergulir menyamping --}}
+                    <div class="table-responsive">
+                        <table id="tbl_list" class="table table-striped" cellspacing="0" width="100%">
+                            <thead>
+                                <tr>
+                                    <th>No</th>
+                                    <th>Nama</th>
+                                    <th>Tanggal</th>
+                                    <th>Program</th>
+                                    <th>Dibayar / Tagihan</th>
+                                    <th>Status</th>
+                                    <th>Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
@@ -124,6 +137,7 @@
                     url: '{{ route("admin.pesan-webinar.index") }}',
                     data: function (d) {
                         d.lms_type = $('#filter-lms-type').val();
+                        d.ada_sisa = $('#filter-ada-sisa').is(':checked') ? 1 : '';
                     }
                 },
                 pageLength: 10,
@@ -141,6 +155,11 @@
                 },
                 {
                     data: 'program.title',
+                },
+                {
+                    data: 'pembayaran',
+                    orderable: false,
+                    searchable: false
                 },
                 {
                     data: 'status',
@@ -168,7 +187,7 @@
             });
 
             // Reload table when filter changes
-            $('#filter-lms-type').on('change', function () {
+            $('#filter-lms-type, #filter-ada-sisa').on('change', function () {
                 table.ajax.reload();
             });
 
@@ -278,25 +297,32 @@
         });
 
         function deletePost(postId) {
-            if (confirm('Apakah Anda yakin ingin menghapus posting ini?')) {
-                fetch('/admin/pesan-program/' + postId, {
-                    method: 'DELETE',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
-                    },
+            // Pesanan yang sudah menerima uang membawa peringatan di tombolnya (data-peringatan-hapus).
+            var tombol = document.querySelector('[data-hapus-id="' + postId + '"]');
+            var peringatan = tombol ? tombol.getAttribute('data-peringatan-hapus') : null;
+            var pesan = 'Apakah Anda yakin ingin menghapus posting ini?' + (peringatan ? '\n\n' + peringatan : '');
+            if (!confirm(pesan)) return;
+
+            // redirect: 'manual': balasan DELETE adalah redirect yang membawa flash (sukses dan peringatan "uang tetap di
+            // omzet"). Bila fetch mengikutinya, GET daftar menghabiskan flash itu dan muat ulang di bawah tidak
+            // menampilkannya. Muat ulang menunggu respons agar penghapusan pasti sudah diproses server.
+            fetch('/admin/pesan-program/' + postId, {
+                method: 'DELETE',
+                redirect: 'manual',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                },
+            })
+                .then(function (response) {
+                    if (!response.ok && response.type !== 'opaqueredirect') {
+                        console.error('Terjadi kesalahan:', response.statusText);
+                    }
+                    location.reload();
                 })
-                    .then(response => {
-                        if (response.ok) {
-                            console.log(response);
-                        } else {
-                            console.error('Terjadi kesalahan:', response.statusText);
-                        }
-                    })
-                    .catch(error => {
-                        console.error(error);
-                    });
-            }
-            location.reload();
+                .catch(function (error) {
+                    console.error(error);
+                    location.reload();
+                });
         }
     </script>
 @endsection

@@ -61,6 +61,12 @@ class PesanProgramAdminTest extends TestCase
     // Tombol aksi DataTables
     // ------------------------------------------------------------------
 
+    /**
+     * Tombol Lihat dan Ubah tetap ikon di baris; aksi sekunder (Export, Alumni, Hapus) satu dropdown. Dulu lima tombol ikon
+     * sebaris selebar ~190px dan membuat kontainer tabel bergulir pada layar 1280px (Hapus dkk terpotong); isi tes ini diubah
+     * dari HTML lima tombol menjadi struktur dropdown, dengan kelas/atribut pemicu skrip halaman (export-to-peserta,
+     * promote-to-alumni, deletePost) tetap sama.
+     */
     public function test_html_tombol_aksi_super_admin_pesanan_lunas(): void
     {
         $order = $this->pesanan();
@@ -68,17 +74,26 @@ class PesanProgramAdminTest extends TestCase
 
         $aksi = $this->dt(route('admin.pesan-program.index'))->assertOk()->json('data.0.action');
 
-        $this->assertSame(
-            '
-                <div class="btn-group" role="group" aria-label="Actions">
-                    <a href="'.route('admin.pesan-program.show', $id).'" class="btn icon btn-primary"><i class="bi bi-eye"></i></a>
-                    <a href="'.route('admin.pesan-program.edit', $id).'" class="btn icon btn-warning"><i class="bi bi-pencil"></i></a>'
-            .'<a href="#" class="btn icon btn-danger" onclick="deletePost('.$id.')"><i class="bi bi-trash"></i></a>'
-            .'<a href="#" class="btn icon btn-info export-to-peserta" data-id="'.$id.'" title="Export to Peserta"><i class="bi bi-person-plus"></i></a>'
-            .'<a href="#" class="btn icon btn-outline-success promote-to-alumni" data-id="'.$id.'" title="Jadikan Alumni"><i class="bi bi-mortarboard"></i></a>'
-            .'</div>',
-            $aksi
-        );
+        // Yang terlihat di baris: Lihat, Ubah, dan pemicu dropdown, tidak lebih
+        $this->assertStringContainsString('<a href="'.route('admin.pesan-program.show', $id).'" class="btn icon btn-primary"><i class="bi bi-eye"></i></a>', $aksi);
+        $this->assertStringContainsString('<a href="'.route('admin.pesan-program.edit', $id).'" class="btn icon btn-warning"><i class="bi bi-pencil"></i></a>', $aksi);
+        $this->assertSame(3, substr_count($aksi, 'class="btn icon'), 'Hanya Lihat, Ubah, dan pemicu dropdown yang boleh sebaris.');
+        $this->assertStringContainsString('data-bs-toggle="dropdown"', $aksi);
+        // Menu absolut terpotong oleh .table-responsive: popper harus fixed, rata kanan lewat placement. Kelas
+        // dropdown-menu-end (right:0) membuat menu fixed terukur selebar layar dan menempel di tepi layar, di luar tombolnya.
+        $this->assertStringContainsString('data-bs-popper-config=\'{"strategy":"fixed","placement":"bottom-end"}\'', $aksi);
+        $this->assertStringContainsString('<ul class="dropdown-menu">', $aksi);
+        $this->assertStringNotContainsString('dropdown-menu-end', $aksi);
+
+        // Isi dropdown: Export, Jadikan Alumni (paid_full & belum alumni), lalu Hapus di paling bawah setelah pemisah
+        $menu = substr($aksi, strpos($aksi, '<ul class="dropdown-menu'));
+        $this->assertStringContainsString('class="dropdown-item export-to-peserta" data-id="'.$id.'"', $menu);
+        $this->assertStringContainsString('class="dropdown-item promote-to-alumni" data-id="'.$id.'"', $menu);
+        $this->assertStringContainsString('class="dropdown-item text-danger" onclick="deletePost('.$id.')"', $menu);
+        $this->assertLessThan(strpos($menu, 'deletePost('), strpos($menu, 'dropdown-divider'), 'Pemisah mendahului Hapus.');
+        $this->assertLessThan(strpos($menu, 'dropdown-divider'), strpos($menu, 'promote-to-alumni'), 'Hapus paling bawah.');
+        // Tombol pemicu skrip tidak ada di luar dropdown
+        $this->assertStringNotContainsString('deletePost', substr($aksi, 0, strpos($aksi, '<ul class="dropdown-menu')));
     }
 
     public function test_html_tombol_aksi_admin_biasa_dan_status_belum_lunas_dan_alumni(): void
@@ -91,21 +106,18 @@ class PesanProgramAdminTest extends TestCase
 
         $rows = collect($this->dt(route('admin.pesan-program.index'), $admin)->assertOk()->json('data'))->keyBy('nama');
 
-        // Admin biasa: tanpa hapus. Belum lunas: tanpa tombol alumni.
-        $this->assertSame(
-            '
-                <div class="btn-group" role="group" aria-label="Actions">
-                    <a href="'.route('admin.pesan-program.show', $biasa->id).'" class="btn icon btn-primary"><i class="bi bi-eye"></i></a>
-                    <a href="'.route('admin.pesan-program.edit', $biasa->id).'" class="btn icon btn-warning"><i class="bi bi-pencil"></i></a>'
-            .'<a href="#" class="btn icon btn-info export-to-peserta" data-id="'.$biasa->id.'" title="Export to Peserta"><i class="bi bi-person-plus"></i></a>'
-            .'</div>',
-            $rows['Belum Lunas']['action']
-        );
+        // Admin biasa: tanpa hapus (dan tanpa pemisah menu). Belum lunas: tanpa Jadikan Alumni.
+        $aksi = $rows['Belum Lunas']['action'];
+        $this->assertStringContainsString('<a href="'.route('admin.pesan-program.show', $biasa->id).'" class="btn icon btn-primary">', $aksi);
+        $this->assertStringContainsString('class="dropdown-item export-to-peserta" data-id="'.$biasa->id.'"', $aksi);
+        $this->assertStringNotContainsString('deletePost', $aksi);
+        $this->assertStringNotContainsString('dropdown-divider', $aksi);
+        $this->assertStringNotContainsString('promote-to-alumni', $aksi);
+        $this->assertSame(3, substr_count($aksi, 'class="btn icon'));
 
-        $this->assertStringEndsWith(
-            '<span class="btn icon btn-success" title="Sudah Alumni"><i class="bi bi-mortarboard-fill"></i></span></div>',
-            $rows['Sudah Alumni']['action']
-        );
+        // Alumni: keterangan "Sudah Alumni" (bukan tombol) menggantikan Jadikan Alumni
+        $this->assertStringContainsString('<span class="dropdown-item-text text-success"><i class="bi bi-mortarboard-fill me-2"></i>Sudah Alumni</span>', $rows['Sudah Alumni']['action']);
+        $this->assertStringNotContainsString('promote-to-alumni', $rows['Sudah Alumni']['action']);
     }
 
     public function test_webinar_index_memakai_view_dan_ajax_yang_sama(): void

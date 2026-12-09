@@ -425,7 +425,11 @@ class MassAssignmentTest extends TestCase
         $order = $this->pesanan();
 
         $this->actingAs($this->admin())
-            ->put(route('admin.pesan-program.update', $order->id), ['status' => 'paid_full'])
+            // Kontrak Riwayat Pembayaran: Paid Full mencatat pembayaran (nominal, tanggal bayar, metode wajib); status
+            // paid_full diturunkan dari total pembayaran yang menutup tagihan Rp1.000.000.
+            ->put(route('admin.pesan-program.update', $order->id), [
+                'status' => 'paid_full', 'nominal' => 1000000, 'dibayar_at' => '2026-12-02', 'metode' => 'tunai',
+            ])
             ->assertRedirect(route('admin.pesan-program.index'));
 
         $this->assertSame('paid_full', $order->fresh()->status);

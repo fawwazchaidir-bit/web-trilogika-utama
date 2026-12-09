@@ -241,7 +241,9 @@ class AdminFeeTest extends TestCase
         $headings = $export->headings();
         $row = $export->collection()->first();
 
-        $this->assertSame(['Jenis Pembayaran', 'Biaya Layanan', 'Total Bayar', 'Tanggal Lunas', 'Order ID'], array_slice($headings, -5));
+        // Kolom riwayat pembayaran ditambahkan SETELAH Order ID, jadi lima kolom rekonsiliasi dibaca dari posisi lamanya
+        // (indeks 17 sampai 21), bukan lagi dari lima kolom paling akhir.
+        $this->assertSame(['Jenis Pembayaran', 'Biaya Layanan', 'Total Bayar', 'Tanggal Lunas', 'Order ID'], array_slice($headings, 17, 5));
         $this->assertCount(count($headings), $row);
         $this->assertSame('qris', $row['jenis_pembayaran']);
         $this->assertEquals(7831, $row['biaya_layanan']);

@@ -218,16 +218,24 @@ class MidtransPaymentService
 
     private function markPaid(PesanProgram $order, object $transaction): string
     {
+        $buku = app(PembayaranService::class);
+
         if (in_array($order->status, self::PAID_STATUSES, true)) {
-            return self::RESULT_ALREADY_PAID;
+            // Pengulangan biasa (webhook ganda, halaman sukses dibuka lagi) aman diabaikan. Tetapi bila pesanan sudah
+            // dilunasi lewat jalur lain (mis. admin mencatat tunai) dan uang Midtrans ini belum punya tempat di buku
+            // pembayaran, uang itu tidak boleh hilang diam-diam: dilaporkan supaya admin memutuskan (kelebihan bayar).
+            if ($buku->midtransSudahDibukukan($order, $transaction)) {
+                return self::RESULT_ALREADY_PAID;
+            }
+
+            $buku->laporkanMidtransPerluDitinjau($order, $transaction, PembayaranService::SEBAB_SUDAH_LUNAS_TANPA_CATATAN);
+
+            return self::RESULT_NEEDS_REVIEW;
         }
 
         if (! in_array($order->status, self::PENDING_STATUSES, true)) {
             // Contoh: pesanan sudah di-cancel admin tetapi uang ternyata masuk.
-            Log::warning('Midtrans: pembayaran masuk untuk pesanan non-pending, perlu dicek admin', [
-                'order_id' => $order->order_id,
-                'status' => $order->status,
-            ]);
+            $buku->laporkanMidtransPerluDitinjau($order, $transaction, PembayaranService::SEBAB_PESANAN_TIDAK_MENUNGGU);
 
             return self::RESULT_NEEDS_REVIEW;
         }
@@ -245,11 +253,28 @@ class MidtransPaymentService
             return self::RESULT_AMOUNT_MISMATCH;
         }
 
-        $order->status = $order->status === self::STATUS_PROCESS_DP
-            ? self::STATUS_PAID_DP
-            : self::STATUS_PAID_FULL;
+        // Nominal sudah cocok (pengecekan di atas tidak diubah). Pembayaran dicatat sebagai baris riwayat di transaksi
+        // apply() yang sama (baris pesanan sudah terkunci di sana; PembayaranService memakai kunci yang sama tanpa
+        // menunggu dirinya sendiri), dan status/paid_at DITURUNKAN dari pembayaran oleh PembayaranService::hitungUlang,
+        // bukan ditulis di sini. Idempoten lewat midtrans_order_id yang unik.
+        $pembayaran = $buku->catatDariMidtrans($order, $transaction);
 
-        $order->paid_at = $this->parseTime($transaction->settlement_time ?? $transaction->transaction_time ?? null);
+        if ($pembayaran?->isVoid()) {
+            // Midtrans mengabarkan uang masuk untuk transaksi yang pembayarannya sudah di-void super-admin: jangan
+            // menghidupkannya lagi diam-diam; status tidak berubah dan perlu ditinjau.
+            $buku->laporkanMidtransPerluDitinjau($order, $transaction, PembayaranService::SEBAB_DI_VOID);
+
+            return self::RESULT_NEEDS_REVIEW;
+        }
+
+        if ($pembayaran !== null && ! $pembayaran->wasRecentlyCreated && ! in_array($order->status, self::PAID_STATUSES, true)) {
+            // Transaksi ini sudah dibukukan sebelumnya dan masih berlaku, tetapi pesanan tidak lunas: seluruh uangnya sudah
+            // dikembalikan (refund penuh). Melapor "paid" di sini menyesatkan (status tidak berubah, dan #50 menyebutnya
+            // jadi lunas); biarkan apa adanya dan minta ditinjau (mis. pesanan dibatalkan lewat tombol Canceled).
+            $buku->laporkanMidtransPerluDitinjau($order, $transaction, PembayaranService::SEBAB_DIKEMBALIKAN);
+
+            return self::RESULT_NEEDS_REVIEW;
+        }
 
         return self::RESULT_PAID;
     }
@@ -300,7 +325,8 @@ class MidtransPaymentService
         $order->syncOriginalAttribute('code_usage_counted_at');
     }
 
-    private function parseTime(?string $value): Carbon
+    /** Waktu transaksi Midtrans (zona Asia/Jakarta) dalam zona aplikasi; sekarang bila kosong atau tak terbaca. */
+    public static function parseTime(?string $value): Carbon
     {
         if (! $value) {
             return now();

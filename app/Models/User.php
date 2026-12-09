@@ -206,6 +206,9 @@ class User extends Authenticatable
             ['promo_codes', 'created_by'],
             ['surats', 'created_by'],
             ['pesan_programs', 'alumni_user_id'],
+            // Pembayaran yang dicatat/dibatalkan akun ini: FK SET NULL, tetapi riwayat uangnya tidak boleh kehilangan pelakunya.
+            ['pembayaran_pesanan', 'dicatat_oleh'],
+            ['pembayaran_pesanan', 'dibatalkan_oleh'],
             ['data_sertifikasis', 'user_id'],
         ];
 

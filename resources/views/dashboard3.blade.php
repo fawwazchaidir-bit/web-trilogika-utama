@@ -157,12 +157,22 @@
                         @endrole
                         --}}
                         @role('admin|super-admin')
-                        {{-- Kartu ringkasan: omzet dan rata-rata transaksi hanya untuk super-admin; estimasi sisa DP untuk admin dan super-admin --}}
+                        {{-- Kartu ringkasan: omzet dan rata-rata transaksi hanya untuk super-admin; Piutang DP untuk admin dan super-admin --}}
+                        {{-- Peringatan: pesanan batal yang masih tercatat menerima uang (uang kembali lewat refund super-admin).
+                             Admin biasa hanya melihat jumlah; nominal dan kaitannya dengan omzet hanya untuk super-admin. --}}
+                        @if (($metrik['batal_berbayar']['jumlah'] ?? 0) > 0)
+                            <div class="col-12 mb-3">
+                                <div class="alert alert-warning mb-0" role="alert" data-peringatan-batal-berbayar>
+                                    <i class="bi bi-exclamation-triangle me-1"></i>
+                                    {{ $metrik['batal_berbayar']['jumlah'] }} pesanan batal masih tercatat menerima uang{{ $superAdmin ? ' (total Rp '.number_format($metrik['batal_berbayar']['nominal'], 0, ',', '.').', masih terhitung di omzet)' : '' }}. Bila uangnya sudah dikembalikan ke peserta, super-admin mencatat refund di halaman detail pesanan.
+                                </div>
+                            </div>
+                        @endif
                         @if ($superAdmin)
                             <div class="col-6 col-lg-3 col-md-6 mb-4">
                                 <div class="card h-100">
                                     <div class="card-body px-4 py-4-5">
-                                        <h6 class="text-muted font-semibold">Omzet {{ Str::lower($rentang['label']) }}</h6>
+                                        <h6 class="text-muted font-semibold" title="Uang yang diterima menurut tanggal bayar (refund mengurangi, pembayaran yang dibatalkan tidak dihitung, biaya layanan tidak ikut)">Omzet {{ Str::lower($rentang['label']) }}</h6>
                                         <h4 class="font-extrabold mb-1 kartu-nominal">Rp {{ number_format($metrik['omzet']['total'], 0, ',', '.') }}</h4>
                                         @if ($metrik['omzet']['persen'] === null)
                                             <small class="text-muted">Belum ada pembanding</small>
@@ -173,8 +183,8 @@
                                             </small>
                                             <small class="text-muted">vs {{ $rentang['prev_start']->copy()->locale('id')->translatedFormat('d M') }} - {{ $rentang['prev_end']->copy()->locale('id')->translatedFormat('d M Y') }}</small>
                                         @endif
-                                        @if ($metrik['omzet']['tanpa_paid_at'] > 0)
-                                            <small class="text-danger d-block mt-1">{{ $metrik['omzet']['tanpa_paid_at'] }} pesanan lunas belum punya tanggal bayar (paid_at), tidak terhitung.</small>
+                                        @if ($metrik['omzet']['tanpa_pembayaran'] > 0)
+                                            <small class="text-danger d-block mt-1">{{ $metrik['omzet']['tanpa_pembayaran'] }} pesanan lunas belum punya catatan pembayaran (jalankan <code>php artisan pembayaran:backfill</code>), tidak terhitung di omzet.</small>
                                         @endif
                                     </div>
                                 </div>
@@ -225,19 +235,28 @@
                                     <div class="card-body px-4 py-4-5">
                                         <h6 class="text-muted font-semibold">Rata-rata nilai transaksi</h6>
                                         <h4 class="font-extrabold mb-1 kartu-nominal">Rp {{ number_format($metrik['omzet']['rata_rata'], 0, ',', '.') }}</h4>
-                                        <small class="text-muted">{{ $rentang['label'] }}</small>
+                                        <small class="text-muted d-block">{{ $rentang['label'] }}</small>
+                                        {{-- Beda dengan kartu "Transaksi lunas" (menghitung pesanan menurut status dan paid_at): satu pesanan DP lalu
+                                             pelunasan menjadi dua pembayaran di sini, jadi angka ini bukan omzet dibagi jumlah pesanan lunas.
+                                             Teks yang terlihat sengaja pendek: kalimat penuh membungkus tujuh baris pada 390 px (kartu dua kolom,
+                                             151 px) dan membuat kartu jauh lebih tinggi dari tetangganya; rinciannya ada di tooltip. --}}
+                                        <small class="text-muted d-block" title="Omzet dibagi jumlah pembayaran masuk. DP dan pelunasan dihitung terpisah, jadi angka ini bukan omzet dibagi jumlah pesanan lunas.">omzet / jumlah pembayaran masuk</small>
                                     </div>
                                 </div>
                             </div>
                         @endif
-                        {{-- Estimasi sisa pelunasan DP: tampil untuk admin dan super-admin (E.3) --}}
+                        {{-- Piutang DP: sisa tagihan nyata pesanan paid_dp (menggantikan estimasi). Admin dan super-admin.
+                             Definisi sama dengan filter "Ada sisa tagihan" di daftar pendaftar yang dituju tautan. --}}
                         <div class="col-6 col-lg-3 col-md-6 mb-4">
                             <div class="card h-100">
                                 <div class="card-body px-4 py-4-5">
-                                    <h6 class="text-muted font-semibold">Sisa pelunasan DP
-                                        <span class="badge bg-light-warning text-warning">Estimasi</span></h6>
-                                    <h4 class="font-extrabold mb-1 kartu-nominal">Rp {{ number_format($metrik['sisa_dp']['nominal'], 0, ',', '.') }}</h4>
-                                    <small class="text-muted">dari {{ $metrik['sisa_dp']['jumlah'] }} pesanan DP lunas, posisi hari ini</small>
+                                    <h6 class="text-muted font-semibold" title="Sisa tagihan pesanan DP yang belum lunas (tanpa pesanan batal dan terhapus), posisi hari ini">Piutang DP</h6>
+                                    <h4 class="font-extrabold mb-1 kartu-nominal">Rp {{ number_format($metrik['piutang_dp']['nominal'], 0, ',', '.') }}</h4>
+                                    <small class="text-muted d-block">dari {{ $metrik['piutang_dp']['jumlah'] }} pesanan DP belum lunas, posisi hari ini</small>
+                                    <a href="{{ route('admin.pesan-program.index', ['ada_sisa' => 1]) }}" class="small">Lihat daftar pendaftar</a>
+                                    @if ($metrik['piutang_dp']['belum_dimigrasi'] > 0)
+                                        <small class="text-warning d-block mt-1">{{ $metrik['piutang_dp']['belum_dimigrasi'] }} pesanan lama belum dimigrasi ke riwayat pembayaran; angkanya perkiraan sampai <code>php artisan pembayaran:backfill</code> dijalankan.</small>
+                                    @endif
                                 </div>
                             </div>
                         </div>
@@ -485,13 +504,28 @@
                                 <div class="card-header">
                                     <h5 class="mb-0"><i class="bi bi-bar-chart-fill text-success me-2"></i>Program Favorit
                                     </h5>
-                                    <small class="text-muted">Transaksi lunas 90 hari terakhir{{ $superAdmin ? ', urut omzet' : '' }}</small>
+                                    <small class="text-muted">{{ $superAdmin ? 'Uang diterima 90 hari terakhir, urut omzet (jumlah = pesanan lunas)' : 'Transaksi lunas 90 hari terakhir' }}</small>
                                 </div>
                                 <div class="card-body">
                                     <div id="chart-program"></div>
                                 </div>
                             </div>
                         </div>
+                        {{-- Widget 7: omzet per hari (per bulan untuk Tahun ini); hanya super-admin --}}
+                        @if ($superAdmin)
+                            <div class="col-12 mb-4">
+                                <div class="card h-100">
+                                    <div class="card-header">
+                                        <h5 class="mb-0"><i class="bi bi-cash-stack text-success me-2"></i>Omzet per {{ $rentang['bucket'] === 'bulan' ? 'bulan' : 'hari' }}
+                                            ({{ $rentang['label'] }})</h5>
+                                        <small class="text-muted">Uang diterima menurut tanggal bayar; jumlahnya sama dengan kartu Omzet.</small>
+                                    </div>
+                                    <div class="card-body">
+                                        <div id="chart-omzet"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        @endif
                         @endrole
 
                     </div>
@@ -616,7 +650,7 @@
                             formatter: function (val, opts) {
                                 var trx = programTransaksi[opts.dataPointIndex];
                                 @if ($superAdmin)
-                                    return 'Rp ' + Math.round(val).toLocaleString('id-ID') + ' (' + trx + ' transaksi)';
+                                    return 'Rp ' + Math.round(val).toLocaleString('id-ID') + ' (' + trx + ' pesanan lunas)';
                                 @else
                                     return trx + ' transaksi';
                                 @endif
@@ -625,6 +659,21 @@
                     }
                 });
                 chartProgram.render();
+
+                @if ($superAdmin)
+                    // Bar Chart - Omzet per hari/bulan (basis kas)
+                    var rupiah = function (val) { return 'Rp ' + Math.round(val).toLocaleString('id-ID'); };
+                    new ApexCharts(document.querySelector("#chart-omzet"), {
+                        chart: { type: 'bar', height: 280, toolbar: { show: false } },
+                        series: [{ name: 'Omzet', data: @json($chartOmzet ?? []) }],
+                        xaxis: { categories: @json($chartOmzetLabels ?? []), labels: { rotate: -45, style: { fontSize: '10px' } } },
+                        yaxis: { forceNiceScale: true, labels: { formatter: rupiah } },
+                        colors: ['#198754'],
+                        plotOptions: { bar: { borderRadius: 4, columnWidth: '60%' } },
+                        dataLabels: { enabled: false },
+                        tooltip: { y: { formatter: rupiah } }
+                    }).render();
+                @endif
             @endif
         });
     </script>

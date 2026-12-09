@@ -3,7 +3,9 @@
 namespace Database\Seeders;
 
 use App\Casts\KurikulumJson;
+use App\Models\PesanProgram;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 
@@ -62,6 +64,9 @@ class JsonDataSeeder extends Seeder
         // 'model_has_roles',   // dikecualikan - terkait users
         // 'social_accounts',   // dikecualikan - terkait users
         // 'user_data',         // dikecualikan - terkait users
+        // Riwayat pembayaran harus ikut dikosongkan: FK dimatikan di bawah, jadi baris yatim yang tertinggal akan
+        // menempel ke pesanan BARU yang kebetulan memakai id yang sama. Isi ulang lewat `php artisan pembayaran:backfill`.
+        'pembayaran_pesanan',
         'pesan_programs',
         // 'bukti_persyaratans',
         // 'data_pekerjaans',
@@ -188,7 +193,13 @@ class JsonDataSeeder extends Seeder
 
             foreach ($chunks as $chunk) {
                 // Convert string values ke tipe yang sesuai jika perlu
-                $cleanedChunk = array_map(function ($row) {
+                $cleanedChunk = array_map(function ($row) use ($tableName) {
+                    // Riwayat pembayaran tidak ikut di backup (dan tabelnya dikosongkan di atas): ringkasan pesanan yang ikut
+                    // masuk akan menyimpang dari buku dan dilewati backfill. Dibuang supaya `pembayaran:backfill` membangunnya.
+                    if ($tableName === 'pesan_programs') {
+                        $row = Arr::except($row, PesanProgram::KOLOM_RINGKASAN_PEMBAYARAN);
+                    }
+
                     return $this->cleanRowData($row);
                 }, $chunk);
 

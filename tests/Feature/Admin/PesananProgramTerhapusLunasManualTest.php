@@ -128,28 +128,39 @@ test('R2: admin menandai lunas manual mengisi paid_at bila masih kosong', functi
     $order = pr5Pesanan(pr5Program(), ['status' => 'process_full']);
     expect($order->fresh()->paid_at)->toBeNull();
 
+    // Kontrak Riwayat Pembayaran: Paid Full mencatat pembayaran (nominal, tanggal bayar, metode); status lunas
+    // diturunkan dari total pembayaran, dan paid_at diisi dari tanggal bayar yang dicatat (bukan jam klik tombol).
     $this->actingAs(pr5SuperAdmin())
-        ->put(route('admin.pesan-program.update', $order->id), ['status' => 'paid_full'])
-        ->assertRedirect(route('admin.pesan-program.index'));
+        ->put(route('admin.pesan-program.update', $order->id), [
+            'status' => 'paid_full', 'nominal' => 1000000, 'dibayar_at' => '2026-12-09', 'metode' => 'tunai',
+        ])
+        ->assertRedirect(route('admin.pesan-program.index'))
+        ->assertSessionHasNoErrors();
 
     $order->refresh();
     expect($order->status)->toBe('paid_full')
-        ->and((string) $order->paid_at)->toBe('2026-12-10 09:30:00');
+        ->and((string) $order->paid_at)->toBe('2026-12-09 12:00:00');
 
     // Muncul di kolom "Tanggal Lunas" ekspor
     $row = (new PesanProgramExport('2026-12-01', '2026-12-31'))->collection()->first();
-    expect((string) $row['tanggal_lunas'])->toBe('2026-12-10 09:30:00');
+    expect((string) $row['tanggal_lunas'])->toBe('2026-12-09 12:00:00');
 });
 
 test('R2: paid_at yang sudah ada dari Midtrans tidak ditimpa saat admin menyimpan status lunas', function () {
     Carbon::setTestNow('2026-12-10 09:30:00');
-    $order = pr5Pesanan(pr5Program(), ['status' => 'paid_dp', 'paid_at' => '2026-12-03 10:05:00']);
+    // DP Rp400.000 dari program Rp1.000.000, sudah diterima lewat Midtrans pada 3 Desember
+    $order = pr5Pesanan(pr5Program(), ['status' => 'paid_dp', 'harga' => 400000, 'paid_at' => '2026-12-03 10:05:00']);
 
     $this->actingAs(pr5SuperAdmin())
-        ->put(route('admin.pesan-program.update', $order->id), ['status' => 'paid_full'])
-        ->assertRedirect();
+        ->put(route('admin.pesan-program.update', $order->id), [
+            'status' => 'paid_full', 'nominal' => 600000, 'dibayar_at' => '2026-12-09', 'metode' => 'transfer_langsung',
+        ])
+        ->assertRedirect(route('admin.pesan-program.index'))
+        ->assertSessionHasNoErrors();
 
-    expect((string) $order->fresh()->paid_at)->toBe('2026-12-03 10:05:00');
+    $order->refresh();
+    expect($order->status)->toBe('paid_full')
+        ->and((string) $order->paid_at)->toBe('2026-12-03 10:05:00');
 });
 
 test('R2: status selain lunas tidak mengisi paid_at', function () {

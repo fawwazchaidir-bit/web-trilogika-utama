@@ -3,6 +3,7 @@
 namespace Tests\Feature\Payment;
 
 use App\Models\PesanProgram;
+use App\Models\Program;
 use App\Models\PromoCode;
 use App\Models\ReferralCode;
 use App\Models\User;
@@ -149,7 +150,16 @@ class MidtransPaymentSyncTest extends TestCase
 
     public function test_dp_menjadi_paid_dp(): void
     {
-        $order = $this->makeOrder(['status' => 'process_dp', 'harga' => 500000, 'admin_fee' => 4440]);
+        // Kontrak Riwayat Pembayaran: tagihan pesanan DP = harga program (bukan nominal DP), sehingga fixture butuh
+        // program sungguhan. Tanpa itu total_tagihan jatuh ke nominal DP dan pesanan terbaca lunas.
+        $program = Program::query()->create(['title' => 'Program DP', 'harga' => 1500000, 'harga_dp' => 500000, 'content' => 'x', 'status' => 'active']);
+        $order = $this->makeOrder([
+            'id_program' => $program->id,
+            'status' => 'process_dp',
+            'harga' => 500000,
+            'admin_fee' => 4440,
+            'total_tagihan' => 1500000,
+        ]);
         $this->fakeMidtrans($this->settlement($order, ['gross_amount' => '504440.00']));
 
         app(MidtransPaymentService::class)->sync($order);

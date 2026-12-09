@@ -91,6 +91,9 @@ class DashboardController extends Controller
             'chartDates' => $metrik['grafik']['labels'],
             'chartMasuk' => $metrik['grafik']['masuk'],
             'chartLunas' => $metrik['grafik']['lunas'],
+            // Omzet per hari/bulan: hanya ada di hasil super-admin (admin biasa tidak pernah menerimanya)
+            'chartOmzetLabels' => $superAdmin ? $metrik['omzet']['grafik']['labels'] : [],
+            'chartOmzet' => $superAdmin ? $metrik['omzet']['grafik']['nilai'] : [],
             'programLabels' => array_column($metrik['program_favorit'], 'label'),
             'programData' => array_column($metrik['program_favorit'], $superAdmin ? 'omzet' : 'transaksi'),
             'programTransaksi' => array_column($metrik['program_favorit'], 'transaksi'),

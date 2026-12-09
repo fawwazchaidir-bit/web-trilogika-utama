@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Certificate;
 use App\Models\ESertif;
+use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Models\PromoCode;
@@ -13,6 +14,7 @@ use App\Models\SertifikatKompetensi;
 use App\Models\Setting;
 use App\Models\Surat;
 use App\Models\User;
+use App\Services\Payment\PembayaranService;
 use App\Support\AuditLog;
 use App\Support\DataTableOrder;
 use Carbon\Carbon;
@@ -41,6 +43,29 @@ class ActivityLogController extends Controller
         'sertifikat_dipublish', 'surat_dipublish', 'export_data', 'pesanan_batal_massal',
         'reset_password_dikirim', 'reset_password_gagal_dikirim', 'reset_password_link_disalin',
         'reset_password_alumni', 'reset_password_lms',
+        // Riwayat pembayaran (PembayaranService::EVENTS)
+        'pembayaran_dicatat', 'pembayaran_dibatalkan', 'pembayaran_refund', 'pembayaran_anggap_lunas',
+        'pembayaran_bukan_pelunasan', 'pembayaran_dikoreksi', 'pembayaran_dikonfirmasi', 'pembayaran_backfill',
+        'status_pesanan_diturunkan', 'pesanan_dibatalkan', 'pembayaran_midtrans_perlu_ditinjau',
+    ];
+
+    /**
+     * Label terbaca untuk event riwayat pembayaran (dropdown filter dan kolom Event). Hanya tampilan: nilai event di
+     * database, di filter, dan di respons DataTables tetap kunci aslinya; event tanpa label tampil apa adanya. Setiap
+     * event PembayaranService::EVENTS wajib punya label (dijaga tes).
+     */
+    public const EVENT_LABEL = [
+        PembayaranService::EVENT_DICATAT => 'Pembayaran dicatat',
+        PembayaranService::EVENT_DIBATALKAN => 'Pembayaran dibatalkan (void)',
+        PembayaranService::EVENT_REFUND => 'Refund dicatat',
+        PembayaranService::EVENT_ANGGAP_LUNAS => 'Sisa tagihan dianggap lunas',
+        PembayaranService::EVENT_BUKAN_PELUNASAN => 'Pelunasan keliru dibuang (harga program naik)',
+        PembayaranService::EVENT_DIKOREKSI => 'Pembayaran dikoreksi',
+        PembayaranService::EVENT_DIKONFIRMASI => 'Rekonsiliasi dikonfirmasi',
+        PembayaranService::EVENT_BACKFILL => 'Backfill riwayat pembayaran',
+        PembayaranService::EVENT_STATUS_DITURUNKAN => 'Status pesanan diturunkan',
+        PembayaranService::EVENT_PESANAN_DIBATALKAN => 'Pesanan dibatalkan',
+        PembayaranService::EVENT_MIDTRANS_PERLU_DITINJAU => 'Uang Midtrans perlu ditinjau',
     ];
 
     /**
@@ -69,6 +94,7 @@ class ActivityLogController extends Controller
         Certificate::class => ['certificate_number'],
         Setting::class => ['key'],
         PesanProgram::class => [],
+        PembayaranPesanan::class => [],
         Surat::class => [],
     ];
 
@@ -81,6 +107,7 @@ class ActivityLogController extends Controller
         return view('admin.activity-log.index', [
             'logNames' => self::LOG_NAMES,
             'events' => self::EVENTS,
+            'eventLabel' => self::EVENT_LABEL,
         ]);
     }
 
