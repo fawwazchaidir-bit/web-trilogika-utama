@@ -202,6 +202,63 @@ it('membaca tanggal tanpa jam sebagai tengah hari dan membatasi hari ini sampai 
     expect($tanggal)->toBe(['2026-11-20 12:00:00', '2026-12-08 10:00:00']);
 });
 
+it('menolak pembayaran kembar yang baru saja dicatat (klik ganda atau formulir terkirim dua kali), tetapi tidak yang berbeda', function () {
+    $pesanan = F::pesanan('DP');
+    F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
+    $pelunasan = F::data(['jenis' => 'pelunasan', 'nominal' => 350000, 'dibayar_at' => '2026-12-05']);
+
+    F::layanan()->catat($pesanan, $pelunasan, $this->admin);
+    $kembar = F::tolak(fn () => F::layanan()->catat($pesanan, $pelunasan, $this->admin));
+
+    // Nominal sebagian sama dengan sisa yang masih cukup: aturan sisa saja tidak menahannya, hanya penjaga kembar
+    expect($kembar->field)->toBe('pembayaran')
+        ->and($kembar->getMessage())->toContain('baru saja dicatat')
+        ->and(F::jenis($pesanan))->toBe(['dp', 'pelunasan'])
+        ->and($pesanan->fresh()->total_dibayar)->toBe(850000)
+        ->and(F::log('pembayaran_dicatat'))->toHaveCount(2);
+
+    // Beda nominal, beda tanggal, atau beda metode = pembayaran lain yang sah (cicilan)
+    F::layanan()->catat($pesanan, [...$pelunasan, 'nominal' => 100000], $this->admin);
+    F::layanan()->catat($pesanan, [...$pelunasan, 'dibayar_at' => '2026-12-06'], $this->admin);
+    F::layanan()->catat($pesanan, [...$pelunasan, 'nominal' => 50000, 'metode' => 'edc'], $this->admin);
+    F::layanan()->catat($pesanan, [...$pelunasan, 'nominal' => 50000, 'metode' => 'edc', 'dibayar_at' => '2026-12-04'], $this->admin);
+
+    expect(F::jenis($pesanan))->toHaveCount(6);
+});
+
+it('mengizinkan pembayaran yang sama lagi setelah jendela kembar lewat, dan setelah pembayaran kembarnya di-void', function () {
+    $pesanan = F::pesanan('DP');
+    F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
+    $cicilan = F::data(['jenis' => 'pelunasan', 'nominal' => 100000, 'dibayar_at' => '2026-12-05']);
+
+    $pertama = F::layanan()->catat($pesanan, $cicilan, $this->admin);
+    $this->travel(PembayaranService::JENDELA_KEMBAR_DETIK + 1)->seconds();
+    $kedua = F::layanan()->catat($pesanan, $cicilan, $this->admin);
+
+    F::layanan()->batalkan($kedua, 'Salah input', $this->superAdmin);
+    $ketiga = F::layanan()->catat($pesanan, $cicilan, $this->admin);
+
+    expect($pertama->getKey())->not->toBe($kedua->getKey())
+        ->and($ketiga->exists)->toBeTrue()
+        ->and($pesanan->fresh()->total_dibayar)->toBe(700000);
+});
+
+it('penjaga kembar juga berlaku untuk refund, dan menghapus bukti yang terlanjur diunggah', function () {
+    Storage::fake('local');
+    $pesanan = F::pesanan();
+    F::layanan()->catat($pesanan, F::data(['jenis' => 'penuh', 'nominal' => 1500000]), $this->admin);
+    F::layanan()->catatRefund($pesanan, 100000, 'Kelebihan', $this->superAdmin);
+
+    $e = F::tolak(fn () => F::layanan()->catat($pesanan, [
+        'jenis' => 'refund', 'nominal' => 100000, 'catatan' => 'Kelebihan', 'dibayar_at' => now()->toDateTimeString(),
+        'bukti_bayar' => UploadedFile::fake()->image('bukti.jpg'),
+    ], $this->superAdmin));
+
+    expect($e->getMessage())->toContain('baru saja dicatat')
+        ->and($pesanan->fresh()->total_dibayar)->toBe(1400000)
+        ->and(Storage::disk('local')->allFiles())->toBe([]);
+});
+
 it('mewajibkan metode dari daftar yang dikenal', function () {
     $pesanan = F::pesanan();
 

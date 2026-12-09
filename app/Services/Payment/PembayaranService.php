@@ -95,6 +95,15 @@ class PembayaranService
      */
     public const TANGGAL_TERAWAL = '2000-01-01';
 
+    /**
+     * Pembayaran manual yang IDENTIK (pesanan, jenis, nominal, metode, dan tanggal bayar yang sama) dengan baris yang
+     * baru dicatat dalam jendela ini dianggap kiriman ganda (klik dua kali, formulir dikirim ulang karena halaman terasa
+     * macet) dan ditolak. Kunci baris hanya mencegah kelebihan bayar; pelunasan SEBAGIAN dua kali tetap lolos aturan sisa
+     * sehingga tercatat ganda tanpa penjaga ini. Dua cicilan sungguhan dengan angka dan tanggal yang persis sama dalam
+     * hitungan detik tidak realistis; bila memang terjadi, cukup dicatat lagi setelah jendela lewat.
+     */
+    public const JENDELA_KEMBAR_DETIK = 15;
+
     /** Folder bukti bayar di disk 'local' (private; tidak bisa diakses lewat URL publik). */
     public const FOLDER_BUKTI = 'bukti-bayar';
 
@@ -133,6 +142,9 @@ class PembayaranService
             return $this->transaksi(function () use ($pesanan, $input, $pathBukti, $oleh) {
                 $locked = $this->kunci($pesanan);
                 $this->siapkan($locked);
+                // Sebelum aturan lain: kiriman ganda mendapat pesan yang menjelaskan sebabnya, bukan "DP sudah ada" atau
+                // "melebihi sisa" yang membingungkan admin yang baru saja berhasil mencatat.
+                $this->tolakBilaKembar($locked, $input);
                 $this->periksaCatat($locked, $input);
 
                 $statusSebelumnya = $locked->status;
@@ -817,6 +829,34 @@ class PembayaranService
 
         if ($in['nominal'] > $sisa) {
             throw PembayaranDitolak::melebihiSisa($sisa);
+        }
+    }
+
+    /**
+     * Tolak pembayaran manual yang kembar dengan baris yang baru dicatat (lihat JENDELA_KEMBAR_DETIK). Hanya baris yang
+     * masih berlaku dihitung: pembayaran kembar yang sudah di-void boleh dicatat ulang.
+     *
+     * @param  array<string, mixed>  $in
+     */
+    private function tolakBilaKembar(PesanProgram $locked, array $in): void
+    {
+        $kembar = PembayaranPesanan::query()
+            ->where('pesan_program_id', $locked->getKey())
+            ->berlaku()
+            ->where('sumber', PembayaranPesanan::SUMBER_MANUAL)
+            ->where('jenis', $in['jenis'])
+            ->where('nominal', $in['nominal'])
+            ->when($in['metode'] === null, fn ($q) => $q->whereNull('metode'), fn ($q) => $q->where('metode', $in['metode']))
+            ->whereBetween('dibayar_at', [$in['dibayar_at']->copy()->startOfDay(), $in['dibayar_at']->copy()->endOfDay()])
+            ->where('created_at', '>', now()->subSeconds(self::JENDELA_KEMBAR_DETIK))
+            ->exists();
+
+        if ($kembar) {
+            throw PembayaranDitolak::aturanJenis(
+                'Pembayaran yang sama (jenis, nominal, tanggal, dan metode) baru saja dicatat. Muat ulang halaman untuk memeriksa riwayat; '
+                .'bila memang ada pembayaran kedua dengan angka yang sama, coba lagi beberapa detik lagi.',
+                'pembayaran',
+            );
         }
     }
 

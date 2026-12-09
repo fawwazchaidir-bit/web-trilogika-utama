@@ -193,6 +193,22 @@ it('nominal melebihi sisa ditolak dengan pesan, tidak ada baris baru, dan isian 
         ->get(route('admin.pesan-program.edit', $pesanan))->assertOk();
 });
 
+it('klik ganda pada Paid Full (pelunasan sebagian dikirim dua kali) hanya tercatat sekali dan pesannya tampil di halaman edit', function () {
+    $pesanan = tombolPesananDpTerbayar($this);
+    $isian = tombolIsian(['status' => 'paid_full', 'nominal' => '350000']);
+
+    tombolKirim($this, $this->admin, $pesanan, $isian)->assertSessionHasNoErrors();
+    tombolKirim($this, $this->admin, $pesanan->fresh(), $isian)
+        ->assertRedirect(route('admin.pesan-program.edit', $pesanan))
+        ->assertSessionHasErrors('pembayaran');
+
+    expect(PembayaranPesanan::query()->count())->toBe(2)
+        ->and($pesanan->fresh()->total_dibayar)->toBe(850000);
+
+    $this->actingAs($this->admin)->withSession(['errors' => session('errors')])
+        ->get(route('admin.pesan-program.edit', $pesanan))->assertOk()->assertSee('baru saja dicatat');
+});
+
 it('isian pembayaran wajib dan harus masuk akal: nominal, tanggal, metode', function (array $ubah, string $kolom) {
     $pesanan = F::pesanan('FULL');
 

@@ -121,7 +121,7 @@
 @if ($panel->bisaMencatat())
     <div class="modal fade" id="modal-pembayaran-catat" tabindex="-1" aria-labelledby="judul-pembayaran-catat" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
-            <form class="modal-content" method="POST" enctype="multipart/form-data"
+            <form class="modal-content" method="POST" enctype="multipart/form-data" data-cegah-ganda
                 action="{{ route('admin.pesan-program.pembayaran.store', $pesanProgram) }}">
                 @csrf
                 <input type="hidden" name="_form" value="catat">
@@ -169,7 +169,7 @@
 @if ($superAdmin && $panel->bisaAnggapLunas())
     <div class="modal fade" id="modal-pembayaran-anggap_lunas" tabindex="-1" aria-labelledby="judul-pembayaran-anggap" aria-hidden="true">
         <div class="modal-dialog">
-            <form class="modal-content" method="POST" action="{{ route('admin.pesan-program.pembayaran.anggap-lunas', $pesanProgram) }}">
+            <form class="modal-content" method="POST" data-cegah-ganda action="{{ route('admin.pesan-program.pembayaran.anggap-lunas', $pesanProgram) }}">
                 @csrf
                 <input type="hidden" name="_form" value="anggap_lunas">
                 <div class="modal-header">
@@ -197,7 +197,7 @@
 @if ($superAdmin && $panel->bisaRefund())
     <div class="modal fade" id="modal-pembayaran-refund" tabindex="-1" aria-labelledby="judul-pembayaran-refund" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
-            <form class="modal-content" method="POST" enctype="multipart/form-data"
+            <form class="modal-content" method="POST" enctype="multipart/form-data" data-cegah-ganda
                 action="{{ route('admin.pesan-program.pembayaran.refund', $pesanProgram) }}">
                 @csrf
                 <input type="hidden" name="_form" value="refund">
@@ -263,7 +263,7 @@
 @if ($superAdmin && $panel->riwayat->isNotEmpty())
     <div class="modal fade" id="modal-pembayaran-batalkan" tabindex="-1" aria-labelledby="judul-pembayaran-batalkan" aria-hidden="true">
         <div class="modal-dialog">
-            <form class="modal-content" method="POST" action="" id="form-batalkan-pembayaran">
+            <form class="modal-content" method="POST" action="" id="form-batalkan-pembayaran" data-cegah-ganda>
                 @csrf
                 <input type="hidden" name="_form" value="batalkan">
                 <div class="modal-header">

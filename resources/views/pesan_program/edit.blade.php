@@ -17,7 +17,7 @@
         <p class="text-muted mb-0">{{ $pesanProgram->nama }} &middot; status saat ini: <strong>{{ $pesanProgram->status }}</strong></p>
     </div>
     <div class="card-body">
-        <form id="form" action="{{ route('admin.pesan-program.update', $pesanProgram->id) }}" method="POST" enctype="multipart/form-data">
+        <form id="form" action="{{ route('admin.pesan-program.update', $pesanProgram->id) }}" method="POST" enctype="multipart/form-data" data-cegah-ganda>
             @csrf
             @method('PATCH')
             {{-- Penolakan bisnis service tanpa kolom isian sendiri; di luar blok pembayaran yang bisa tersembunyi --}}
@@ -168,4 +168,5 @@
         perbarui();
     })();
 </script>
+@include('pesan_program.partials.cegah-kirim-ganda')
 @endsection

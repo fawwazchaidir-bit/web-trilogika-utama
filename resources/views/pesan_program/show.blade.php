@@ -262,4 +262,5 @@
             this.innerHTML = '<i class="bi bi-check"></i> copied';
         });
     </script>
+    @include('pesan_program.partials.cegah-kirim-ganda')
 @endsection

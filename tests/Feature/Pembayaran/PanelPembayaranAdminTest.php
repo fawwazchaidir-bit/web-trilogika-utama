@@ -280,6 +280,33 @@ it('pesan sukses pencatatan dari panel tampil di halaman detail', function () {
         ->assertSee('Pembayaran DP Rp 500.000 berhasil dicatat');
 });
 
+it('klik ganda pada Catat Pembayaran (pelunasan sebagian dikirim dua kali) hanya tercatat sekali, dengan pesan yang jelas', function () {
+    $pesanan = panelPesananDp($this);
+    $data = ['jenis' => 'pelunasan', 'nominal' => '350000', 'dibayar_at' => '2026-12-05', 'metode' => 'tunai'];
+    $kirim = fn () => $this->actingAs($this->admin)->from(route('admin.pesan-program.show', $pesanan))->post(route('admin.pesan-program.pembayaran.store', $pesanan), $data);
+
+    $kirim()->assertSessionHasNoErrors();
+    $kedua = $kirim();
+
+    $kedua->assertRedirect(route('admin.pesan-program.show', $pesanan))->assertSessionHasErrors('pembayaran');
+    expect(session('errors')->first('pembayaran'))->toContain('baru saja dicatat')
+        ->and(PembayaranPesanan::query()->count())->toBe(2)
+        ->and($pesanan->fresh()->total_dibayar)->toBe(850000);
+});
+
+it('formulir pembayaran memakai pencegah kirim ganda di sisi peramban (tombol dimatikan setelah dikirim)', function () {
+    $pesanan = panelPesananDp($this);
+
+    $detail = panelBuka($this, $this->superAdmin, $pesanan);
+    $edit = $this->actingAs($this->admin)->get(route('admin.pesan-program.edit', $pesanan))->assertOk()->getContent();
+
+    // Semua formulir yang menulis uang: catat, anggap lunas, refund, void (halaman detail) dan tombol status (halaman edit)
+    expect(substr_count($detail, 'data-cegah-ganda'))->toBeGreaterThanOrEqual(4)
+        ->and($detail)->toContain('form[data-cegah-ganda]')
+        ->and($edit)->toContain('id="form" action="'.route('admin.pesan-program.update', $pesanan->id).'" method="POST" enctype="multipart/form-data" data-cegah-ganda')
+        ->and($edit)->toContain('form[data-cegah-ganda]');
+});
+
 it('super-admin juga boleh mencatat pembayaran dari panel', function () {
     $pesanan = F::pesanan('FULL');
 
