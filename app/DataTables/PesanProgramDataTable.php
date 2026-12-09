@@ -4,7 +4,10 @@ namespace App\DataTables;
 
 use App\Models\PesanProgram;
 use App\Models\Program;
+use App\Services\Payment\MidtransPaymentService;
+use App\Services\Payment\PanelPembayaran;
 use App\Support\DataTableOrder;
+use App\Support\Rupiah;
 use Carbon\Carbon;
 use Illuminate\Support\HtmlString;
 
@@ -20,6 +23,32 @@ class PesanProgramDataTable
      * Used to filter PBK vs Webinar registrations.
      */
     public const WEBINAR_CATEGORY_ID = 13;
+
+    /**
+     * Isi kolom "Dibayar / Tagihan", mis. "Rp 1.500.000 / Rp 4.500.000", dengan badge "Sisa Rp X" untuk pesanan yang baru
+     * membayar sebagian (paid_dp). Hanya angka yang dicetak (diformat server), jadi tidak ada isian pengguna di HTML ini.
+     */
+    private static function kolomPembayaran(PesanProgram $row): string
+    {
+        if ($row->payment_type === MidtransPaymentService::PAYMENT_TYPE_FREE) {
+            return '<span class="text-muted">Gratis</span>';
+        }
+
+        $angka = PanelPembayaran::angkaDaftar($row);
+        $html = '<div class="text-nowrap">'.Rupiah::format($angka['dibayar']).' / '.Rupiah::format($angka['tagihan']);
+
+        if ($angka['perkiraan']) {
+            $html .= ' <span class="text-muted" title="Pesanan lama yang belum dimigrasi ke riwayat pembayaran; angka dihitung dari data lama.">*</span>';
+        }
+
+        $html .= '</div>';
+
+        if (in_array($row->status, [MidtransPaymentService::STATUS_PAID_DP, 'dp'], true) && $angka['sisa'] > 0) {
+            $html .= '<span class="badge bg-warning text-dark">Sisa '.Rupiah::format($angka['sisa']).'</span>';
+        }
+
+        return $html;
+    }
 
     /**
      * Build the DataTable response, scoped by webinar/PBK filter.
@@ -55,6 +84,12 @@ class PesanProgramDataTable
                     $q->whereNull('lms_course_id');
                 });
             }
+        }
+
+        // Filter "Ada sisa tagihan" (?ada_sisa=1; kartu Piutang DP di dasbor menautkan ke sini). Definisinya satu:
+        // PesanProgram::scopeAdaSisaTagihan.
+        if (request()->boolean('ada_sisa')) {
+            $query->adaSisaTagihan();
         }
 
         // Paging, pencarian, dan sorting dikerjakan di SQL (LIMIT/OFFSET), bukan di PHP.
@@ -102,7 +137,10 @@ class PesanProgramDataTable
 
                 return '<span class="badge bg-secondary">Non-LMS</span>';
             })
-            ->rawColumns(['created_at', 'status', 'program.title', 'jadwal', 'tipe_lms'])
+            // Dibayar / Tagihan dari kolom total_* (tanpa query per baris); pesanan lama yang belum di-backfill dihitung
+            // dari program yang sudah di-eager-load. Bukan kolom tabel: tidak dicari dan tidak diurutkan.
+            ->addColumn('pembayaran', fn (PesanProgram $row) => self::kolomPembayaran($row))
+            ->rawColumns(['created_at', 'status', 'program.title', 'jadwal', 'tipe_lms', 'pembayaran'])
             ->editColumn('created_at', function ($data) {
                 return date('d-m-Y', strtotime($data->created_at));
             })

@@ -41,7 +41,14 @@
                                 <option value="non_lms">Non-LMS</option>
                             </select>
                         </div>
-                        <div class="col-md-9 text-end">
+                        <div class="col-md-3">
+                            {{-- Kartu Piutang DP di dasbor menautkan ke halaman ini dengan ?ada_sisa=1 --}}
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="filter-ada-sisa" value="1" @checked(request()->boolean('ada_sisa'))>
+                                <label class="form-check-label" for="filter-ada-sisa">Ada sisa tagihan</label>
+                            </div>
+                        </div>
+                        <div class="col-md-6 text-end">
                             <button type="button" class="btn btn-primary block" data-bs-toggle="modal"
                                 data-bs-target="#default">
                                 Export Excel
@@ -57,6 +64,7 @@
                                 <th>Nama</th>
                                 <th>Tanggal</th>
                                 <th>Program</th>
+                                <th>Dibayar / Tagihan</th>
                                 <th>Status</th>
                                 <th>Aksi</th>
                             </tr>
@@ -126,6 +134,7 @@
                     url: '{{ route("admin.pesan-webinar.index") }}',
                     data: function (d) {
                         d.lms_type = $('#filter-lms-type').val();
+                        d.ada_sisa = $('#filter-ada-sisa').is(':checked') ? 1 : '';
                     }
                 },
                 pageLength: 10,
@@ -143,6 +152,11 @@
                 },
                 {
                     data: 'program.title',
+                },
+                {
+                    data: 'pembayaran',
+                    orderable: false,
+                    searchable: false
                 },
                 {
                     data: 'status',
@@ -170,7 +184,7 @@
             });
 
             // Reload table when filter changes
-            $('#filter-lms-type').on('change', function () {
+            $('#filter-lms-type, #filter-ada-sisa').on('change', function () {
                 table.ajax.reload();
             });
 

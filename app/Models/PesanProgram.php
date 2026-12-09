@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\AuditsChanges;
 use App\Services\Payment\TagihanResolver;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -92,6 +93,30 @@ class PesanProgram extends Model
         }
 
         return app(TagihanResolver::class)->totalTagihanUntuk($this);
+    }
+
+    /**
+     * Pesanan yang sudah menerima pembayaran sebagian dan masih punya sisa tagihan (status paid_dp). Satu definisi untuk
+     * filter "Ada sisa tagihan" di daftar pendaftar (?ada_sisa=1) dan kartu Piutang DP di dasbor, supaya jumlah di kartu
+     * dan isi daftar yang dituju sama. Pesanan dibatalkan tidak termasuk (statusnya bukan paid_dp) dan yang di-soft-delete
+     * tidak termasuk (scope bawaan).
+     *
+     * Pesanan lama yang belum di-backfill (total_tagihan NULL, total_dibayar 0 palsu) dinilai dengan aturan resolver yang
+     * sama: tagihan = harga program, sisa ada bila harga program lebih besar dari nominal DP yang tercatat di `harga`.
+     */
+    public function scopeAdaSisaTagihan(Builder $query): Builder
+    {
+        return $query
+            ->whereIn('pesan_programs.status', ['paid_dp', 'dp'])
+            ->where(function (Builder $w) {
+                $w->where(function (Builder $m) {
+                    $m->whereNotNull('pesan_programs.total_tagihan')
+                        ->whereColumn('pesan_programs.total_tagihan', '>', 'pesan_programs.total_dibayar');
+                })->orWhere(function (Builder $m) {
+                    $m->whereNull('pesan_programs.total_tagihan')
+                        ->whereRaw('COALESCE((select programs.harga from programs where programs.id = pesan_programs.id_program), 0) > pesan_programs.harga');
+                });
+            });
     }
 
     /** Sisa yang masih harus dibayar: max(0, total_tagihan - total_dibayar). */
