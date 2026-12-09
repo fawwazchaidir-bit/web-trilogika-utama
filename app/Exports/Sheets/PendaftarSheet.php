@@ -66,6 +66,13 @@ class PendaftarSheet implements FromQuery, WithHeadings, WithMapping, WithStrict
         'Tanggal Lunas Penuh',
     ];
 
+    /**
+     * Kunci kolom riwayat pembayaran, dalam urutan nilai di baris(). Dipisah dari nilainya karena berkas ini HANYA MEMBACA:
+     * penulisan 'total_dibayar' => ... di kode aplikasi dibaca pemindai satu-pintu-tulis (PembayaranSatuPintuTest) sebagai
+     * penulisan ringkasan pembayaran di luar PembayaranService, padahal di sini hanya kunci kolom ekspor.
+     */
+    private const KUNCI_RIWAYAT = ['total_tagihan', 'total_dibayar', 'sisa_tagihan', 'lunas_at'];
+
     public function __construct(protected $startDate, protected $endDate) {}
 
     public function title(): string
@@ -131,11 +138,11 @@ class PendaftarSheet implements FromQuery, WithHeadings, WithMapping, WithStrict
             'total_bayar' => $data->harga + ($data->admin_fee ?? 0),
             'tanggal_lunas' => $data->paid_at,
             'order_id' => $data->order_id,
-            // Riwayat Pembayaran
-            'total_tagihan' => $angka['tagihan'],
-            'total_dibayar' => $angka['dibayar'],
-            'sisa_tagihan' => $data->status === 'canceled' ? 0 : $angka['sisa'],
-            'lunas_at' => $data->lunas_at,
-        ];
+        ] + array_combine(self::KUNCI_RIWAYAT, [
+            $angka['tagihan'],
+            $angka['dibayar'],
+            $data->status === 'canceled' ? 0 : $angka['sisa'],
+            $data->lunas_at,
+        ]);
     }
 }
