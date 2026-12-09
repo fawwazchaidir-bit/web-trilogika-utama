@@ -282,6 +282,49 @@ it('--dry-run tidak menulis apa pun: tabel pesanan, tabel pembayaran, dan log ak
         ->and($keluaran)->toContain('DRY-RUN');
 });
 
+it('--dry-run SESUDAH backfill sungguhan tetap tidak menulis apa pun, termasuk untuk pesanan lama yang baru muncul', function () {
+    F::lama(['status' => 'paid_full', 'harga' => 1500000]);
+    F::lama(['status' => 'paid_dp', 'harga' => 500000]);
+    jalankanBackfill();
+    expect(PesanProgram::query()->whereNull('total_tagihan')->count())->toBe(0);
+
+    // Pesanan lama yang belum dimigrasi muncul lagi (mis. data lama diimpor sesudah backfill pertama)
+    $susulan = F::lama(['status' => 'paid_full', 'harga' => 1500000]);
+    F::lama(['id_program' => 987654, 'status' => 'paid_dp', 'harga' => 500000]);
+
+    $foto = fn () => [
+        'pesanan' => DB::table('pesan_programs')->orderBy('id')->get()->toJson(),
+        'pembayaran' => DB::table('pembayaran_pesanan')->orderBy('id')->get()->toJson(),
+        'log' => DB::table('activity_log')->orderBy('id')->get()->toJson(),
+    ];
+    $sebelum = $foto();
+
+    $keluaran = jalankanBackfill(dryRun: true);
+
+    expect($foto())->toBe($sebelum)
+        ->and($this->kodeKeluar)->toBe(0)
+        ->and($keluaran)->toContain('DRY-RUN')
+        ->and($keluaran)->not->toContain('termasuk yang baru diproses')
+        ->and($susulan->fresh()->total_tagihan)->toBeNull()
+        ->and(barisPembayaran($susulan))->toBe([])
+        ->and(F::log('pembayaran_backfill'))->toHaveCount(1); // hanya ringkasan run sungguhan yang pertama
+});
+
+it('--dry-run ketika tidak ada pesanan lama yang tersisa tidak menulis apa pun dan tidak mencatat event', function () {
+    F::lama(['status' => 'paid_full', 'harga' => 1500000]);
+    jalankanBackfill();
+
+    $baris = PembayaranPesanan::query()->count();
+    $total = DB::table('pesan_programs')->orderBy('id')->get(['id', 'total_tagihan', 'total_dibayar', 'lunas_at', 'status', 'paid_at', 'updated_at'])->toJson();
+    $log = DB::table('activity_log')->count();
+
+    jalankanBackfill(dryRun: true);
+
+    expect(PembayaranPesanan::query()->count())->toBe($baris)
+        ->and(DB::table('pesan_programs')->orderBy('id')->get(['id', 'total_tagihan', 'total_dibayar', 'lunas_at', 'status', 'paid_at', 'updated_at'])->toJson())->toBe($total)
+        ->and(DB::table('activity_log')->count())->toBe($log);
+});
+
 it('dry-run dan run sungguhan melaporkan ringkasan kategori yang sama', function () {
     F::lama(['status' => 'paid_full', 'harga' => 1500000]);
     F::lama(['status' => 'paid_dp', 'harga' => 500000]);
