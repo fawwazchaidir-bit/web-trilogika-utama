@@ -77,6 +77,24 @@ it('panel menampilkan ringkasan tagihan dan riwayat pembayaran', function () {
         ->and($html)->not->toContain('data-belum-dimigrasi');
 });
 
+it('tanggal, nominal, dan header Dicatat oleh tidak pecah baris, dan tombol Batalkan ada di sel yang tidak melipat', function () {
+    // Pada 1366 px "08 Okt / 2026" dan "Rp / 1.500.000" pecah dua baris (terbukti lewat Playwright). Kolom lain yang melipat.
+    [$pesanan, $dp] = panelPesananLunas($this);
+
+    $html = panelBuka($this, $this->superAdmin, $pesanan);
+    preg_match('/data-pembayaran-id="'.$dp->id.'".*?<\/tr>/s', $html, $baris);
+    preg_match_all('/<td class="([^"]*)"/', $baris[0], $sel);
+
+    expect($baris)->not->toBeEmpty()
+        ->and($sel[1][0])->toContain('text-nowrap')   // tanggal
+        ->and($sel[1][2])->toContain('text-nowrap')   // nominal
+        ->and(end($sel[1]))->toContain('text-nowrap') // sel terakhir: tombol Batalkan
+        ->and($html)->toContain('<th class="text-nowrap">Dicatat oleh</th>')
+        ->and($html)->toContain('<th class="text-end text-nowrap">Nominal</th>')
+        // table-sm di tema Mazer justru melebarkan padding sel menjadi 1rem sehingga tabel melebihi kartu pada 1280 px
+        ->and($html)->not->toContain('table table-sm align-middle" data-riwayat-pembayaran');
+});
+
 it('sisa tagihan berwarna hijau dan riwayat lengkap saat sudah lunas', function () {
     [$pesanan] = panelPesananLunas($this);
 

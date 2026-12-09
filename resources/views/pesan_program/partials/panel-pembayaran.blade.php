@@ -40,16 +40,16 @@
             <p class="text-muted mb-0" data-riwayat-kosong>Belum ada pembayaran yang tercatat.</p>
         @else
             <div class="table-responsive">
-                <table class="table table-sm align-middle" data-riwayat-pembayaran>
+                <table class="table align-middle" data-riwayat-pembayaran>
                     <thead>
                         <tr>
-                            <th>Tanggal</th>
+                            <th class="text-nowrap">Tanggal</th>
                             <th>Jenis</th>
-                            <th class="text-end">Nominal</th>
+                            <th class="text-end text-nowrap">Nominal</th>
                             <th>Metode</th>
                             <th>Sumber</th>
                             <th>Kwitansi</th>
-                            <th>Dicatat oleh</th>
+                            <th class="text-nowrap">Dicatat oleh</th>
                             <th>Bukti</th>
                             <th></th>
                         </tr>
@@ -62,14 +62,15 @@
                                 $metode = $labelMetode[$baris->metode] ?? $baris->metode;
                             @endphp
                             <tr data-pembayaran-id="{{ $baris->id }}" @if ($void) data-void="1" @endif>
-                                <td class="{{ $coret }}">{{ $baris->dibayar_at?->translatedFormat('d M Y') }}</td>
+                                {{-- Tanggal dan nominal tidak boleh pecah baris ("08 Okt / 2026", "Rp / 1.500.000"): kolom lain yang melipat, bukan dua kolom ini --}}
+                                <td class="text-nowrap {{ $coret }}">{{ $baris->dibayar_at?->translatedFormat('d M Y') }}</td>
                                 <td class="{{ $coret }}">
                                     {{ $baris->labelJenis() }}
                                     @if ($baris->perlu_rekonsiliasi && ! $void)
-                                        <span class="badge bg-warning text-dark">Perlu rekonsiliasi</span>
+                                        <span class="badge bg-warning text-dark text-wrap">Perlu rekonsiliasi</span>
                                     @endif
                                 </td>
-                                <td class="text-end {{ $coret }} {{ $baris->isRefund() && ! $void ? 'text-danger' : '' }}">
+                                <td class="text-end text-nowrap {{ $coret }} {{ $baris->isRefund() && ! $void ? 'text-danger' : '' }}">
                                     {{ $baris->isRefund() ? '- ' : '' }}{{ $rp($baris->nominal) }}
                                 </td>
                                 <td class="{{ $coret }}">{{ $metode ?: '-' }}</td>
@@ -83,7 +84,7 @@
                                         -
                                     @endif
                                 </td>
-                                <td class="text-end">
+                                <td class="text-end text-nowrap">
                                     @if ($superAdmin && ! $void)
                                         <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#modal-pembayaran-batalkan"
                                             data-aksi="{{ route('admin.pesan-program.pembayaran.batalkan', [$pesanProgram, $baris]) }}"
