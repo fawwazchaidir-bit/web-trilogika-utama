@@ -452,6 +452,45 @@ it('menolak bila refund melebihi uang yang tersisa sesudah pelunasan palsu dibua
         ->and(F::log('pembayaran_dibatalkan'))->toHaveCount(0);
 });
 
+it('pesan penolakan menyebut refund dan langkah berikutnya, tanpa kata Pembatalan yang membingungkan', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik(['harga' => 500000, 'email' => 'pesan-jelas@example.test']);
+    F::layanan()->catatRefund($pesanan, 1000000, 'Peserta mundur', $this->superAdmin, ['dibayar_at' => '2026-12-01']);
+
+    $e = F::tolak(fn () => bnpAksi($pelunasan));
+
+    expect($e->getMessage())->toContain('refund yang sudah tercatat melebihi uang yang akan tersisa')
+        ->and($e->getMessage())->toContain('Periksa dulu baris refund')
+        ->and($e->getMessage())->toContain('halaman pesanan')
+        ->and($e->getMessage())->not->toContain('Pembatalan');
+});
+
+it('pesan penolakan total negatif tampil di halaman rekonsiliasi sesudah aksi (tingkat HTTP)', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik(['harga' => 500000, 'email' => 'pesan-http@example.test']);
+    F::layanan()->catatRefund($pesanan, 1000000, 'Peserta mundur', $this->superAdmin, ['dibayar_at' => '2026-12-01']);
+    $this->actingAs($this->superAdmin);
+    $indeks = route('admin.pembayaran.rekonsiliasi.index');
+
+    $this->from($indeks)
+        ->post(route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $pelunasan), [
+            '_baris' => $pelunasan->id, '_aksi' => 'bukan-pelunasan', 'alasan' => 'Harga program naik setelah pesanan lunas',
+        ])
+        ->assertRedirect($indeks)
+        ->assertSessionHasErrors('pembayaran');
+
+    // Pesan terbaca super-admin di halaman (bukan error server), dan baris belum berubah
+    $html = $this->followingRedirects()->from($indeks)
+        ->post(route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $pelunasan), [
+            '_baris' => $pelunasan->id, '_aksi' => 'bukan-pelunasan', 'alasan' => 'Harga program naik setelah pesanan lunas',
+        ])
+        ->assertOk()->getContent();
+
+    expect($html)->toContain('refund yang sudah tercatat melebihi uang yang akan tersisa')
+        ->and($html)->toContain('Periksa dulu baris refund dan pembayaran yang dibatalkan (void) di halaman pesanan')
+        ->and($html)->not->toContain('Pembatalan ini membuat total dibayar')
+        ->and($pelunasan->fresh()->dibatalkan_at)->toBeNull()
+        ->and(F::log('pembayaran_bukan_pelunasan'))->toHaveCount(0);
+});
+
 it('pembanding: void biasa pada kasus yang sama juga ditolak dengan alasan yang sama', function () {
     [$pesanan, , $pelunasan] = bnpPesananHargaNaik(['harga' => 500000, 'email' => 'pembanding@example.test']);
     F::layanan()->catatRefund($pesanan, 1000000, 'Peserta mundur', $this->superAdmin, ['dibayar_at' => '2026-12-01']);

@@ -204,12 +204,28 @@ terurut dari tanggal bayar terlama (25 per halaman). Per baris:
   - baris pelunasan palsu di-**void** (tetap ada di riwayat dengan alasannya) dan tidak lagi menunggu rekonsiliasi;
   - **Total tagihan turun menjadi uang yang benar-benar diterima** (pembayaran masuk lain yang berlaku; refund yang sudah dicatat tidak
     dihapus, jadi tetap terlihat sebagai sisa seperti refund pada pesanan lunas lainnya);
-  - **potongan harga (`discount_amount`) tidak berubah** (kenaikan harga bukan diskon), status tetap `paid_full` tanpa pernah singgah di
-    `paid_dp`, dan tanggal bayar pertama (`paid_at`) tidak berubah; `lunas_at` = tanggal bayar pembayaran yang tersisa;
+  - **potongan harga (`discount_amount`) tidak berubah** (kenaikan harga bukan diskon). Status diturunkan **sekali** dari angka akhir, tanpa
+    pernah singgah di `paid_dp` lebih dulu: pesanan tanpa refund tetap `paid_full`, tetapi **bila sudah ada refund sebagian, status menjadi
+    `paid_dp`** (total dibayar = uang masuk dikurangi refund, sehingga masih di bawah tagihan baru) dan sisanya tampil sebagai Piutang DP
+    (lihat catatan desain di bawah). Tanggal bayar pertama (`paid_at`) tidak berubah; `lunas_at` = tanggal bayar pembayaran yang tersisa;
   - baris yang tersisa dan berjenis DP kini berjenis **Pembayaran Penuh** (uang itu memang pembayaran seluruh tagihan);
   - omzet historis kembali ke nilai sebelum backfill dan cache dashboard dilupakan.
-  Aksi ditolak (dengan pesan) bila baris bukan pelunasan hasil backfill, sudah dikonfirmasi atau di-void, atau tidak ada pembayaran lain yang
-  berlaku (bukan pelunasan fiktif: gunakan **Batalkan pembayaran** biasa). Admin biasa mendapat 403.
+  Aksi ditolak (dengan pesan) bila:
+  - baris bukan pelunasan hasil backfill, sudah dikonfirmasi, atau sudah di-void;
+  - tidak ada pembayaran lain yang berlaku, atau pembayaran lain itu sudah memenuhi tagihan (bukan pelunasan fiktif: gunakan **Batalkan
+    pembayaran** biasa);
+  - **refund yang sudah tercatat melebihi uang yang akan tersisa** bila pelunasan ini dibuang, sehingga total dibayar akan negatif. Pesannya:
+    "Pelunasan ini belum bisa dibuang karena refund yang sudah tercatat melebihi uang yang akan tersisa ... Periksa dulu baris refund dan
+    pembayaran yang dibatalkan (void) di halaman pesanan, batalkan refund yang keliru, lalu ulangi aksi ini." Langkahnya: buka halaman
+    pesanan (tautan Order ID di kartu), periksa baris refund dan void di panel Pembayaran, batalkan refund yang keliru (super-admin), lalu
+    ulangi **Bukan pelunasan**. Refund yang pas sebesar uang yang tersisa (buku bersih nol) masih diterima.
+
+  Admin biasa mendapat 403.
+
+  **Catatan desain:** pesanan yang lunas sejak awal lalu di-refund sebagian tetap tampil sebagai **Piutang DP** sesudah **Bukan pelunasan**
+  (tagihan baru = uang yang diterima, refund tetap mengurangi total dibayar, jadi selisihnya muncul sebagai sisa). Ini sama dengan perilaku
+  refund sebagian pada pesanan lunas mana pun dan sudah menjadi keputusan kebijakan yang tercatat (bagian 11 butir 3). Bila refund itu
+  sebenarnya potongan harga, tutup sisanya dengan **Anggap lunas** sesudah aksi ini.
 
 Semua aksi tercatat di Log Aktivitas (`Rekonsiliasi dikonfirmasi`, `Pembayaran dikoreksi`, `Pelunasan keliru dibuang (harga program naik)`,
 lengkap dengan nilai sebelum dan sesudah). **Void biasa** (Batalkan pembayaran) kini juga mengosongkan flag rekonsiliasi pada baris yang
@@ -321,7 +337,8 @@ bisnisnya belum dikunci. Bila perilaku sekarang disetujui, cukup catat persetuju
    refund atau void (bagian 7). Putuskan: tetap kas murni, atau pesanan terhapus dikecualikan dari omzet?
 3. **Refund sebagian pada pesanan lunas menurunkan status ke `paid_dp`** dan menambah Piutang DP walau tidak ada piutang sungguhan bila
    refund-nya potongan harga. Dimitigasi peringatan di form refund, pesan sesudah refund, dan jalan keluar **Anggap lunas** (bagian 7).
-   Putuskan: cukup begitu, atau refund sebagian tidak boleh menurunkan status?
+   Berlaku juga bagi pesanan yang lunas sejak awal lalu di-refund sebagian lalu diselesaikan dengan **Bukan pelunasan** (bagian 6): sisanya
+   tetap tampil sebagai Piutang DP. Putuskan: cukup begitu, atau refund sebagian tidak boleh menurunkan status?
 4. **Koreksi eksplisit pada pesanan lama yang statusnya tidak cocok** menaikkan status (mis. `paid_dp` menjadi `paid_full`) dan memindahkan
    `paid_at`/`lunas_at` ke tanggal koreksi; backfill, hitung ulang, dan Konfirmasi tidak melakukannya (bagian 4 butir 4). Putuskan: setujui,
    atau `paid_at` lama harus dipertahankan.

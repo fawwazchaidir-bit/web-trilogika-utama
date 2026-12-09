@@ -396,7 +396,11 @@ class PembayaranService
                 throw PembayaranDitolak::aturanJenis('Pembayaran ini sudah dibatalkan sebelumnya.', 'pembayaran');
             }
 
-            $tanpaBaris = $this->tolakBilaTotalNegatif($locked, $baris);
+            $tanpaBaris = $this->tolakBilaTotalNegatif(
+                $locked,
+                $baris,
+                'Pembatalan ini membuat total dibayar menjadi negatif. Batalkan refund terkait terlebih dahulu.',
+            );
 
             if ($tanpaBaris->totalDibayar > (int) $locked->total_tagihan) {
                 throw PembayaranDitolak::aturanJenis('Pembatalan ini membuat total dibayar melebihi total tagihan.', 'pembayaran');
@@ -484,7 +488,15 @@ class PembayaranService
             // Sama dengan batalkan(): baris ini ikut gugur, jadi buku tanpa baris ini tidak boleh jatuh di bawah nol. Tanpa
             // pengaman ini refund yang lebih besar dari sisa uang membuat total_dibayar (dijepit 0) berbeda dari jumlah
             // baris yang berlaku, dan omzet kas bulan refund memuat angka negatif.
-            $this->tolakBilaTotalNegatif($locked, $baris);
+            // Pesan khusus aksi ini: yang diklik super-admin adalah "Bukan pelunasan", bukan "Batalkan", jadi kata
+            // "pembatalan" membingungkan dan pesan lama tidak menyebut apa yang harus dilakukan.
+            $this->tolakBilaTotalNegatif(
+                $locked,
+                $baris,
+                'Pelunasan ini belum bisa dibuang karena refund yang sudah tercatat melebihi uang yang akan tersisa, '
+                .'sehingga total dibayar menjadi negatif. Periksa dulu baris refund dan pembayaran yang dibatalkan (void) '
+                .'di halaman pesanan, batalkan refund yang keliru, lalu ulangi aksi ini.',
+            );
 
             // Uang masuk lain yang masih berlaku (bukan refund). Dengan ini tagihan baru ditentukan; tanpa pembayaran lain
             // tidak ada yang bisa dijadikan tagihan, dan void biasa (Batalkan pembayaran) adalah jalan yang benar.
@@ -973,16 +985,17 @@ class PembayaranService
     /**
      * Ringkasan pesanan TANPA baris yang akan digugurkan; ditolak bila total dibayarnya negatif (refund yang sudah
      * dicatat lebih besar daripada uang masuk yang tersisa). Dipakai bersama oleh setiap aksi yang membuat satu baris
-     * pembayaran gugur supaya invarian total_dibayar == jumlah bersih baris yang berlaku tidak putus.
+     * pembayaran gugur supaya invarian total_dibayar == jumlah bersih baris yang berlaku tidak putus. Pesan penolakan
+     * ditulis oleh pemanggil karena tiap aksi punya istilah dan langkah lanjutan yang berbeda.
      *
      * @throws PembayaranDitolak
      */
-    private function tolakBilaTotalNegatif(PesanProgram $locked, PembayaranPesanan $baris): RingkasanPembayaran
+    private function tolakBilaTotalNegatif(PesanProgram $locked, PembayaranPesanan $baris, string $pesanDitolak): RingkasanPembayaran
     {
         $tanpaBaris = $this->ringkasan($locked, $baris->getKey());
 
         if ($tanpaBaris->totalDibayar < 0) {
-            throw PembayaranDitolak::aturanJenis('Pembatalan ini membuat total dibayar menjadi negatif. Batalkan refund terkait terlebih dahulu.', 'pembayaran');
+            throw PembayaranDitolak::aturanJenis($pesanDitolak, 'pembayaran');
         }
 
         return $tanpaBaris;
