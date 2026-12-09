@@ -1,0 +1,147 @@
+<?php
+
+use App\Models\PembayaranPesanan;
+use App\Models\PesanProgram;
+use App\Models\Program;
+use App\Services\Payment\MidtransPaymentService;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
+use Tests\Support\PembayaranFixtures as F;
+
+/**
+ * Spesifikasi test 16 (Enrollment LMS tetap menampilkan paid_dp dan paid_full) dan test 17 (pesanan yang punya
+ * pembayaran tidak bisa dihapus keras; soft delete super-admin tetap jalan).
+ */
+beforeEach(function () {
+    F::siapkanPeran();
+    $this->travelTo(Carbon::parse('2026-12-08 10:00:00', config('app.timezone')));
+
+    $this->superAdmin = F::superAdmin();
+    $this->admin = F::admin();
+
+    $this->partialMock(MidtransPaymentService::class, fn ($mock) => $mock->shouldReceive('fetchStatus')->andReturn(null));
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Test 16: Enrollment LMS
+// ---------------------------------------------------------------------------------------------------------------------
+
+it('Enrollment LMS menampilkan pesanan paid_dp dan paid_full dari program ber-LMS', function () {
+    $lms = Program::create(['title' => 'Program Ber LMS', 'harga' => 1500000, 'harga_dp' => 500000, 'content' => 'x', 'status' => 'active', 'lms_course_id' => '77']);
+    $nonLms = F::program(1500000, 500000, 'Program Tanpa LMS');
+
+    $dp = F::pesanan('DP', ['id_program' => $lms->id, 'nama' => 'Enrol Dp', 'email' => 'enrol-dp@example.test']);
+    F::layanan()->catat($dp, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
+
+    $penuh = F::pesanan('FULL', ['id_program' => $lms->id, 'nama' => 'Enrol Penuh', 'email' => 'enrol-penuh@example.test']);
+    F::layanan()->catat($penuh, F::data(['jenis' => 'penuh', 'nominal' => 1500000]), $this->admin);
+
+    $dilunasi = F::pesanan('DP', ['id_program' => $lms->id, 'nama' => 'Enrol Dilunasi', 'email' => 'enrol-lunas@example.test']);
+    F::layanan()->catat($dilunasi, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
+    F::layanan()->catat($dilunasi->fresh(), F::data(['jenis' => 'pelunasan', 'nominal' => 1000000, 'dibayar_at' => '2026-12-01']), $this->admin);
+
+    $proses = F::pesanan('FULL', ['id_program' => $lms->id, 'nama' => 'Enrol Proses']);
+    $batal = F::pesanan('DP', ['id_program' => $lms->id, 'nama' => 'Enrol Batal']);
+    F::layanan()->catat($batal, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
+    F::layanan()->tandaiBatal($batal->fresh(), $this->admin);
+
+    $tanpaLms = F::pesanan('FULL', ['id_program' => $nonLms->id, 'nama' => 'Enrol Tanpa Lms']);
+    F::layanan()->catat($tanpaLms, F::data(['jenis' => 'penuh', 'nominal' => 1500000]), $this->admin);
+
+    $html = $this->actingAs($this->admin)->get(route('admin.enrollment.index'))->assertOk()->getContent();
+
+    expect($html)->toContain('Enrol Dp')->and($html)->toContain('enrol-dp@example.test')
+        ->and($html)->toContain('Enrol Penuh')
+        ->and($html)->toContain('Enrol Dilunasi')
+        ->and($html)->toContain('Program Ber LMS')
+        ->and($html)->toContain('name="payment_id" value="'.$dp->id.'"')
+        ->and($html)->not->toContain('Enrol Proses')
+        ->and($html)->not->toContain('Enrol Batal')
+        ->and($html)->not->toContain('Enrol Tanpa Lms');
+});
+
+it('status paid_dp tetap paid_dp setelah DP dicatat lewat service, sehingga Enrollment tidak perlu diubah', function () {
+    $pesanan = F::pesanan('DP');
+    F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
+
+    expect($pesanan->fresh()->status)->toBe('paid_dp')
+        ->and(PesanProgram::query()->whereIn('status', ['paid_full', 'paid_dp'])->whereKey($pesanan->id)->exists())->toBeTrue();
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Test 17: hapus keras vs soft delete
+// ---------------------------------------------------------------------------------------------------------------------
+
+it('pesanan yang punya pembayaran tidak bisa dihapus keras (FK), pembayarannya utuh', function () {
+    $pesanan = F::pesanan('DP');
+    F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
+
+    expect(fn () => $pesanan->fresh()->forceDelete())->toThrow(QueryException::class);
+
+    expect(PesanProgram::withTrashed()->whereKey($pesanan->id)->exists())->toBeTrue()
+        ->and(PembayaranPesanan::query()->where('pesan_program_id', $pesanan->id)->count())->toBe(1);
+});
+
+it('pesanan yang pembayarannya semua di-void pun tetap tidak bisa dihapus keras (riwayat adalah jejak audit)', function () {
+    $pesanan = F::pesanan('FULL');
+    $baris = F::layanan()->catat($pesanan, F::data(['jenis' => 'penuh', 'nominal' => 1500000]), $this->admin);
+    F::layanan()->batalkan($baris, 'Salah input', $this->superAdmin);
+
+    expect(fn () => $pesanan->fresh()->forceDelete())->toThrow(QueryException::class);
+});
+
+it('super-admin soft delete lewat HTTP berhasil: pesanan hilang dari daftar, pembayaran tetap tersimpan', function () {
+    $pesanan = F::pesanan('DP');
+    F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
+
+    $this->actingAs($this->superAdmin)->delete(route('admin.pesan-program.destroy', $pesanan))
+        ->assertRedirect(route('admin.pesan-program.index'))
+        ->assertSessionHas('success', 'Program berhasil di hapus');
+
+    $terhapus = PesanProgram::withTrashed()->findOrFail($pesanan->id);
+    expect($terhapus->trashed())->toBeTrue()
+        ->and(PesanProgram::query()->whereKey($pesanan->id)->exists())->toBeFalse()
+        ->and(PembayaranPesanan::query()->where('pesan_program_id', $pesanan->id)->count())->toBe(1)
+        ->and($terhapus->total_dibayar)->toBe(500000);
+});
+
+it('admin biasa tidak bisa menghapus pesanan (ditolak dengan pesan), pesanan dan pembayaran utuh', function () {
+    $pesanan = F::pesanan('DP');
+    F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
+
+    $this->actingAs($this->admin)->delete(route('admin.pesan-program.destroy', $pesanan))
+        ->assertRedirect(route('admin.pesan-program.index'))
+        ->assertSessionHas('error', 'Anda tidak memiliki izin untuk menghapus data pendaftaran.');
+
+    expect(PesanProgram::query()->whereKey($pesanan->id)->exists())->toBeTrue()
+        ->and(PembayaranPesanan::query()->where('pesan_program_id', $pesanan->id)->count())->toBe(1);
+});
+
+it('tamu dan alumni tidak bisa menghapus pesanan', function () {
+    $pesanan = F::pesanan('FULL');
+    $alumni = F::superAdmin();
+    $alumni->syncRoles(['alumni']);
+
+    $this->delete(route('admin.pesan-program.destroy', $pesanan))->assertRedirect(route('login'));
+    $this->actingAs($alumni)->delete(route('admin.pesan-program.destroy', $pesanan))->assertForbidden();
+
+    expect(PesanProgram::query()->whereKey($pesanan->id)->exists())->toBeTrue();
+});
+
+it('pesanan yang sudah di-soft-delete: halaman detail 404 dan pencatatan pembayaran baru ditolak', function () {
+    $pesanan = F::pesanan('DP');
+    F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
+    $pesanan->fresh()->delete();
+
+    $this->actingAs($this->admin)->get(route('admin.pesan-program.show', $pesanan->id))->assertNotFound();
+    $this->actingAs($this->admin)->post('/admin/pesan-program/'.$pesanan->id.'/pembayaran', [
+        'jenis' => 'pelunasan', 'nominal' => '100000', 'dibayar_at' => '2026-12-02', 'metode' => 'tunai',
+    ])->assertNotFound();
+
+    // Lewat service (jalur lain, mis. pekerjaan terjadwal): ditolak dengan pesan, bukan menulis ke pesanan terhapus
+    $terhapus = PesanProgram::withTrashed()->findOrFail($pesanan->id);
+    $e = F::tolak(fn () => F::layanan()->catat($terhapus, F::data(['jenis' => 'pelunasan', 'nominal' => 100000]), $this->admin));
+    expect($e->getMessage())->toContain('dihapus');
+
+    expect(PembayaranPesanan::query()->where('pesan_program_id', $pesanan->id)->count())->toBe(1);
+});
