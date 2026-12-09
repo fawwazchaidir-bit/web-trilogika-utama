@@ -111,7 +111,7 @@ it('halaman publik tidak membocorkan kwitansi, catatan, nama pencatat, metode, b
 
     expect($html)->not->toContain('KW-RAHASIA-1')
         ->and($html)->not->toContain('CATATAN-RAHASIA')
-        ->and($html)->not->toContain($this->admin->name)
+        ->and($html)->not->toContain(e($this->admin->name))
         ->and($html)->not->toContain('Orang Lain Banget')
         ->and($html)->not->toContain('KW-LAIN-9')
         ->and($html)->not->toContain('lain@example.test')

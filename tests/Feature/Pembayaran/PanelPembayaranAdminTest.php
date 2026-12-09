@@ -73,7 +73,7 @@ it('panel menampilkan ringkasan tagihan dan riwayat pembayaran', function () {
         ->and($html)->toContain('data-riwayat-pembayaran')
         ->and($html)->toContain('KW-001')
         ->and($html)->toContain('Catatan: DP tunai di kantor')
-        ->and($html)->toContain($this->admin->name)
+        ->and($html)->toContain(e($this->admin->name))
         ->and($html)->not->toContain('data-belum-dimigrasi');
 });
 
@@ -111,7 +111,7 @@ it('pembayaran yang dibatalkan tetap tampil dicoret, dengan alasan dan nama pemb
         ->and($html)->toContain('text-decoration-line-through')
         ->and($html)->toContain('data-void-info="'.$pelunasan->id.'"')
         ->and($html)->toContain('Alasan: Salah input nominal')
-        ->and($html)->toContain('oleh '.$this->superAdmin->name)
+        ->and($html)->toContain(e('oleh '.$this->superAdmin->name))
         ->and(panelAngka($html, 'data-total-dibayar'))->toBe('Rp 500.000')
         ->and(panelAngka($html, 'data-sisa-tagihan'))->toBe('Rp 1.000.000');
 });

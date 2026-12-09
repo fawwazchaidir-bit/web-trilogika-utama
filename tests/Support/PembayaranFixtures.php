@@ -23,6 +23,16 @@ use Spatie\Permission\Models\Role;
  */
 final class PembayaranFixtures
 {
+    /**
+     * Nama tetap dan SENGAJA memuat apostrof dan ampersand: Blade meng-escape keduanya (O&#039;Reilly, &amp;), sehingga
+     * assertion HTML yang membandingkan nama mentah gagal. Dengan nama acak dari Faker kegagalan itu hanya muncul sesekali
+     * (tes flaky); dengan nama ini ia muncul SETIAP kali, jadi assertion yang lupa e() ketahuan seketika. Assertion juga
+     * tidak lagi vakum: "not->toContain(nama)" selalu punya string yang nyata untuk dicari.
+     */
+    public const NAMA_ADMIN = "Admin O'Reilly & Sons";
+
+    public const NAMA_SUPER_ADMIN = "Super O'Brien & Rekan";
+
     public static function siapkanPeran(): void
     {
         foreach (['super-admin', 'admin', 'alumni', 'guest'] as $peran) {
@@ -33,7 +43,7 @@ final class PembayaranFixtures
     public static function superAdmin(): User
     {
         self::siapkanPeran();
-        $user = User::factory()->create();
+        $user = User::factory()->create(['name' => self::NAMA_SUPER_ADMIN]);
         $user->assignRole('super-admin');
 
         return $user;
@@ -42,7 +52,7 @@ final class PembayaranFixtures
     public static function admin(): User
     {
         self::siapkanPeran();
-        $user = User::factory()->create();
+        $user = User::factory()->create(['name' => self::NAMA_ADMIN]);
         $user->assignRole('admin');
 
         return $user;
