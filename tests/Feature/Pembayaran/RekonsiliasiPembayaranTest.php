@@ -135,6 +135,31 @@ it('daftar hanya memuat pembayaran yang menunggu rekonsiliasi dan menampilkan ri
         ->assertDontSee('data-rekonsiliasi-id="'.$void->id.'"', false);
 });
 
+it('tiap pembayaran tampil sebagai kartu (bukan tabel) dan order_id UUID diringkas 8 karakter dengan id penuh di title dan tautan', function () {
+    // Tata letak kartu: tabel enam kolom + tiga tombol + dua formulir tidak muat pada 1366 px (terbukti lewat Playwright)
+    $uuid = '545b197b-6ccd-410d-8e2e-190d25116fe0';
+    $baris = rekBaris([], ['nama' => 'Maya Layout', 'order_id' => $uuid]);
+    $pendek = rekBaris([], ['nama' => 'Pendek Id', 'order_id' => 'ORD-REK-1', 'email' => 'pendek@example.test']);
+    $this->actingAs($this->superAdmin);
+
+    $html = rekHalaman()->assertOk()->getContent();
+    preg_match('/data-daftar-rekonsiliasi.*?<\/ul>/s', $html, $daftar);
+
+    expect($daftar)->not->toBeEmpty()
+        ->and($daftar[0])->not->toContain('<table')
+        ->and($daftar[0])->not->toContain('table-responsive')
+        // UUID: hanya 8 karakter pertama yang tampil, id penuh ada di title dan tautan ke detail pesanan
+        ->and($daftar[0])->toContain('>545b197b…</a>')
+        ->and($daftar[0])->toContain('title="'.$uuid.'"')
+        ->and($daftar[0])->not->toContain('>'.$uuid.'<')
+        // Id pendek (bukan UUID) tampil utuh
+        ->and($daftar[0])->toContain('>ORD-REK-1</a>')
+        // Nama peserta menonjol, jenis/nominal/tanggal tidak boleh pecah baris
+        ->and($daftar[0])->toContain('fw-semibold text-break">Maya Layout')
+        ->and($daftar[0])->toContain('text-nowrap')
+        ->and($baris->id)->not->toBe($pendek->id);
+});
+
 it('daftar kosong menampilkan pesan backfill tuntas', function () {
     $this->actingAs($this->superAdmin);
 
