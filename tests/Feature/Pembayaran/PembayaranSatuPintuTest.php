@@ -501,6 +501,11 @@ it('setiap event pembayaran benar-benar dihasilkan oleh aksi service (tidak ada 
     $layanan->tandaiBatal(F::pesanan(), $admin);                                                // pesanan_dibatalkan
     $baris = PembayaranPesanan::factory()->perluRekonsiliasi()->create(['pesan_program_id' => F::pesanan()->id]);
     $layanan->konfirmasiRekonsiliasi($baris, $super);                                           // pembayaran_dikonfirmasi
+    $naik = F::pesanan('DP', ['total_tagihan' => 1500000]);
+    PembayaranPesanan::factory()->migrasi()->penuh(1000000)->create(['pesan_program_id' => $naik->id, 'dibayar_at' => '2026-11-05 10:00:00']);
+    $palsu = PembayaranPesanan::factory()->perluRekonsiliasi()->pelunasan(500000)->create(['pesan_program_id' => $naik->id, 'dibayar_at' => '2026-11-20 10:00:00']);
+    $layanan->hitungUlang($naik);
+    $layanan->bukanPelunasan($palsu, 'Harga program naik', $super);                             // pembayaran_bukan_pelunasan
     $layanan->hitungUlang(F::lama());                                                           // pembayaran_backfill (sentuhan pertama)
     $sudahLunas = F::pesanan();
     $layanan->catat($sudahLunas, F::data(['jenis' => 'penuh', 'nominal' => 1500000]), $admin);

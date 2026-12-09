@@ -175,6 +175,15 @@ class PembayaranPesanan extends Model
         return $this->dibatalkan_at !== null;
     }
 
+    /**
+     * Baris pelunasan buatan backfill (bukan uang yang dicatat orang atau Midtrans). Hanya baris ini yang bisa ditandai
+     * "bukan pelunasan (harga program naik)" di halaman rekonsiliasi.
+     */
+    public function isPelunasanBackfill(): bool
+    {
+        return $this->jenis === self::JENIS_PELUNASAN && $this->sumber === self::SUMBER_MIGRASI;
+    }
+
     public function labelJenis(): string
     {
         return self::LABEL_JENIS[$this->jenis] ?? (string) $this->jenis;

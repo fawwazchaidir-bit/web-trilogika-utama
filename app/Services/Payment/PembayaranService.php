@@ -60,6 +60,8 @@ class PembayaranService
 
     public const EVENT_ANGGAP_LUNAS = 'pembayaran_anggap_lunas';
 
+    public const EVENT_BUKAN_PELUNASAN = 'pembayaran_bukan_pelunasan';
+
     public const EVENT_DIKOREKSI = 'pembayaran_dikoreksi';
 
     public const EVENT_DIKONFIRMASI = 'pembayaran_dikonfirmasi';
@@ -87,6 +89,7 @@ class PembayaranService
         self::EVENT_DIBATALKAN,
         self::EVENT_REFUND,
         self::EVENT_ANGGAP_LUNAS,
+        self::EVENT_BUKAN_PELUNASAN,
         self::EVENT_DIKOREKSI,
         self::EVENT_DIKONFIRMASI,
         self::EVENT_BACKFILL,
@@ -431,6 +434,117 @@ class PembayaranService
     }
 
     /**
+     * "Bukan pelunasan (harga program naik)": koreksi untuk baris pelunasan hasil backfill yang sebenarnya tidak pernah ada.
+     *
+     * Aturan backfill (TagihanResolver) menganggap pesanan paid_full yang harganya di bawah harga program saat ini sebagai
+     * "dulu DP lalu diubah Full", lalu membuat baris pelunasan fiktif sebesar selisihnya. Itu keliru bila yang terjadi
+     * adalah HARGA PROGRAM NAIK sesudah pesanan lunas: omzet historis bertambah palsu, dan satu-satunya jalan keluar yang
+     * ada (void lalu "Anggap lunas") merusak data lain (discount_amount palsu, lunas_at hari ini, status sempat paid_dp).
+     *
+     * Efek (satu transaksi, satu kali tulis pada pesanan, hanya super-admin, alasan wajib):
+     *  - baris pelunasan di-void (baris tetap ada) dan flag perlu_rekonsiliasinya dikosongkan;
+     *  - total_tagihan turun menjadi uang masuk yang berlaku (pembayaran bukan refund, tanpa baris ini). Dibuat bruto,
+     *    bukan total_dibayar: refund yang sudah dicatat tidak boleh menghilang diam-diam menjadi "diskon", jadi tetap
+     *    tampil sebagai sisa seperti refund pada pesanan lunas lainnya;
+     *  - discount_amount TIDAK disentuh (kenaikan harga bukan potongan harga);
+     *  - status diturunkan sekali dari angka akhir (paid_full tetap paid_full), tidak pernah singgah di paid_dp;
+     *  - paid_at tidak ditulis ulang (jejak "mulai bayar" lama tetap, termasuk yang kosong); lunas_at = tanggal bayar
+     *    pembayaran yang tersisa;
+     *  - bila yang tersisa hanya satu baris berjenis DP, jenisnya menjadi pembayaran penuh: uang itu memang pelunasan
+     *    tagihan sebenarnya, dan jenis awal dipakai jenisAwal() bila pembayarannya kelak gugur;
+     *  - omzet kembali ke nilai sebelum backfill (satu baris pada tanggal bayar lama) dan cache dashboard dilupakan.
+     *
+     * @throws PembayaranDitolak
+     */
+    public function bukanPelunasan(PembayaranPesanan $pelunasan, string $alasan, User $superAdmin): PembayaranPesanan
+    {
+        $this->wajibSuperAdmin($superAdmin, 'Aksi "Bukan pelunasan"');
+        $alasan = $this->alasanWajib($alasan, 'Alasan');
+
+        return $this->transaksi(function () use ($pelunasan, $alasan, $superAdmin) {
+            [$locked, $baris] = $this->kunciPembayaran($pelunasan);
+            $this->siapkan($locked);
+
+            if ($baris->isVoid()) {
+                throw PembayaranDitolak::aturanJenis('Pembayaran ini sudah dibatalkan sebelumnya.', 'pembayaran');
+            }
+
+            if (! $baris->perlu_rekonsiliasi) {
+                throw PembayaranDitolak::aturanJenis('Pembayaran ini tidak sedang menunggu rekonsiliasi.', 'pembayaran');
+            }
+
+            if ($baris->sumber !== PembayaranPesanan::SUMBER_MIGRASI) {
+                throw PembayaranDitolak::aturanJenis('Aksi ini hanya untuk pembayaran hasil migrasi data lama (backfill).', 'pembayaran');
+            }
+
+            if ($baris->jenis !== PembayaranPesanan::JENIS_PELUNASAN) {
+                throw PembayaranDitolak::aturanJenis('Aksi ini hanya untuk baris pelunasan hasil backfill. Baris ini berjenis '.$baris->labelJenis().'.', 'pembayaran');
+            }
+
+            // Uang masuk lain yang masih berlaku (bukan refund). Dengan ini tagihan baru ditentukan; tanpa pembayaran lain
+            // tidak ada yang bisa dijadikan tagihan, dan void biasa (Batalkan pembayaran) adalah jalan yang benar.
+            $sisaBaris = PembayaranPesanan::query()
+                ->where('pesan_program_id', $locked->getKey())
+                ->berlaku()
+                ->where('id', '!=', $baris->getKey())
+                ->where('jenis', '!=', PembayaranPesanan::JENIS_REFUND)
+                ->orderBy('dibayar_at')
+                ->orderBy('id')
+                ->get();
+            $uangMasuk = (int) $sisaBaris->sum('nominal');
+            $tagihanLama = (int) $locked->total_tagihan;
+
+            if ($uangMasuk <= 0) {
+                throw PembayaranDitolak::aturanJenis('Tidak ada pembayaran lain yang berlaku pada pesanan ini, jadi tagihannya tidak bisa diturunkan. Gunakan Batalkan pembayaran biasa.', 'pembayaran');
+            }
+
+            if ($uangMasuk >= $tagihanLama) {
+                throw PembayaranDitolak::aturanJenis('Pembayaran lain sudah memenuhi tagihan pesanan ini, jadi baris ini bukan penyebab selisih. Gunakan Batalkan pembayaran biasa.', 'pembayaran');
+            }
+
+            $statusSebelumnya = $locked->status;
+            $jenisTersisaSebelumnya = $sisaBaris->count() === 1 ? $sisaBaris->first()->jenis : null;
+
+            $baris->forceFill([
+                'dibatalkan_at' => now(),
+                'dibatalkan_oleh' => $superAdmin->getKey(),
+                'alasan_batal' => 'Bukan pelunasan (harga program naik): '.$alasan,
+                'perlu_rekonsiliasi' => false,
+            ])->save();
+
+            if ($jenisTersisaSebelumnya === PembayaranPesanan::JENIS_DP) {
+                $sisaBaris->first()->forceFill(['jenis' => PembayaranPesanan::JENIS_PENUH])->save();
+            }
+
+            // total_tagihan diisi SEBELUM hitung ulang supaya status diturunkan sekali dari angka akhir (tidak singgah di paid_dp)
+            $locked->forceFill(['total_tagihan' => $uangMasuk]);
+            $this->terapkanHitungUlang($locked, jagaPaidAt: true);
+
+            AuditLog::record(self::EVENT_BUKAN_PELUNASAN, $baris, [
+                'pesan_program_id' => $locked->getKey(),
+                'order_id' => $locked->order_id,
+                'pembayaran_id' => $baris->getKey(),
+                'alasan' => $alasan,
+                'nominal_dibatalkan' => (int) $baris->nominal,
+                'dibayar_at_dibatalkan' => $baris->dibayar_at?->toIso8601String(),
+                'jenis_baris_tersisa_sebelumnya' => $jenisTersisaSebelumnya,
+                'jenis_baris_tersisa_sesudahnya' => $jenisTersisaSebelumnya === PembayaranPesanan::JENIS_DP ? PembayaranPesanan::JENIS_PENUH : $jenisTersisaSebelumnya,
+                'total_tagihan_sebelumnya' => $tagihanLama,
+                'total_tagihan_sesudahnya' => (int) $locked->total_tagihan,
+                'total_dibayar' => (int) $locked->total_dibayar,
+                'discount_amount' => (float) $locked->discount_amount,
+                'status_sebelumnya' => $statusSebelumnya,
+                'status_sesudahnya' => $locked->status,
+                'lunas_at' => $locked->lunas_at ? Carbon::parse($locked->lunas_at)->toIso8601String() : null,
+            ], 'admin', $superAdmin);
+
+            $pelunasan->setRawAttributes($baris->getAttributes(), true);
+
+            return $pelunasan;
+        });
+    }
+
+    /**
      * "Anggap lunas": sisa tagihan ditutup sebagai potongan harga (hanya super-admin, alasan wajib). total_tagihan turun
      * sebesar sisa, discount_amount bertambah sebesar itu, status menjadi paid_full, lunas_at = sekarang. Hanya untuk
      * pesanan yang sudah menerima pembayaran dan masih punya sisa.
@@ -771,8 +885,9 @@ class PembayaranService
     /**
      * @param  Carbon|null  $lunasAtPaksa  hanya untuk "anggap lunas": tidak ada pembayaran yang membuat lunas, jadi
      *                                     saat lunas = saat sisa dijadikan potongan
+     * @param  bool  $jagaPaidAt  koreksi data lama ("bukan pelunasan"): paid_at (arti lama "mulai bayar") tidak ditulis ulang
      */
-    private function terapkanHitungUlang(PesanProgram $locked, ?Carbon $lunasAtPaksa = null, bool $jagaStatusMigrasi = false): void
+    private function terapkanHitungUlang(PesanProgram $locked, ?Carbon $lunasAtPaksa = null, bool $jagaStatusMigrasi = false, bool $jagaPaidAt = false): void
     {
         $tagihan = (int) $locked->total_tagihan;
         $ringkas = $this->ringkasan($locked);
@@ -817,7 +932,9 @@ class PembayaranService
             $perubahan['status'] = $statusBaru;
             // String 'Y-m-d H:i:s' (bukan Carbon): kolom paid_at tidak di-cast, dan membandingkan Carbon dengan string
             // asli membuat atribut selalu terbaca berubah sehingga tiap hitung ulang menulis log perubahan palsu.
-            $perubahan['paid_at'] = $ringkas->paidAt?->format('Y-m-d H:i:s');
+            if (! $jagaPaidAt) {
+                $perubahan['paid_at'] = $ringkas->paidAt?->format('Y-m-d H:i:s');
+            }
             $perubahan['lunas_at'] = $ringkas->lunas() ? ($lunasAtPaksa ?? $ringkas->lunasAt) : null;
 
             $locked->forceFill($perubahan)->save();

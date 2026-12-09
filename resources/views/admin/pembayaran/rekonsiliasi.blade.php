@@ -23,7 +23,9 @@
                         (misalnya pesanan yang dulu DP lalu diubah menjadi Full: tanggal pelunasan hanya diperkirakan dari
                         tanggal pesanan terakhir diubah). Periksa tiap baris: pilih <strong>Konfirmasi</strong> bila tanggal
                         dan nominalnya sudah benar, atau <strong>Ubah tanggal/nominal</strong> beserta alasannya. Mengubah
-                        tanggal memindahkan omzet ke bulan yang benar. Semua tindakan tercatat di Log Aktivitas.
+                        tanggal memindahkan omzet ke bulan yang benar. Pada baris pelunasan, bila pesanan itu sebenarnya sudah
+                        lunas sejak awal dan yang berubah hanya harga program (naik), pilih
+                        <strong>Bukan pelunasan (harga program naik)</strong>. Semua tindakan tercatat di Log Aktivitas.
                     </p>
                 </div>
                 <div class="card-body">
@@ -56,8 +58,14 @@
                                             $dihapus = $pesanan?->trashed() ?? false;
                                             // Baris yang barusan gagal divalidasi dibuka lagi dengan isian dan pesan kesalahannya
                                             $buka = (string) old('_baris') === (string) $baris->id;
-                                            $galat = fn (string $kolom) => $buka ? $errors->first($kolom) : '';
+                                            // Dua form per baris memakai nama isian "alasan" yang sama; _aksi menentukan form mana yang dibuka
+                                            $bukanPelunasan = $baris->isPelunasanBackfill();
+                                            $bukaBukan = $buka && old('_aksi') === 'bukan-pelunasan';
+                                            $bukaKoreksi = $buka && ! $bukaBukan;
+                                            $galat = fn (string $kolom) => $bukaKoreksi ? $errors->first($kolom) : '';
+                                            $galatBukan = $bukaBukan ? $errors->first('alasan') : '';
                                             $awalan = 'koreksi-'.$baris->id;
+                                            $awalanBukan = 'bukan-pelunasan-'.$baris->id;
                                         @endphp
                                         <tr data-rekonsiliasi-id="{{ $baris->id }}">
                                             <td>
@@ -73,6 +81,17 @@
                                                         <span class="badge bg-secondary">pesanan dihapus</span>
                                                     @endif
                                                 </div>
+                                                @if ($bukanPelunasan && $pesanan)
+                                                    {{-- Bahan menilai: bila harga program kini lebih tinggi dari harga pesanan ini, selisihnya bisa
+                                                         jadi kenaikan harga, bukan pelunasan yang pernah ada. --}}
+                                                    <div class="small mt-1" data-bahan-harga="{{ $baris->id }}">
+                                                        Harga pesanan <strong>{{ $rp($pesanan->harga) }}</strong>
+                                                        &middot; harga program sekarang <strong>{{ $pesanan->program ? $rp($pesanan->program->harga) : '-' }}</strong>
+                                                        @if ((float) $pesanan->discount_amount > 0)
+                                                            &middot; diskon {{ $rp($pesanan->discount_amount) }}
+                                                        @endif
+                                                    </div>
+                                                @endif
                                             </td>
                                             <td>{{ $baris->labelJenis() }}</td>
                                             <td class="text-end {{ $baris->isRefund() ? 'text-danger' : '' }}">
@@ -91,12 +110,20 @@
                                                     aria-controls="{{ $awalan }}">
                                                     Ubah tanggal/nominal
                                                 </button>
+                                                @if ($bukanPelunasan)
+                                                    <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="collapse"
+                                                        data-aksi-bukan-pelunasan="{{ $baris->id }}"
+                                                        data-bs-target="#{{ $awalanBukan }}" aria-expanded="{{ $bukaBukan ? 'true' : 'false' }}"
+                                                        aria-controls="{{ $awalanBukan }}">
+                                                        Bukan pelunasan (harga program naik)
+                                                    </button>
+                                                @endif
                                             </td>
                                         </tr>
                                         <tr>
                                             <td colspan="6" class="p-0 border-0">
-                                                <div class="collapse {{ $buka ? 'show' : '' }}" id="{{ $awalan }}">
-                                                    <form method="POST" class="bg-light-subtle border rounded p-3 mb-3"
+                                                <div class="collapse {{ $bukaKoreksi ? 'show' : '' }}" id="{{ $awalan }}">
+                                                    <form method="POST" class="bg-light-subtle border rounded p-3 mb-3" data-form-koreksi="{{ $baris->id }}"
                                                         action="{{ route('admin.pembayaran.rekonsiliasi.koreksi', $baris) }}">
                                                         @csrf
                                                         <input type="hidden" name="_baris" value="{{ $baris->id }}">
@@ -128,6 +155,31 @@
                                                         </div>
                                                     </form>
                                                 </div>
+                                                @if ($bukanPelunasan)
+                                                    <div class="collapse {{ $bukaBukan ? 'show' : '' }}" id="{{ $awalanBukan }}">
+                                                        <form method="POST" class="bg-light-subtle border border-danger-subtle rounded p-3 mb-3" data-form-bukan-pelunasan="{{ $baris->id }}"
+                                                            action="{{ route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $baris) }}">
+                                                            @csrf
+                                                            <input type="hidden" name="_baris" value="{{ $baris->id }}">
+                                                            <input type="hidden" name="_aksi" value="bukan-pelunasan">
+                                                            <p class="small mb-2">
+                                                                Pakai ini bila pesanan tersebut sebenarnya <strong>sudah lunas sejak awal</strong> dan yang berubah
+                                                                hanyalah harga program yang naik sesudah pesanan dibuat, bukan DP yang kemudian dilunasi.
+                                                                Pelunasan {{ $rp($baris->nominal) }} ini akan dibatalkan (void), tagihan pesanan turun menjadi uang yang
+                                                                benar-benar diterima, <strong>tanpa menambah potongan harga</strong> dan tanpa mengubah status maupun
+                                                                tanggal bayar. Omzet kembali ke angka sebelum backfill.
+                                                            </p>
+                                                            <label for="{{ $awalanBukan }}-alasan" class="form-label">Alasan <span class="text-danger">*</span></label>
+                                                            <textarea name="alasan" id="{{ $awalanBukan }}-alasan" rows="2" maxlength="500" required
+                                                                class="form-control @if ($galatBukan) is-invalid @endif"
+                                                                placeholder="mis. harga program naik pada Februari 2026 (bukti: riwayat harga), pesanan lunas sebelumnya">{{ $bukaBukan ? old('alasan') : '' }}</textarea>
+                                                            @if ($galatBukan)<div class="invalid-feedback">{{ $galatBukan }}</div>@endif
+                                                            <div class="mt-3 text-end">
+                                                                <button type="submit" class="btn btn-danger btn-sm">Buang pelunasan ini</button>
+                                                            </div>
+                                                        </form>
+                                                    </div>
+                                                @endif
                                             </td>
                                         </tr>
                                     @endforeach

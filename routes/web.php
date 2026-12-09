@@ -261,6 +261,7 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
         Route::get('pembayaran/rekonsiliasi', [RekonsiliasiPembayaranController::class, 'index'])->name('pembayaran.rekonsiliasi.index');
         Route::post('pembayaran/rekonsiliasi/{pembayaran}/konfirmasi', [RekonsiliasiPembayaranController::class, 'konfirmasi'])->name('pembayaran.rekonsiliasi.konfirmasi');
         Route::post('pembayaran/rekonsiliasi/{pembayaran}/koreksi', [RekonsiliasiPembayaranController::class, 'koreksi'])->name('pembayaran.rekonsiliasi.koreksi');
+        Route::post('pembayaran/rekonsiliasi/{pembayaran}/bukan-pelunasan', [RekonsiliasiPembayaranController::class, 'bukanPelunasan'])->name('pembayaran.rekonsiliasi.bukan-pelunasan');
         Route::post('esertif/{id}/publish', [ESertifController::class, 'publish'])->name('esertif.publish');
         Route::post('sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
         Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->name('surat.publish');

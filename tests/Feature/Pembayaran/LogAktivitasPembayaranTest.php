@@ -67,6 +67,13 @@ function lapBangkitkanSemuaEvent(): array
 
     $baris = PembayaranPesanan::factory()->perluRekonsiliasi()->create(['pesan_program_id' => F::pesanan()->id]);
     $layanan->konfirmasiRekonsiliasi($baris, $super);
+
+    // Pelunasan hasil backfill yang ternyata bukan pelunasan (harga program naik)
+    $naik = F::pesanan('DP', ['total_tagihan' => 1500000]);
+    PembayaranPesanan::factory()->migrasi()->penuh(1000000)->create(['pesan_program_id' => $naik->id, 'dibayar_at' => '2026-11-05 10:00:00']);
+    $palsu = PembayaranPesanan::factory()->perluRekonsiliasi()->pelunasan(500000)->create(['pesan_program_id' => $naik->id, 'dibayar_at' => '2026-11-20 10:00:00']);
+    $layanan->hitungUlang($naik);
+    $layanan->bukanPelunasan($palsu, 'Harga program naik', $super);
     $layanan->hitungUlang(F::lama());
 
     // Uang Midtrans datang setelah pesanan dilunasi manual: tidak dibukukan, dilaporkan

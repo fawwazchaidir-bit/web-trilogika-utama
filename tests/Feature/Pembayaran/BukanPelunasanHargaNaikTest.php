@@ -1,0 +1,409 @@
+<?php
+
+use App\Exceptions\PembayaranDitolak;
+use App\Http\Controllers\Admin\ActivityLogController;
+use App\Models\PembayaranPesanan;
+use App\Models\PesanProgram;
+use App\Services\Payment\PembayaranService;
+use App\Support\DashboardMetrics;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Spatie\Activitylog\Models\Activity;
+use Tests\Support\PembayaranFixtures as F;
+
+/**
+ * Aksi rekonsiliasi "Bukan pelunasan (harga program naik)" (super-admin).
+ *
+ * Aturan backfill menganggap pesanan paid_full yang harganya di bawah harga program sebagai "dulu DP lalu diubah Full",
+ * lalu menambah baris pelunasan fiktif. Itu salah bila harga PROGRAM naik sesudah pesanan lunas. Aksi ini membuang baris
+ * pelunasan itu dengan benar: void, total_tagihan turun ke uang yang benar-benar diterima, discount_amount tidak
+ * disentuh, status tidak pernah singgah di paid_dp, dan omzet historis kembali ke nilai sebelum backfill.
+ *
+ * Waktu dibekukan Selasa 15 Des 2026 10:00 WIB.
+ */
+beforeEach(function () {
+    F::siapkanPeran();
+    Carbon::setTestNow(Carbon::parse('2026-12-15 10:00:00', 'Asia/Jakarta'));
+    Cache::flush();
+
+    $this->superAdmin = F::superAdmin();
+    $this->admin = F::admin();
+});
+
+afterEach(function () {
+    Carbon::setTestNow();
+});
+
+/**
+ * Pesanan lama paid_full seharga Rp1.000.000, padahal harga program kini Rp1.500.000 (harga naik), dibackfill sungguhan:
+ * menghasilkan DP Rp1.000.000 (pasti) dan pelunasan Rp500.000 palsu bertanda perlu_rekonsiliasi pada updated_at.
+ *
+ * @return array{0: PesanProgram, 1: PembayaranPesanan, 2: PembayaranPesanan} pesanan, baris DP, baris pelunasan
+ */
+function bnpPesananHargaNaik(array $atribut = []): array
+{
+    $pesanan = F::lama($atribut + [
+        'status' => 'paid_full', 'harga' => 1000000,
+        'paid_at' => '2026-11-05 10:00:00', 'updated_at' => '2026-11-20 12:00:00',
+    ]);
+
+    test()->artisan('pembayaran:backfill')->assertSuccessful();
+
+    $baris = PembayaranPesanan::query()->where('pesan_program_id', $pesanan->id)->orderBy('id')->get();
+    expect($baris)->toHaveCount(2)->and($baris[1]->jenis)->toBe('pelunasan')->and($baris[1]->perlu_rekonsiliasi)->toBeTrue();
+
+    return [$pesanan->fresh(), $baris[0], $baris[1]];
+}
+
+function bnpOmzet(string $periode): float
+{
+    return DashboardMetrics::ringkasan($periode, true)['omzet']['total'];
+}
+
+function bnpAksi(PembayaranPesanan $baris, string $alasan = 'Harga program naik setelah pesanan lunas, tidak ada pelunasan')
+{
+    return F::layanan()->bukanPelunasan($baris, $alasan, test()->superAdmin);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Hasil pada data
+// ---------------------------------------------------------------------------------------------------------------------
+
+it('membuang pelunasan palsu: void, tagihan turun ke uang yang diterima, discount_amount utuh, status tetap paid_full', function () {
+    [$pesanan, $dp, $pelunasan] = bnpPesananHargaNaik();
+    expect((int) $pesanan->total_tagihan)->toBe(1500000)->and((int) $pesanan->total_dibayar)->toBe(1500000)
+        ->and($pesanan->status)->toBe('paid_full')->and((float) $pesanan->discount_amount)->toBe(0.0);
+
+    $hasil = bnpAksi($pelunasan, 'Harga program naik setelah pesanan lunas');
+
+    $pelunasan->refresh();
+    expect($hasil->is($pelunasan))->toBeTrue()
+        ->and($pelunasan->dibatalkan_at)->not->toBeNull()
+        ->and($pelunasan->dibatalkan_oleh)->toBe($this->superAdmin->id)
+        ->and($pelunasan->alasan_batal)->toContain('Harga program naik setelah pesanan lunas')
+        // Flag dikosongkan: baris yang gugur tidak perlu direkonsiliasi lagi
+        ->and($pelunasan->perlu_rekonsiliasi)->toBeFalse()
+        // Baris tidak pernah dihapus
+        ->and(PembayaranPesanan::query()->where('pesan_program_id', $pesanan->id)->count())->toBe(2);
+
+    $dp->refresh();
+    $pesanan->refresh();
+    expect($dp->dibatalkan_at)->toBeNull()
+        ->and((int) $dp->nominal)->toBe(1000000)
+        // Sisa baris itu sebenarnya pembayaran penuh, bukan DP: jenisnya disesuaikan agar buku besar dan ekspor tidak berdusta
+        ->and($dp->jenis)->toBe('penuh')
+        ->and((int) $pesanan->total_tagihan)->toBe(1000000)
+        ->and((int) $pesanan->total_dibayar)->toBe(1000000)
+        ->and($pesanan->sisaTagihan())->toBe(0)
+        // Kenaikan harga BUKAN potongan harga
+        ->and((float) $pesanan->discount_amount)->toBe(0.0)
+        ->and($pesanan->status)->toBe('paid_full')
+        // paid_at lama tetap; lunas_at = tanggal bayar pembayaran yang tersisa
+        ->and($pesanan->paid_at)->toBe('2026-11-05 10:00:00')
+        ->and($pesanan->lunas_at->format('Y-m-d H:i:s'))->toBe('2026-11-05 10:00:00');
+});
+
+it('tidak pernah menjadikan status paid_dp, tidak menurunkan status, dan tidak menyentuh discount_amount (tanpa transisi sementara)', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik();
+    Activity::query()->delete();
+
+    // Semua UPDATE ke pesan_programs diamati: tidak boleh ada yang menulis status paid_dp atau mengubah discount_amount.
+    $pembaruan = [];
+    DB::listen(function ($q) use (&$pembaruan) {
+        if (preg_match('/^\s*update\s+[`"]?pesan_programs[`"]?/i', $q->sql) === 1) {
+            $pembaruan[] = ['sql' => $q->sql, 'bindings' => $q->bindings];
+        }
+    });
+
+    bnpAksi($pelunasan);
+
+    expect($pembaruan)->not->toBeEmpty();
+    foreach ($pembaruan as $p) {
+        expect($p['bindings'])->not->toContain('paid_dp')
+            ->and($p['sql'])->not->toContain('discount_amount');
+    }
+
+    expect(F::log('status_pesanan_diturunkan'))->toHaveCount(0);
+
+    // Log perubahan model pesanan (bila ada) tidak memuat perubahan status maupun diskon
+    $logPesanan = Activity::query()->where('subject_type', $pesanan->getMorphClass())->where('subject_id', $pesanan->id)->get();
+    foreach ($logPesanan as $log) {
+        $atribut = (array) ($log->properties['attributes'] ?? []);
+        expect($atribut)->not->toHaveKey('status')->and($atribut)->not->toHaveKey('discount_amount');
+    }
+});
+
+it('omzet historis kembali ke nilai sebelum backfill dan cache dashboard dilupakan', function () {
+    [, , $pelunasan] = bnpPesananHargaNaik();
+
+    // Sesudah backfill: DP Rp1.000.000 dan pelunasan palsu Rp500.000 sama-sama jatuh di November
+    expect(bnpOmzet('bulan-lalu'))->toBe(1500000.0)->and(bnpOmzet('bulan-ini'))->toBe(0.0);
+
+    // Cache TIDAK dikosongkan manual: aksi harus melupakannya sendiri
+    bnpAksi($pelunasan);
+
+    expect(bnpOmzet('bulan-lalu'))->toBe(1000000.0)->and(bnpOmzet('bulan-ini'))->toBe(0.0);
+});
+
+it('pesanan tidak masuk Piutang DP maupun filter ada sisa sesudah aksi', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik();
+
+    bnpAksi($pelunasan);
+
+    expect(PesanProgram::query()->adaSisaTagihan()->whereKey($pesanan->id)->exists())->toBeFalse()
+        ->and(DashboardMetrics::ringkasan('bulan-ini', true)['piutang_dp']['jumlah'])->toBe(0);
+});
+
+it('pesanan tanpa paid_at lama tetap tanpa paid_at (jejak lama tidak ditulis ulang)', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik(['paid_at' => null, 'email' => 'tanpa-paid-at@example.test']);
+    expect($pesanan->paid_at)->toBeNull();
+
+    bnpAksi($pelunasan);
+
+    $pesanan->refresh();
+    expect($pesanan->paid_at)->toBeNull()
+        ->and($pesanan->status)->toBe('paid_full')
+        // lunas_at memakai tanggal DP yang tersisa (= updated_at lama, tanggal yang dipakai backfill)
+        ->and($pesanan->lunas_at->format('Y-m-d H:i:s'))->toBe('2026-11-20 12:00:00');
+});
+
+it('diskon yang sah tetap utuh: tagihan turun ke uang yang diterima tanpa mengubah discount_amount', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik(['discount_amount' => 200000, 'email' => 'diskon@example.test']);
+    // tagihan = harga program (1.500.000) - diskon (200.000) = 1.300.000; DP = 1.000.000 + pelunasan palsu 300.000
+    expect((int) $pesanan->total_tagihan)->toBe(1300000)->and((int) $pelunasan->nominal)->toBe(300000);
+
+    bnpAksi($pelunasan);
+
+    $pesanan->refresh();
+    expect((int) $pesanan->total_tagihan)->toBe(1000000)
+        ->and((float) $pesanan->discount_amount)->toBe(200000.0)
+        ->and($pesanan->status)->toBe('paid_full');
+});
+
+it('pesanan yang sudah dibatalkan tetap canceled dan uangnya tetap tercatat', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik();
+    F::layanan()->tandaiBatal($pesanan, $this->admin);
+
+    bnpAksi($pelunasan);
+
+    $pesanan->refresh();
+    expect($pesanan->status)->toBe('canceled')
+        ->and((int) $pesanan->total_tagihan)->toBe(1000000)
+        ->and((int) $pesanan->total_dibayar)->toBe(1000000);
+});
+
+it('refund yang sudah dicatat tidak dihapus diam-diam: tagihan memakai uang yang diterima (bruto), jadi sisa refund tetap terlihat', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik();
+    F::layanan()->catatRefund($pesanan, 100000, 'Sebagian dikembalikan', $this->superAdmin, ['dibayar_at' => '2026-12-01']);
+    expect((int) $pesanan->fresh()->total_dibayar)->toBe(1400000);
+
+    bnpAksi($pelunasan);
+
+    // Tagihan = pembayaran masuk yang berlaku (1.000.000); refund tetap mengurangi total dibayar seperti biasa
+    $pesanan->refresh();
+    expect((int) $pesanan->total_tagihan)->toBe(1000000)
+        ->and((int) $pesanan->total_dibayar)->toBe(900000)
+        ->and($pesanan->status)->toBe('paid_dp')
+        ->and($pesanan->sisaTagihan())->toBe(100000);
+});
+
+it('mencatat log pembayaran_bukan_pelunasan dengan alasan, angka sebelum/sesudah, dan pelaku', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik();
+    Activity::query()->delete();
+
+    bnpAksi($pelunasan, 'Harga program naik pada Februari 2026');
+
+    $log = F::log('pembayaran_bukan_pelunasan');
+    expect($log)->toHaveCount(1);
+    $p = $log->first()->properties;
+    expect($log->first()->causer_id)->toBe($this->superAdmin->id)
+        ->and($p['alasan'])->toBe('Harga program naik pada Februari 2026')
+        ->and($p['pesan_program_id'])->toBe($pesanan->id)
+        ->and($p['nominal_dibatalkan'])->toBe(500000)
+        ->and($p['total_tagihan_sebelumnya'])->toBe(1500000)
+        ->and($p['total_tagihan_sesudahnya'])->toBe(1000000)
+        ->and($p['total_dibayar'])->toBe(1000000)
+        ->and($p['discount_amount'])->toEqual(0)
+        ->and($p['status_sebelumnya'])->toBe('paid_full')
+        ->and($p['status_sesudahnya'])->toBe('paid_full');
+
+    // Bukan void biasa: tidak ada log pembayaran_dibatalkan ganda
+    expect(F::log('pembayaran_dibatalkan'))->toHaveCount(0);
+});
+
+it('event terdaftar di daftar event log aktivitas dengan label Indonesia', function () {
+    expect(PembayaranService::EVENTS)->toContain('pembayaran_bukan_pelunasan')
+        ->and(ActivityLogController::EVENTS)->toContain('pembayaran_bukan_pelunasan')
+        ->and(ActivityLogController::EVENT_LABEL)->toHaveKey('pembayaran_bukan_pelunasan');
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Penolakan (service)
+// ---------------------------------------------------------------------------------------------------------------------
+
+it('menolak admin biasa (403) tanpa mengubah apa pun', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik();
+
+    $e = F::tolak(fn () => F::layanan()->bukanPelunasan($pelunasan, 'Coba', $this->admin));
+
+    expect($e->httpStatus)->toBe(403)->and($e->kode)->toBe(PembayaranDitolak::KODE_TIDAK_BERWENANG)
+        ->and($pelunasan->fresh()->dibatalkan_at)->toBeNull()
+        ->and((int) $pesanan->fresh()->total_tagihan)->toBe(1500000);
+});
+
+it('mewajibkan alasan', function () {
+    [, , $pelunasan] = bnpPesananHargaNaik();
+
+    $e = F::tolak(fn () => F::layanan()->bukanPelunasan($pelunasan, '   ', $this->superAdmin));
+
+    expect($e->kode)->toBe(PembayaranDitolak::KODE_ALASAN_WAJIB)
+        ->and($pelunasan->fresh()->dibatalkan_at)->toBeNull();
+});
+
+it('menolak kiriman kedua pada baris yang sama tanpa log kedua', function () {
+    [, , $pelunasan] = bnpPesananHargaNaik();
+    bnpAksi($pelunasan);
+
+    $e = F::tolak(fn () => bnpAksi($pelunasan));
+
+    expect($e->kode)->toBe(PembayaranDitolak::KODE_ATURAN_JENIS)->and($e->getMessage())->toContain('sudah dibatalkan')
+        ->and(F::log('pembayaran_bukan_pelunasan'))->toHaveCount(1);
+});
+
+it('hanya untuk baris pelunasan hasil backfill yang menunggu rekonsiliasi', function (Closure $siapkan, string $potongan) {
+    [$pesanan, $dp, $pelunasan] = bnpPesananHargaNaik();
+    $sasaran = $siapkan($pesanan, $dp, $pelunasan);
+    $tagihan = (int) $pesanan->fresh()->total_tagihan;
+
+    $e = F::tolak(fn () => bnpAksi($sasaran));
+
+    expect($e->kode)->toBe(PembayaranDitolak::KODE_ATURAN_JENIS)->and($e->getMessage())->toContain($potongan)
+        ->and((int) $pesanan->fresh()->total_tagihan)->toBe($tagihan)
+        ->and(F::log('pembayaran_bukan_pelunasan'))->toHaveCount(0);
+})->with([
+    'baris DP' => [fn ($pesanan, $dp) => tap($dp, fn ($b) => $b->forceFill(['perlu_rekonsiliasi' => true])->save()), 'pelunasan'],
+    'sudah dikonfirmasi' => [fn ($pesanan, $dp, $pelunasan) => tap($pelunasan, fn ($b) => $b->forceFill(['perlu_rekonsiliasi' => false])->save()), 'rekonsiliasi'],
+    'bukan hasil migrasi' => [fn ($pesanan, $dp, $pelunasan) => tap($pelunasan, fn ($b) => $b->forceFill(['sumber' => 'manual'])->save()), 'migrasi'],
+]);
+
+it('menolak bila tidak ada pembayaran lain yang berlaku (gunakan Batalkan pembayaran biasa)', function () {
+    [$pesanan, $dp, $pelunasan] = bnpPesananHargaNaik();
+    F::layanan()->batalkan($dp, 'DP keliru', $this->superAdmin);
+    $pelunasan->forceFill(['perlu_rekonsiliasi' => true])->save();
+
+    $e = F::tolak(fn () => bnpAksi($pelunasan));
+
+    expect($e->kode)->toBe(PembayaranDitolak::KODE_ATURAN_JENIS)->and($e->getMessage())->toContain('pembayaran lain')
+        ->and($pelunasan->fresh()->dibatalkan_at)->toBeNull();
+});
+
+it('alasan terlalu panjang ditolak', function () {
+    [, , $pelunasan] = bnpPesananHargaNaik();
+
+    $e = F::tolak(fn () => bnpAksi($pelunasan, str_repeat('a', 501)));
+
+    expect($e->getMessage())->toContain('terlalu panjang');
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Halaman rekonsiliasi (web)
+// ---------------------------------------------------------------------------------------------------------------------
+
+it('tamu diarahkan ke login dan admin biasa mendapat 403 pada rute aksi baru', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik();
+    $url = route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $pelunasan);
+
+    $this->post($url, ['alasan' => 'x'])->assertRedirect(route('login'));
+    $this->actingAs($this->admin)->post($url, ['alasan' => 'x'])->assertForbidden();
+
+    expect($pelunasan->fresh()->dibatalkan_at)->toBeNull()
+        ->and((int) $pesanan->fresh()->total_tagihan)->toBe(1500000)
+        ->and(F::log('pembayaran_bukan_pelunasan'))->toHaveCount(0);
+});
+
+it('halaman menawarkan aksi hanya pada baris pelunasan hasil backfill, lengkap dengan penjelasan harga naik', function () {
+    [, , $pelunasan] = bnpPesananHargaNaik(['nama' => 'Hana Hargaberubah', 'email' => 'hana@example.test']);
+
+    // Baris perlu rekonsiliasi lain yang BUKAN pelunasan (kategori "program hilang"): tidak boleh ada tombol aksi baru
+    $lain = F::pesanan('FULL', ['nama' => 'Lani Lain', 'order_id' => 'ORD-LAIN-9', 'email' => 'lani@example.test']);
+    $barisLain = PembayaranPesanan::factory()->perluRekonsiliasi()->penuh(1500000)->create(['pesan_program_id' => $lain->id, 'dibayar_at' => '2026-11-10 10:00:00']);
+    F::layanan()->hitungUlang($lain);
+
+    $html = $this->actingAs($this->superAdmin)->get(route('admin.pembayaran.rekonsiliasi.index'))->assertOk()->getContent();
+
+    expect($html)->toContain('Bukan pelunasan (harga program naik)')
+        ->and($html)->toContain('data-aksi-bukan-pelunasan="'.$pelunasan->id.'"')
+        ->and($html)->not->toContain('data-aksi-bukan-pelunasan="'.$barisLain->id.'"')
+        ->and($html)->toContain(route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $pelunasan))
+        // Penjelasan dampak yang terbaca oleh super-admin sebelum menekan tombol
+        ->and($html)->toContain('harga program naik')
+        ->and($html)->toContain('tanpa menambah potongan harga');
+});
+
+it('super-admin menjalankan aksi lewat halaman: sukses, baris hilang dari daftar, dan log tercatat', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik();
+    $this->actingAs($this->superAdmin);
+
+    $this->post(route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $pelunasan), [
+        '_baris' => $pelunasan->id, 'alasan' => 'Harga program naik setelah pesanan lunas',
+    ])
+        ->assertRedirect(route('admin.pembayaran.rekonsiliasi.index'))
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('success');
+
+    expect($pelunasan->fresh()->dibatalkan_at)->not->toBeNull()
+        ->and((int) $pesanan->fresh()->total_tagihan)->toBe(1000000)
+        ->and(F::log('pembayaran_bukan_pelunasan'))->toHaveCount(1);
+
+    $this->get(route('admin.pembayaran.rekonsiliasi.index'))->assertOk()
+        ->assertSee('Backfill tuntas.')
+        ->assertDontSee('data-aksi-bukan-pelunasan', false);
+});
+
+it('validasi: alasan wajib dan maksimal 500 karakter dengan pesan Indonesia, tanpa mengubah data', function (string $alasan, string $pesan) {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik();
+    $this->actingAs($this->superAdmin);
+
+    $this->from(route('admin.pembayaran.rekonsiliasi.index'))
+        ->post(route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $pelunasan), ['_baris' => $pelunasan->id, '_aksi' => 'bukan-pelunasan', 'alasan' => $alasan])
+        ->assertRedirect(route('admin.pembayaran.rekonsiliasi.index'))
+        ->assertSessionHasErrors(['alasan' => $pesan]);
+
+    expect($pelunasan->fresh()->dibatalkan_at)->toBeNull()
+        ->and((int) $pesanan->fresh()->total_tagihan)->toBe(1500000);
+
+    // Pesan tampil di form aksi ini (bukan di form "Ubah tanggal/nominal" yang memakai nama isian yang sama) dan form terbuka
+    $html = $this->get(route('admin.pembayaran.rekonsiliasi.index'))->assertOk()->getContent();
+    preg_match('/data-form-bukan-pelunasan="'.$pelunasan->id.'".*?<\/form>/s', $html, $bukan);
+    preg_match('/data-form-koreksi="'.$pelunasan->id.'".*?<\/form>/s', $html, $koreksi);
+    expect($bukan[0] ?? '')->toContain($pesan)
+        ->and($koreksi[0] ?? '')->not->toContain($pesan)
+        ->and($html)->toMatch('/class="collapse show" id="bukan-pelunasan-'.$pelunasan->id.'"/');
+})->with([
+    'kosong' => ['', 'Alasan wajib diisi.'],
+    'hanya spasi' => ['   ', 'Alasan wajib diisi.'],
+    'terlalu panjang' => [str_repeat('a', 501), 'Alasan maksimal 500 karakter.'],
+]);
+
+it('penolakan bisnis service tampil sebagai pesan di halaman, bukan error server', function () {
+    [, , $pelunasan] = bnpPesananHargaNaik();
+    $pelunasan->forceFill(['perlu_rekonsiliasi' => false])->save();
+    $this->actingAs($this->superAdmin);
+
+    $this->post(route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $pelunasan), ['alasan' => 'Harga naik'])
+        ->assertRedirect()
+        ->assertSessionHasErrors('pembayaran');
+});
+
+it('aksi tetap berfungsi untuk pesanan yang sudah dihapus (soft delete) dan pesanannya tidak dipulihkan', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik();
+    $pesanan->delete();
+    $this->actingAs($this->superAdmin);
+
+    $this->post(route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $pelunasan), ['alasan' => 'Harga program naik'])
+        ->assertSessionHasNoErrors();
+
+    $dihapus = PesanProgram::withTrashed()->findOrFail($pesanan->id);
+    expect((int) $dihapus->total_tagihan)->toBe(1000000)->and($dihapus->trashed())->toBeTrue();
+});

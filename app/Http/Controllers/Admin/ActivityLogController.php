@@ -45,7 +45,7 @@ class ActivityLogController extends Controller
         'reset_password_alumni', 'reset_password_lms',
         // Riwayat pembayaran (PembayaranService::EVENTS)
         'pembayaran_dicatat', 'pembayaran_dibatalkan', 'pembayaran_refund', 'pembayaran_anggap_lunas',
-        'pembayaran_dikoreksi', 'pembayaran_dikonfirmasi', 'pembayaran_backfill',
+        'pembayaran_bukan_pelunasan', 'pembayaran_dikoreksi', 'pembayaran_dikonfirmasi', 'pembayaran_backfill',
         'status_pesanan_diturunkan', 'pesanan_dibatalkan', 'pembayaran_midtrans_perlu_ditinjau',
     ];
 
@@ -59,6 +59,7 @@ class ActivityLogController extends Controller
         PembayaranService::EVENT_DIBATALKAN => 'Pembayaran dibatalkan (void)',
         PembayaranService::EVENT_REFUND => 'Refund dicatat',
         PembayaranService::EVENT_ANGGAP_LUNAS => 'Sisa tagihan dianggap lunas',
+        PembayaranService::EVENT_BUKAN_PELUNASAN => 'Pelunasan keliru dibuang (harga program naik)',
         PembayaranService::EVENT_DIKOREKSI => 'Pembayaran dikoreksi',
         PembayaranService::EVENT_DIKONFIRMASI => 'Rekonsiliasi dikonfirmasi',
         PembayaranService::EVENT_BACKFILL => 'Backfill riwayat pembayaran',

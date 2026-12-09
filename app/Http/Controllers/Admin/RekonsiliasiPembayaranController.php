@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\PembayaranDitolak;
 use App\Http\Controllers\Concerns\MenanganiPembayaranDitolak;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Pembayaran\BukanPelunasanRequest;
 use App\Http\Requests\Pembayaran\KonfirmasiRekonsiliasiRequest;
 use App\Http\Requests\Pembayaran\KoreksiPembayaranRequest;
 use App\Models\PembayaranPesanan;
@@ -16,11 +17,11 @@ use Illuminate\View\View;
 
 /**
  * Halaman "Perlu Rekonsiliasi" (super-admin): daftar pembayaran hasil backfill yang nominal atau tanggalnya tidak bisa
- * dipastikan dari data lama, dengan dua aksi per baris, Konfirmasi dan Ubah tanggal/nominal. Daftar yang kosong adalah
- * tanda backfill tuntas.
+ * dipastikan dari data lama, dengan aksi per baris: Konfirmasi, Ubah tanggal/nominal, dan (khusus baris pelunasan hasil
+ * backfill) Bukan pelunasan (harga program naik). Daftar yang kosong adalah tanda backfill tuntas.
  *
  * Controller ini hanya menerjemahkan permintaan web. Seluruh aturan dan penulisan (termasuk log aktivitas dan hitung
- * ulang status pesanan) ada di PembayaranService::konfirmasiRekonsiliasi dan ::koreksi.
+ * ulang status pesanan) ada di PembayaranService::konfirmasiRekonsiliasi, ::koreksi, dan ::bukanPelunasan.
  */
 class RekonsiliasiPembayaranController extends Controller
 {
@@ -35,7 +36,8 @@ class RekonsiliasiPembayaranController extends Controller
         $daftar = PembayaranPesanan::query()
             ->menungguRekonsiliasi()
             // Eager load eksplisit: lazy loading dilarang di luar produksi, dan satu baris satu query pesanan = N+1.
-            ->with(['pesanan:id,order_id,nama,id_program,deleted_at', 'pesanan.program:id,title'])
+            // harga, diskon, dan harga program ikut dimuat: menjadi bahan penilaian aksi "Bukan pelunasan (harga program naik)"
+            ->with(['pesanan:id,order_id,nama,id_program,deleted_at,harga,discount_amount,total_tagihan', 'pesanan.program:id,title,harga'])
             ->orderBy('dibayar_at')
             ->orderBy('id')
             ->paginate(self::PER_HALAMAN);
@@ -75,6 +77,26 @@ class RekonsiliasiPembayaranController extends Controller
         return redirect()->route('admin.pembayaran.rekonsiliasi.index')
             ->with('success', 'Pembayaran '.$this->ringkas($pembayaran).' dikoreksi menjadi '.Rupiah::format($pembayaran->nominal)
                 .' pada '.$pembayaran->dibayar_at->translatedFormat('d M Y').'. Perubahan tercatat di Log Aktivitas.');
+    }
+
+    /**
+     * Baris pelunasan hasil backfill ternyata bukan pelunasan (harga program naik sesudah pesanan lunas): void, tagihan
+     * turun ke uang yang diterima, tanpa menambah potongan harga dan tanpa mengubah status.
+     */
+    public function bukanPelunasan(BukanPelunasanRequest $request, PembayaranPesanan $pembayaran): RedirectResponse
+    {
+        try {
+            $this->pembayaran->bukanPelunasan($pembayaran, $request->alasan(), $request->user());
+        } catch (PembayaranDitolak $e) {
+            return $this->tanggapiPenolakan($e, route('admin.pembayaran.rekonsiliasi.index'));
+        }
+
+        $pembayaran->unsetRelation('pesanan')->load('pesanan:id,order_id,total_tagihan');
+
+        return redirect()->route('admin.pembayaran.rekonsiliasi.index')
+            ->with('success', 'Pelunasan '.Rupiah::format($pembayaran->nominal).' pesanan '.($pembayaran->pesanan?->order_id ?? '-')
+                .' dibuang karena bukan pelunasan (harga program naik). Tagihan pesanan kini '.Rupiah::format($pembayaran->pesanan?->total_tagihan ?? 0)
+                .', potongan harga tidak berubah. Tercatat di Log Aktivitas.');
     }
 
     /** "Pelunasan pesanan ORD-123" untuk pesan sukses. */
