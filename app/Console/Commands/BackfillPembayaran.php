@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Services\Payment\MidtransPaymentService;
@@ -12,6 +13,7 @@ use App\Services\Payment\TagihanResolver;
 use App\Support\AuditLog;
 use App\Support\Rupiah;
 use Illuminate\Console\Command;
+use Illuminate\Support\Carbon;
 use Throwable;
 
 /**
@@ -47,18 +49,20 @@ class BackfillPembayaran extends Command
 
         $ringkasan = $this->ringkasanKosong();
         $perluRekonsiliasi = [];
+        $dpLaluFull = [];
         $tidakCocok = [];
         $gagal = [];
         $dilewati = 0;
 
         PesanProgram::withTrashed()
             ->whereNull('total_tagihan')
-            ->chunkById(self::UKURAN_POTONGAN, function ($potongan) use ($service, $dryRun, &$ringkasan, &$perluRekonsiliasi, &$tidakCocok, &$gagal, &$dilewati) {
+            ->chunkById(self::UKURAN_POTONGAN, function ($potongan) use ($service, $dryRun, &$ringkasan, &$perluRekonsiliasi, &$dpLaluFull, &$tidakCocok, &$gagal, &$dilewati) {
                 // Harga program satu potongan sekaligus (bukan satu query per pesanan); program soft-deleted ikut.
-                $peta = Program::withTrashed()
+                $program = Program::withTrashed()
                     ->whereIn('id', $potongan->pluck('id_program')->filter()->unique()->all())
-                    ->pluck('harga', 'id')
-                    ->all();
+                    ->get(['id', 'title', 'harga']);
+                $peta = $program->pluck('harga', 'id')->all();
+                $judul = $program->pluck('title', 'id')->all();
 
                 foreach ($potongan as $pesanan) {
                     try {
@@ -85,6 +89,10 @@ class BackfillPembayaran extends Command
                         $perluRekonsiliasi[] = [$pesanan->getKey(), (string) $pesanan->order_id, (string) $pesanan->nama];
                     }
 
+                    if ($rencana->kategori === TagihanResolver::KATEGORI_DP_LALU_FULL) {
+                        $dpLaluFull[] = $this->barisPenilaianHargaNaik($pesanan, $rencana, $peta, $judul);
+                    }
+
                     $cocok = $this->statusTidakCocok($pesanan, $rencana);
                     if ($cocok !== null) {
                         $tidakCocok[] = $cocok;
@@ -93,6 +101,7 @@ class BackfillPembayaran extends Command
             });
 
         $this->cetakRingkasan($ringkasan);
+        $this->cetakPeringatanDpLaluFull($dpLaluFull);
         $this->cetakDaftar(
             'Perlu rekonsiliasi ('.count($perluRekonsiliasi).' pesanan): nominal/tanggal baris migrasi tidak pasti',
             ['ID', 'Order ID', 'Nama'],
@@ -115,9 +124,10 @@ class BackfillPembayaran extends Command
             $this->error(count($gagal).' pesanan gagal diproses (id: '.implode(', ', array_slice($gagal, 0, 50)).(count($gagal) > 50 ? ', ...' : '').'). Jalankan ulang; yang sudah selesai dilewati otomatis.');
         }
 
-        if (! $dryRun) {
-            $jumlahPesanan = array_sum(array_column($ringkasan, 'pesanan'));
+        $jumlahPesanan = array_sum(array_column($ringkasan, 'pesanan'));
 
+        // Run yang tidak memproses satu pesanan pun (mis. run kedua yang no-op) tidak menambah log; kegagalan tetap dicatat.
+        if (! $dryRun && ($jumlahPesanan > 0 || $gagal !== [])) {
             // Satu catatan ringkasan menggantikan log per baris (baris migrasi disimpan tanpa log model)
             AuditLog::record(PembayaranService::EVENT_BACKFILL, null, [
                 'pemicu' => 'command',
@@ -152,6 +162,62 @@ class BackfillPembayaran extends Command
         $ringkasan[$rencana->kategori]['tagihan'] += $rencana->totalTagihan;
         $ringkasan[$rencana->kategori]['nominal'] += $rencana->totalNominalBaris();
         $ringkasan[$rencana->kategori]['baris'] += count($rencana->baris);
+    }
+
+    /**
+     * Satu baris bahan penilaian kategori "Lunas penuh, dulunya DP": harga pesanan, diskon, dan harga program SEKARANG
+     * (program soft-deleted ikut), selisihnya = nominal pelunasan fiktif yang akan dibuat bila ternyata memang bukan
+     * pelunasan, serta tanggal lunas (paid_at) dan tanggal terakhir diubah (updated_at) sebagai pembanding riwayat harga.
+     *
+     * @param  array<int|string, mixed>  $peta  id_program => programs.harga
+     * @param  array<int|string, mixed>  $judul  id_program => programs.title
+     * @return list<mixed>
+     */
+    private function barisPenilaianHargaNaik(PesanProgram $pesanan, RencanaTagihan $rencana, array $peta, array $judul): array
+    {
+        $pelunasan = collect($rencana->baris)->firstWhere('jenis', PembayaranPesanan::JENIS_PELUNASAN);
+
+        return [
+            $pesanan->getKey(),
+            (string) $pesanan->order_id,
+            (string) $pesanan->nama,
+            (string) ($judul[$pesanan->id_program] ?? '-'),
+            Rupiah::format($pesanan->harga),
+            Rupiah::format($pesanan->discount_amount),
+            Rupiah::format($peta[$pesanan->id_program] ?? 0),
+            Rupiah::format($pelunasan['nominal'] ?? 0),
+            $pesanan->paid_at ? substr((string) $pesanan->paid_at, 0, 10) : '-',
+            $pesanan->updated_at ? Carbon::parse($pesanan->updated_at)->format('Y-m-d') : '-',
+        ];
+    }
+
+    /**
+     * Kategori "Lunas penuh, dulunya DP" bisa PALSU: aturan backfill membaca harga di bawah harga program sekarang sebagai DP
+     * yang dilunasi, padahal bisa jadi harga program naik sesudah pesanan lunas. Dicetak di dry-run dan run nyata supaya
+     * dinilai manusia (terhadap riwayat kenaikan harga program) SEBELUM backfill dijalankan, lengkap dengan jalan keluarnya.
+     *
+     * @param  list<list<mixed>>  $baris
+     */
+    private function cetakPeringatanDpLaluFull(array $baris): void
+    {
+        if ($baris === []) {
+            return;
+        }
+
+        $selisih = array_sum(array_map(fn (array $b) => (int) preg_replace('/\D/', '', (string) $b[7]), $baris));
+
+        $this->newLine();
+        $this->warn('PERINGATAN: Lunas penuh, dulunya DP ('.count($baris).' pesanan) BISA PALSU.');
+        // Satu kalimat per baris (tanpa pemenggalan manual) supaya terminal yang melipatnya dan frasa kunci tetap utuh
+        $this->line('  Aturan backfill menganggap pesanan lunas yang harganya di bawah (harga program sekarang - diskon) sebagai DP yang dilunasi, lalu membuat baris pelunasan sebesar selisihnya (kolom "Selisih").');
+        $this->line('  Bila yang terjadi sebenarnya harga program NAIK sesudah pesanan itu lunas, pelunasan tersebut tidak pernah ada dan omzet historis bertambah palsu sebesar selisihnya (total pada daftar ini: '.Rupiah::format($selisih).').');
+        $this->line('  Nilai tiap baris: bandingkan "Harga pesanan" dengan harga program pada tanggal lunasnya (riwayat kenaikan harga), bukan dengan harga program sekarang.');
+        $this->line('  Sesudah backfill sungguhan, di Pembayaran > Perlu Rekonsiliasi (super-admin): pilih "Bukan pelunasan (harga program naik)" untuk pesanan yang hanya terkena kenaikan harga, atau Konfirmasi / Ubah tanggal/nominal untuk DP yang memang dilunasi.');
+
+        $this->table(
+            ['ID', 'Order ID', 'Nama', 'Program', 'Harga pesanan', 'Diskon', 'Harga program sekarang', 'Selisih (pelunasan fiktif)', 'Lunas (paid_at)', 'Terakhir diubah'],
+            $baris,
+        );
     }
 
     /**

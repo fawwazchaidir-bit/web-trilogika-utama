@@ -364,6 +364,20 @@ it('hanya melaporkan pesanan yang statusnya tidak cocok dengan hasil hitung pemb
         ->and($janggal->fresh()->status)->toBe('paid_dp');
 });
 
+it('run nyata tanpa pesanan yang diproses (mis. run kedua) tidak menulis ringkasan kosong ke log aktivitas', function () {
+    F::lama(['status' => 'paid_full', 'harga' => 1500000]);
+
+    jalankanBackfill();
+    expect(Activity::query()->where('event', 'pembayaran_backfill')->count())->toBe(1);
+
+    // Run kedua tidak punya apa-apa untuk dikerjakan: data dan log tetap sama persis, hanya keluaran yang menjelaskan
+    $logSebelum = Activity::query()->count();
+    $keluaran = jalankanBackfill();
+
+    expect(Activity::query()->count())->toBe($logSebelum)
+        ->and($keluaran)->toContain('Pesanan yang sudah punya total_tagihan');
+});
+
 it('tidak mengubah updated_at maupun memicu log perubahan per pesanan, dan mencatat satu ringkasan', function () {
     $pesanan = F::lama(['status' => 'paid_full', 'harga' => 1500000, 'updated_at' => '2026-10-06 08:00:00']);
     Activity::query()->delete();
@@ -477,4 +491,68 @@ it('status "tidak cocok" baru mengikuti uang lewat tindakan eksplisit: koreksi s
 
     expect($lama->fresh()->status)->toBe('paid_full')
         ->and($lama->fresh()->paid_at)->not->toBeNull();
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Peringatan kategori "Lunas penuh, dulunya DP": bisa palsu bila harga program naik
+// ---------------------------------------------------------------------------------------------------------------------
+
+it('kategori "Lunas penuh, dulunya DP" dicetak dengan peringatan jelas, harga pesanan vs harga program sekarang, dan arahan aksi (dry-run dan nyata)', function (bool $dryRun) {
+    $mahal = F::program(2500000, 800000, 'Program Naik Harga');
+    $naik = F::lama([
+        'id_program' => $mahal->id, 'status' => 'paid_full', 'harga' => 2000000, 'discount_amount' => 100000,
+        'nama' => 'Nina Naikharga', 'paid_at' => '2026-02-10 09:00:00', 'updated_at' => '2026-09-20 11:30:00',
+    ]);
+    // Pesanan lunas biasa dan DP biasa tidak masuk daftar peringatan
+    $biasa = F::lama(['status' => 'paid_full', 'harga' => 1500000, 'nama' => 'Bima Biasa']);
+
+    $keluaran = jalankanBackfill($dryRun);
+
+    expect($keluaran)->toContain('PERINGATAN')
+        ->and($keluaran)->toContain('Lunas penuh, dulunya DP (1 pesanan)')
+        // Penjelasan mengapa bisa palsu dan apa yang harus dinilai
+        ->and($keluaran)->toContain('harga program NAIK')
+        ->and($keluaran)->toContain('omzet historis')
+        // Arahan ke aksi rekonsiliasi
+        ->and($keluaran)->toContain('Bukan pelunasan (harga program naik)')
+        ->and($keluaran)->toContain('Pembayaran > Perlu Rekonsiliasi')
+        // Bahan menilai: harga pesanan, diskon, harga program sekarang, selisih = pelunasan fiktif, tanggal
+        ->and($keluaran)->toContain((string) $naik->order_id)
+        ->and($keluaran)->toContain('Nina Naikharga')
+        ->and($keluaran)->toContain('Program Naik Harga')
+        ->and($keluaran)->toContain('Rp 2.000.000')
+        ->and($keluaran)->toContain('Rp 100.000')
+        ->and($keluaran)->toContain('Rp 2.500.000')
+        ->and($keluaran)->toContain('Rp 400.000')
+        ->and($keluaran)->toContain('2026-02-10')
+        ->and($keluaran)->toContain('2026-09-20')
+        ->and($keluaran)->not->toContain('Bima Biasa');
+})->with([
+    'dry-run' => [true],
+    'nyata' => [false],
+]);
+
+it('tanpa pesanan di kategori itu, peringatan tidak dicetak', function () {
+    F::lama(['status' => 'paid_full', 'harga' => 1500000]);
+    F::lama(['status' => 'paid_dp', 'harga' => 500000, 'email' => 'dp@example.test']);
+
+    $keluaran = jalankanBackfill(dryRun: true);
+
+    expect($keluaran)->not->toContain('PERINGATAN')
+        ->and($keluaran)->not->toContain('Bukan pelunasan (harga program naik)');
+});
+
+it('peringatan memuat setiap pesanan kategori itu dengan harga programnya sendiri (termasuk program yang di-soft-delete)', function () {
+    $a = F::lama(['status' => 'paid_full', 'harga' => 500000, 'nama' => 'Ani Satu']);
+    $hilang = F::program(3000000, 1000000, 'Program Terhapus');
+    $b = F::lama(['id_program' => $hilang->id, 'status' => 'paid_full', 'harga' => 2000000, 'nama' => 'Budi Dua', 'email' => 'budi@example.test']);
+    $hilang->delete();
+
+    $keluaran = jalankanBackfill(dryRun: true);
+
+    expect($keluaran)->toContain('Lunas penuh, dulunya DP (2 pesanan)')
+        ->and($keluaran)->toContain('Ani Satu')->and($keluaran)->toContain('Rp 1.500.000')
+        ->and($keluaran)->toContain('Budi Dua')->and($keluaran)->toContain('Rp 3.000.000')
+        ->and($keluaran)->toContain('Program Terhapus')
+        ->and($keluaran)->toContain((string) $a->order_id)->and($keluaran)->toContain((string) $b->order_id);
 });

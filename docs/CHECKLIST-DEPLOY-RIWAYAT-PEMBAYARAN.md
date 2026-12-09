@@ -15,9 +15,9 @@ Server: cPanel, MySQL, `QUEUE_CONNECTION=sync`, cron `schedule:run` aktif.
 | Omzet dashboard | `SUM(harga)` pesanan lunas menurut `paid_at` | **Basis kas**: jumlah pembayaran yang berlaku menurut tanggal uang diterima (`dibayar_at`); refund mengurangi di bulan refund |
 | Estimasi sisa DP | Perkiraan (harga program - diskon - DP) | Kartu **Piutang DP**: `total_tagihan - total_dibayar` nyata |
 | Tombol status admin | Hanya mengganti status | Paid DP / Paid Full / Canceled mencatat pembayaran (nominal, tanggal, metode, kwitansi, bukti) |
-| Super-admin | - | Void pembayaran, catat refund, "anggap lunas", halaman **Pembayaran > Perlu Rekonsiliasi** |
+| Super-admin | - | Void pembayaran, catat refund, "anggap lunas", halaman **Pembayaran > Perlu Rekonsiliasi** (Konfirmasi, Ubah tanggal/nominal, **Bukan pelunasan (harga program naik)**) |
 | Ekspor Excel | Satu sheet | Dua sheet: **Pendaftar** (kolom lama tidak bergeser, 4 kolom baru di ujung) dan **Pembayaran** |
-| Log Aktivitas | - | 10 event pembayaran berlabel Indonesia, bisa difilter |
+| Log Aktivitas | - | 11 event pembayaran berlabel Indonesia, bisa difilter |
 
 Yang **tidak** berubah: pengecekan nominal Midtrans di `markPaid` (`harga + admin_fee` vs `gross_amount`), arti kolom `harga`,
 nilai `status` dan `paid_at`, Enrollment LMS, cashback, Meta Pixel, dan kuota kode promo (tetap dihitung sekali saat lunas).
@@ -97,9 +97,10 @@ maupun `doctrine/dbal`, dan nama indeks di bawah 64 karakter.
      catatan pembayaran ... tidak terhitung di omzet"; kartu Piutang DP menampilkan "N pesanan lama belum dimigrasi ... angkanya perkiraan".
      Beri tahu tim keuangan agar tidak memakai omzet dashboard sampai langkah 8 selesai.
 7. `php artisan pembayaran:backfill --dry-run` (**tidak menulis apa pun**; lihat bagian 4 untuk membaca hasilnya). **Kirim seluruh keluarannya
-   ke CEO dan tunggu persetujuan sebelum langkah 8.** Catat dua angka dari keluaran itu: **Perlu rekonsiliasi (N)** (menjadi antrean halaman
-   rekonsiliasi, bagian 6) dan **Status tidak cocok (N)**. Status pesanan yang tidak cocok **tidak diperbaiki otomatis oleh backfill**: tiap
-   pesanan di daftar itu perlu keputusan dan, bila memang lunas, **Koreksi** manual oleh super-admin (bagian 4 butir 3 dan bagian 11 butir 4).
+   ke CEO dan tunggu persetujuan sebelum langkah 8.** Bila keluarannya memuat blok **PERINGATAN: Lunas penuh, dulunya DP**, **nilai dulu tiap
+   barisnya terhadap riwayat kenaikan harga program (bagian 4 butir 2 dan bagian 3)**: sebagian bisa jadi bukan pelunasan sama sekali. Catat
+   dua angka dari keluaran itu: **Perlu rekonsiliasi (N)** (menjadi antrean halaman rekonsiliasi, bagian 6) dan **Status tidak cocok (N)**. Status pesanan yang tidak cocok **tidak diperbaiki otomatis oleh backfill**: tiap
+   pesanan di daftar itu perlu keputusan dan, bila memang lunas, **Koreksi** manual oleh super-admin (bagian 4 butir 4 dan bagian 11 butir 4).
 8. `php artisan pembayaran:backfill` (sungguhan). Aman diulang: hanya pesanan ber-`total_tagihan` NULL yang diproses dan pesanan yang
    sudah punya baris tidak dibuatkan baris lagi. Keluaran akhir harus sama dengan dry-run. Bila ada baris `gagal` (kode keluar bukan 0),
    jalankan ulang; yang sudah selesai dilewati.
@@ -115,10 +116,15 @@ gagal terkirim selama jendela deploy.
 ## 3. Dampak ke omzet historis (jelaskan ke CEO sebelum backfill)
 
 - Omzet masa lalu dari backfill **sama dengan sekarang**: pesanan lunas penuh dan DP dicatat pada `paid_at`-nya dengan nominal `harga`.
-- **Satu pengecualian disengaja:** pesanan yang dulu DP lalu statusnya diubah admin menjadi Full (`paid_full` tetapi `harga` < harga
-  program - diskon). Dulu pelunasannya tidak pernah tercatat; sekarang dibuat baris `pelunasan` bernilai selisih, **bertanggal
-  `updated_at`** dan bertanda `perlu_rekonsiliasi`. Omzet **bertambah** sebesar selisih itu pada tanggal tersebut. Tanggalnya bisa dibetulkan
-  admin di halaman rekonsiliasi (bagian 6), dan omzet ikut berpindah bulan.
+- **Satu pengecualian disengaja, dan INILAH yang harus dinilai:** pesanan yang dulu DP lalu statusnya diubah admin menjadi Full (`paid_full`
+  tetapi `harga` < harga program - diskon). Dulu pelunasannya tidak pernah tercatat; sekarang dibuat baris `pelunasan` bernilai selisih,
+  **bertanggal `updated_at`** dan bertanda `perlu_rekonsiliasi`. Omzet **bertambah** sebesar selisih itu pada tanggal tersebut. Tanggalnya bisa
+  dibetulkan admin di halaman rekonsiliasi (bagian 6), dan omzet ikut berpindah bulan.
+- **Kategori itu bisa PALSU.** Aturannya hanya membandingkan harga pesanan dengan harga program **saat backfill**. Bila harga program **naik**
+  sesudah sebuah pesanan lunas, pesanan itu ikut terbaca "dulu DP" padahal tidak pernah ada pelunasan, dan omzet historis bertambah palsu
+  sebesar selisih kenaikan harga. Keluaran dry-run mencetak peringatan dan daftar bahan penilaian (bagian 4 butir 2). Jalan keluar bagi yang
+  palsu: aksi **Bukan pelunasan (harga program naik)** di halaman rekonsiliasi (bagian 6). Jangan memakai "void lalu Anggap lunas" untuk
+  kasus ini: itu mengubah kenaikan harga menjadi potongan harga palsu, menetapkan tanggal lunas hari ini, dan pesanan sempat berstatus `paid_dp`.
 - Program yang hilang atau harganya kosong: baris dibuat dari `harga` dan ikut bertanda `perlu_rekonsiliasi`.
 - Pesanan batal dan yang belum bayar tidak dibuatkan baris.
 - Pesanan gratis (`payment_type = free`): `total_tagihan` 0, tanpa baris, tidak masuk omzet (seperti sebelumnya).
@@ -133,9 +139,19 @@ gagal terkirim selama jendela deploy.
    Lunas penuh yang dulunya DP (2 baris); Lunas dengan program hilang / harga program kosong; Lunas tanpa nominal. Kolom: jumlah pesanan,
    total tagihan, total nominal baris, jumlah baris yang akan dibuat. Baris TOTAL = jumlah semua pesanan ber-`total_tagihan` NULL
    (termasuk pesanan yang sudah dihapus lunak).
-2. **Perlu rekonsiliasi (N pesanan)**: daftar ID, Order ID, Nama. Tiap pesanan menghasilkan satu baris bertanda, jadi N inilah
+2. **PERINGATAN: Lunas penuh, dulunya DP (N pesanan) BISA PALSU** (hanya tercetak bila N > 0; dry-run dan run sungguhan sama). Tabelnya
+   adalah bahan penilaian untuk CEO: per pesanan **Harga pesanan**, **Diskon**, **Harga program sekarang**, **Selisih (pelunasan fiktif)**
+   (= nominal baris `pelunasan` yang akan dibuat), tanggal lunas (`paid_at`), dan tanggal terakhir diubah (`updated_at`). Cara menilai:
+   - Cari riwayat harga program (brosur, invoice, pengumuman kenaikan harga). Bila **harga program pada tanggal lunas pesanan sama dengan
+     Harga pesanan** (atau Harga pesanan + diskon), pesanan itu **lunas sejak awal** dan selisihnya adalah **kenaikan harga**: itu bukan pelunasan.
+   - Bila harga program pada tanggal lunas **lebih tinggi** dari Harga pesanan dan peserta memang membayar dua kali (DP lalu pelunasan, mis. ada
+     kwitansi kedua), itu DP yang dilunasi: biarkan, lalu tanggalnya dikonfirmasi atau dikoreksi di rekonsiliasi.
+   - Ragu: biarkan dulu, backfill tetap aman dijalankan; bagian 6 menyediakan jalan keluar untuk kedua kemungkinan sesudahnya.
+   Catat Order ID yang **bukan pelunasan**: sesudah backfill sungguhan, setiap pesanan itu diselesaikan dengan aksi **Bukan pelunasan (harga
+   program naik)** (bagian 6). Total omzet palsu yang dipertaruhkan tercetak di peringatan.
+3. **Perlu rekonsiliasi (N pesanan)**: daftar ID, Order ID, Nama. Tiap pesanan menghasilkan satu baris bertanda, jadi N inilah
    yang nanti tampil di halaman Perlu Rekonsiliasi.
-3. **Status tidak cocok (N pesanan; status TIDAK diubah)**: pesanan lunas yang statusnya berbeda dari hitungan pembayaran (mis. `paid_dp`
+4. **Status tidak cocok (N pesanan; status TIDAK diubah)**: pesanan lunas yang statusnya berbeda dari hitungan pembayaran (mis. `paid_dp`
    padahal DP sama dengan tagihan). Tinjau manual; backfill tidak menyentuh status. Pesanan di daftar ini **tetap dibiarkan** walau tersentuh
    hitung ulang yang tidak membawa uang baru (sentuhan pertama sebelum backfill maupun sesudahnya): status dan `paid_at`-nya (termasuk yang
    kosong, dan penulisan lama `dp`/`full`) tidak berubah, hanya `total_dibayar` dan `lunas_at` yang diisi, sama seperti backfill. Status baru
@@ -144,7 +160,8 @@ gagal terkirim selama jendela deploy.
    sudah dipastikan memang lunas, super-admin memakai **Koreksi** pada baris migrasinya (nominal sama, alasan wajib): itu tindakan
    eksplisit, jadi statusnya ikut menjadi `paid_full`, dan `paid_at` serta `lunas_at` mengikuti **tanggal koreksi** (pesanan itu pindah
    ke bulan tanggal koreksi di hitungan "Lunas"; isi tanggal koreksi dengan tanggal uang sebenarnya diterima).
-4. Baris "Pesanan yang sudah punya total_tagihan ... (dilewati)": pesanan baru atau yang sudah dimigrasikan otomatis.
+5. Baris "Pesanan yang sudah punya total_tagihan ... (dilewati)": pesanan baru atau yang sudah dimigrasikan otomatis.
+6. Run sungguhan yang tidak memproses satu pesanan pun (mis. run kedua) **tidak menulis event ringkasan** ke Log Aktivitas; hanya keluarannya.
 
 Bandingkan **Total nominal baris** kategori Lunas/DP dengan perkiraan Anda sendiri sebelum mengirimnya ke CEO.
 
@@ -181,8 +198,22 @@ terurut dari tanggal bayar terlama (25 per halaman). Per baris:
 - **Konfirmasi**: tanggal dan nominal sudah benar; baris ditandai selesai, tidak ada angka yang berubah.
 - **Ubah tanggal/nominal**: isi nominal, tanggal bayar, dan **alasan (wajib)**. Total dibayar dan status pesanan dihitung ulang, omzet
   berpindah ke tanggal baru. Pembayaran Midtrans dan baris yang sudah di-void tidak bisa dikoreksi.
+- **Bukan pelunasan (harga program naik)** (hanya pada baris **pelunasan** hasil backfill; di bawah nama pesanan tampil harga pesanan dan harga
+  program sekarang sebagai bahan menilai): pakai bila pesanan itu **sudah lunas sejak awal** dan yang berubah hanya harga program. Isi
+  **alasan (wajib)**, lalu **Buang pelunasan ini**. Efeknya, dalam satu transaksi:
+  - baris pelunasan palsu di-**void** (tetap ada di riwayat dengan alasannya) dan tidak lagi menunggu rekonsiliasi;
+  - **Total tagihan turun menjadi uang yang benar-benar diterima** (pembayaran masuk lain yang berlaku; refund yang sudah dicatat tidak
+    dihapus, jadi tetap terlihat sebagai sisa seperti refund pada pesanan lunas lainnya);
+  - **potongan harga (`discount_amount`) tidak berubah** (kenaikan harga bukan diskon), status tetap `paid_full` tanpa pernah singgah di
+    `paid_dp`, dan tanggal bayar pertama (`paid_at`) tidak berubah; `lunas_at` = tanggal bayar pembayaran yang tersisa;
+  - baris yang tersisa dan berjenis DP kini berjenis **Pembayaran Penuh** (uang itu memang pembayaran seluruh tagihan);
+  - omzet historis kembali ke nilai sebelum backfill dan cache dashboard dilupakan.
+  Aksi ditolak (dengan pesan) bila baris bukan pelunasan hasil backfill, sudah dikonfirmasi atau di-void, atau tidak ada pembayaran lain yang
+  berlaku (bukan pelunasan fiktif: gunakan **Batalkan pembayaran** biasa). Admin biasa mendapat 403.
 
-Semua aksi tercatat di Log Aktivitas (`Rekonsiliasi dikonfirmasi`, `Pembayaran dikoreksi`, lengkap dengan nilai sebelum dan sesudah). Bila
+Semua aksi tercatat di Log Aktivitas (`Rekonsiliasi dikonfirmasi`, `Pembayaran dikoreksi`, `Pelunasan keliru dibuang (harga program naik)`,
+lengkap dengan nilai sebelum dan sesudah). **Void biasa** (Batalkan pembayaran) kini juga mengosongkan flag rekonsiliasi pada baris yang
+di-void. Bila
 daftar kosong, halaman menampilkan **"Tidak ada pembayaran yang perlu direkonsiliasi. Backfill tuntas."** (tanda backfill selesai).
 Baris yang sudah di-void tidak ikut daftar maupun badge menu.
 
@@ -259,6 +290,11 @@ Midtrans tidak cocok dengan omzet.
 Pesanan **lama** (sebelum fitur ini) tidak dituduh: baris migrasi dianggap mewakili pembayaran lama, dan pesanan yang belum di-backfill dibiarkan
 apa adanya.
 
+**Batas yang diketahui (tidak diperbaiki; tidak terjangkau lewat aplikasi):** pesanan `process_dp` lama yang baris programnya benar-benar tidak ada
+di database menjadi `paid_full` (bukan `paid_dp`) begitu settlement DP-nya datang, karena tanpa harga program tagihan dianggap sama dengan DP
+(kategori "program hilang"). Program memakai soft delete dan tidak ada penghapusan permanen program lewat aplikasi, jadi kasus ini hanya bisa muncul
+dari penghapusan langsung di database. Bila ditemui, laporkan ke developer: pesanan itu perlu ditangani manual karena tagihan sebenarnya tidak dapat dihitung dari data.
+
 ---
 
 ## 10. Yang sudah diuji dan yang belum
@@ -287,7 +323,7 @@ bisnisnya belum dikunci. Bila perilaku sekarang disetujui, cukup catat persetuju
    refund-nya potongan harga. Dimitigasi peringatan di form refund, pesan sesudah refund, dan jalan keluar **Anggap lunas** (bagian 7).
    Putuskan: cukup begitu, atau refund sebagian tidak boleh menurunkan status?
 4. **Koreksi eksplisit pada pesanan lama yang statusnya tidak cocok** menaikkan status (mis. `paid_dp` menjadi `paid_full`) dan memindahkan
-   `paid_at`/`lunas_at` ke tanggal koreksi; backfill, hitung ulang, dan Konfirmasi tidak melakukannya (bagian 4 butir 3). Putuskan: setujui,
+   `paid_at`/`lunas_at` ke tanggal koreksi; backfill, hitung ulang, dan Konfirmasi tidak melakukannya (bagian 4 butir 4). Putuskan: setujui,
    atau `paid_at` lama harus dipertahankan.
 5. **Uang Midtrans yang datang setelah pesanan dilunasi manual, Canceled, atau di-refund penuh hanya dilaporkan di Log Aktivitas**, tanpa
    antrean di tampilan (bagian 9). Aman (tidak ada hitung ganda dan tidak hilang diam-diam), tetapi staf harus mencarinya di log. Usulan
