@@ -27,6 +27,12 @@ class PesanProgram extends Model
         ];
     }
 
+    /**
+     * Kolom ringkasan pembayaran: cache dari riwayat di pembayaran_pesanan, hanya ditulis PembayaranService. Impor data
+     * dari backup (seeder) membuangnya supaya pesanan dianggap "lama" dan dibangun lewat `pembayaran:backfill`.
+     */
+    public const KOLOM_RINGKASAN_PEMBAYARAN = ['total_tagihan', 'total_dibayar', 'lunas_at'];
+
     protected $casts = [
         'total_tagihan' => 'integer',
         'total_dibayar' => 'integer',
