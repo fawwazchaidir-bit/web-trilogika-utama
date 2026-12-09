@@ -258,7 +258,9 @@
                     </a>
                     <ul class="submenu" style="{{ $sidebarActive['pembayaran'] ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/pembayaran/rekonsiliasi*') ? 'active' : '' }}">
-                            <a href="{{ route('admin.pembayaran.rekonsiliasi.index') }}">
+                            {{-- Ruang teks submenu hanya 140 px (padding 2rem kiri dan kanan): "Perlu Rekonsiliasi" plus badge tidak muat dan badge
+                                 turun ke baris kedua. Tautan ini tidak boleh melipat (text-nowrap) dan padding kanannya dilonggarkan; tautan lain tidak berubah. --}}
+                            <a href="{{ route('admin.pembayaran.rekonsiliasi.index') }}" class="text-nowrap pe-2">
                                 Perlu Rekonsiliasi
                                 @if ($jumlahPerluRekonsiliasi > 0)
                                     <span class="badge bg-danger ms-1" data-badge-rekonsiliasi="menu">{{ $jumlahPerluRekonsiliasi }}</span>

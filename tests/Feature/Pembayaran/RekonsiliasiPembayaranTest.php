@@ -442,6 +442,20 @@ it('sidebar super-admin memuat menu Pembayaran dan badge jumlah yang menunggu, a
         ->assertDontSee('data-badge-rekonsiliasi', false);
 });
 
+it('tautan submenu Perlu Rekonsiliasi tidak melipat: teks dan badge angka tetap satu baris pada sidebar 1280 dan 1366 px', function () {
+    // Terukur lewat Playwright: ruang teks submenu 140 px (padding 2rem kiri dan kanan) tidak muat "Perlu Rekonsiliasi" (sekitar 120 px)
+    // ditambah badge, sehingga badge turun ke baris kedua. Tautan ini saja yang tidak boleh melipat dan sedikit dilonggarkan kanannya.
+    rekBaris();
+    $this->actingAs($this->superAdmin);
+
+    $html = $this->get(route('admin.activity-log.index'))->assertOk()->getContent();
+    preg_match('/<a href="[^"]*pembayaran\/rekonsiliasi"([^>]*)>\s*Perlu Rekonsiliasi\s*<span[^>]*data-badge-rekonsiliasi="menu"/', $html, $tautan);
+
+    expect($tautan)->not->toBeEmpty()
+        ->and($tautan[1] ?? '')->toContain('text-nowrap')
+        ->and($tautan[1] ?? '')->toContain('pe-2');
+});
+
 it('badge menurun setelah baris dikonfirmasi', function () {
     $baris = rekBaris();
     rekBaris([], ['email' => 'dua@example.test']);
