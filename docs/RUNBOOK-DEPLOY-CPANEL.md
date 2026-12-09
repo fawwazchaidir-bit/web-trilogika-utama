@@ -90,3 +90,29 @@ cd ~/public_html && php artisan up
 ## E. Setelah stabil (≥ 3 hari)
 
 Hapus `~/deploy-lama-*`, `~/deploy-gagal`, `~/deploy-baru`. Backup database tetap disimpan di luar server.
+
+---
+
+## Catatan rilis 2: PR #38–#51 (9 Desember 2026)
+
+Dijalankan 20:02, situs tertutup ±1 menit, 13 migrasi DONE (terlama 0,8 dtk), backfill pembayaran 1.419 pesanan / 861 baris.
+
+Pelajaran yang dipakai untuk rilis berikutnya:
+
+- **Vendor cukup dikirim selisihnya** bila `composer.lock` hanya menambah paket: zip `vendor/autoload.php`, `vendor/composer/` dan
+  folder paket baru. Di server: `cp -a ~/public_html/vendor ~/deploy-baru/vendor`, lalu `unzip -o` selisihnya. Syarat: md5
+  `vendor/composer/installed.php` di server sama dengan build lama (dicek sebelum mulai).
+- **Folder baru di akar** (mis. `lang/`) dipindah ke `public_html` di jendela; rollback menghapusnya.
+- **Isi server yang tidak ada di Git** (`database/seeders/backup`) disalin ke folder baru sebelum tukar. Cek dengan `comm -23` daftar
+  file lama vs baru; hasil kosong = aman.
+- **Jendela dimulai di menit berakhiran 1** (cron `payments:sync-pending` jalan tiap menit kelipatan 10 dan tidak mengenal mode
+  pemeliharaan). Perintah tukar menolak jalan di menit lain.
+- **Cek `crontab -l` setiap rilis.** Baris `payments:sync-pending` yang dipasang 7 Desember ternyata hilang dan baru terpasang lagi
+  9 Desember. Cron yang wajib ada: `payments:sync-pending` (*/10), `audit:prune-auth` (02:10), `activitylog:clean` (02:20),
+  `auth:clear-resets invites` (02:30).
+- **Uji SMTP sebelum rilis** (`Mail::raw` lewat tinker). Akun `support@trilogikaedutama.id` di `.env` ternyata belum pernah dibuat,
+  sehingga email Lupa Password tidak pernah terkirim sampai 9 Desember.
+- **Registrasi Debugbar di `config/app.php`** masih ada di `main`; paket harus dibangun dari cabang yang sudah membuangnya
+  (`grep -ci debugbar config/app.php` = 0).
+- **Backfill pembayaran**: 73 pesanan "dulunya DP" (kelompok A 48 / Rp 93,1 jt nominal = DP program; kelompok C 25 / Rp 11,8 jt
+  sekali bayar) masuk antrean Perlu Rekonsiliasi dan harus dicocokkan dengan rekap keuangan.
