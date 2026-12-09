@@ -27,6 +27,8 @@
 @endsection
 
 @section('content')
+    {{-- Peringatan sesudah aksi (mis. pesanan dibatalkan padahal sudah menerima uang) tidak boleh hilang seperti toast --}}
+    @include('pesan_program.partials.flash-pembayaran')
     <div class="row justify-content-center">
         <div class="col-md-12">
             <div class="card">

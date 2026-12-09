@@ -4,36 +4,33 @@ namespace App\Http\Controllers;
 
 use App\Actions\Alumni\PromoteToAlumni;
 use App\DataTables\PesanProgramDataTable;
+use App\Exceptions\PembayaranDitolak;
 use App\Exports\PesanProgramExport;
+use App\Http\Controllers\Concerns\MenanganiPembayaranDitolak;
+use App\Http\Requests\Pembayaran\UbahStatusPesananRequest;
+use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\Peserta;
 use App\Services\Payment\MidtransPaymentService;
+use App\Services\Payment\PanelPembayaran;
+use App\Services\Payment\PembayaranService;
+use App\Support\Rupiah;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
-use Midtrans\Transaction;
 use App\Support\AuditLog;
+use Throwable;
 
 class PesanProgramController extends Controller
 {
+    use MenanganiPembayaranDitolak;
+
     /**
      * Category ID for Webinar programs.
      * Used to filter PBK vs Webinar registrations.
      */
     const WEBINAR_CATEGORY_ID = PesanProgramDataTable::WEBINAR_CATEGORY_ID;
-
-    /**
-     * Status pesanan yang boleh diset admin lewat form edit. Sama dengan status yang
-     * dikenal MidtransPaymentService: menunggu bayar (process_*), lunas (paid_*), dibatalkan.
-     */
-    const STATUS_VALID = [
-        MidtransPaymentService::STATUS_PROCESS_DP,
-        MidtransPaymentService::STATUS_PROCESS_FULL,
-        MidtransPaymentService::STATUS_PAID_DP,
-        MidtransPaymentService::STATUS_PAID_FULL,
-        MidtransPaymentService::STATUS_CANCELED,
-    ];
 
     // Konfigurasi Midtrans di-set sekali di AppServiceProvider (config/midtrans.php)
 
@@ -88,8 +85,11 @@ class PesanProgramController extends Controller
 
         // Relasi program memuat program yang sudah dihapus (withTrashed); null hanya bila barisnya hilang.
         $program = $pesanProgram->program;
-        return view('pesan_program.show', compact(['pesanProgram', 'program', 'midtransStatus']));
-        // return json_encode($pesanProgram);
+
+        // Panel Pembayaran dibangun SETELAH sinkron Midtrans di atas: sinkron bisa baru saja mencatat pembayaran.
+        $panel = PanelPembayaran::untuk($pesanProgram);
+
+        return view('pesan_program.show', compact(['pesanProgram', 'program', 'midtransStatus', 'panel']));
     }
 
     /**
@@ -106,56 +106,101 @@ class PesanProgramController extends Controller
             $status = MidtransPaymentService::PAYMENT_TYPE_FREE;
         } else {
             try {
-                $transaction = Transaction::status($pesanProgram->order_id);
-                $status = $transaction->transaction_status;
-                // dd($transaction);
-            } catch (\Exception $e) {
+                // fetchStatus: null bila transaksi belum ada di Midtrans (404); error jaringan/otentikasi dilempar.
+                $transaction = app(MidtransPaymentService::class)->fetchStatus((string) $pesanProgram->order_id);
+                $status = $transaction->transaction_status ?? 'not found';
+            } catch (Throwable $e) {
                 $status = 'not found';
             }
         }
 
-        // dd($transaction->transaction_status);
+        $panel = PanelPembayaran::untuk($pesanProgram);
 
-        return view('pesan_program.edit', compact(['pesanProgram', 'status']));
+        return view('pesan_program.edit', compact(['pesanProgram', 'status', 'panel']));
     }
 
     /**
-     * Update the specified resource in storage.
+     * Tombol status di halaman edit: Paid DP, Paid Full, Canceled.
+     *
+     * Status pesanan TIDAK lagi diketik bebas. Paid DP dan Paid Full MENCATAT PEMBAYARAN (nominal, tanggal, metode wajib;
+     * kwitansi, bukti, catatan opsional) lewat PembayaranService, dan status paid_dp/paid_full lalu diturunkan dari total
+     * yang sudah dibayar (nominal sebagian = tetap paid_dp). Paid Full pada pesanan yang sudah menerima DP dicatat sebagai
+     * pelunasan. Canceled hanya membatalkan pesanan; pembayaran yang sudah masuk TIDAK dihapus (uang dikembalikan lewat
+     * refund oleh super-admin). Kuota promo/referral tetap dihitung sekali oleh PesanProgramObserver saat pesanan lunas.
      */
-    public function update(Request $request, PesanProgram $pesanProgram)
+    public function update(UbahStatusPesananRequest $request, PesanProgram $pesanProgram, PembayaranService $pembayaran)
     {
-        // Validasi data: hanya status nyata yang dikenal sistem pembayaran
-        // (lihat MidtransPaymentService). Perubahan manual ke status lunas tetap
-        // memicu PesanProgramObserver (kuota promo/referral dihitung sekali).
-        $validatedData = $request->validate([
-            'status' => ['required', Rule::in(self::STATUS_VALID)],
-        ]);
+        $halamanEdit = route('admin.pesan-program.edit', $pesanProgram);
 
-        // Update status pendaftaran (status bukan $fillable, jadi forceFill)
-        $pesanProgram->forceFill($validatedData);
+        try {
+            if ($request->aksi() === UbahStatusPesananRequest::AKSI_CANCELED) {
+                $pembayaran->tandaiBatal($pesanProgram, $request->user());
 
-        // Ditandai lunas manual: isi tanggal lunas bila masih kosong (laporan/ekspor memakai paid_at).
-        // Tanggal dari Midtrans yang sudah ada tidak ditimpa.
-        if (in_array($validatedData['status'], MidtransPaymentService::PAID_STATUSES, true) && empty($pesanProgram->paid_at)) {
-            $pesanProgram->paid_at = now();
+                return $this->redirectSetelahBatal($pesanProgram);
+            }
+
+            $pesan = $this->catatDariTombol($request, $pesanProgram, $pembayaran);
+        } catch (PembayaranDitolak $e) {
+            return $this->tanggapiPenolakan($e, $halamanEdit, ['alasan' => 'alasan_anggap_lunas']);
         }
 
-        $pesanProgram->save();
-
-        // Sinkronisasi tags jika ada
-        // if ($request->tags) {
-        //     $tags = explode(',', $request->tags);
-        //     $tags = collect($tags)->unique()->values()->all();
-        //     $tagIds = [];
-        //     foreach ($tags as $tag) {
-        //         $tag = Tag::firstOrCreate(['name' => $tag]);
-        //         $tagIds[] = $tag->id;
-        //     }
-        //     $pesanProgram->tags()->sync($tagIds);
-        // }
-
-        return redirect()->route('admin.pesan-program.index')->with('success', 'Program berhasil diperbarui');
+        return redirect()->route('admin.pesan-program.index')->with('success', $pesan);
     }
+
+    /**
+     * Paid DP / Paid Full: catat pembayaran (dan, bila super-admin memintanya, tutup sisa sebagai potongan) dalam SATU
+     * transaksi, supaya gagal di tengah tidak meninggalkan pembayaran tercatat tanpa penutupan yang diminta. Berkas bukti
+     * yang sudah tersimpan dihapus bila transaksinya gagal.
+     */
+    private function catatDariTombol(UbahStatusPesananRequest $request, PesanProgram $pesanProgram, PembayaranService $pembayaran): string
+    {
+        $panel = PanelPembayaran::untuk($pesanProgram);
+        $jenis = $request->aksi() === UbahStatusPesananRequest::AKSI_PAID_DP
+            ? PembayaranPesanan::JENIS_DP
+            : $panel->jenisPaidFull();
+        $data = $request->dataPembayaran($jenis);
+        $anggapLunas = $request->anggapLunas();
+        $baris = null;
+
+        try {
+            DB::transaction(function () use ($pembayaran, $pesanProgram, $request, $data, $anggapLunas, &$baris) {
+                // Nominal boleh kosong hanya bila admin hanya menutup sisa sebagai potongan (validasi memastikan hal ini).
+                if ($data['nominal'] !== null) {
+                    $baris = $pembayaran->catat($pesanProgram, $data, $request->user());
+                }
+
+                if ($anggapLunas) {
+                    $pembayaran->anggapLunas($pesanProgram, $request->alasanAnggapLunas(), $request->user());
+                }
+            });
+        } catch (Throwable $e) {
+            if ($baris?->bukti_bayar !== null) {
+                Storage::disk('local')->delete($baris->bukti_bayar);
+            }
+
+            throw $e;
+        }
+
+        $pesan = $baris !== null
+            ? 'Pembayaran '.$baris->labelJenis().' '.Rupiah::format($baris->nominal).' berhasil dicatat.'
+            : 'Sisa tagihan dijadikan potongan.';
+
+        if ($baris !== null && $anggapLunas) {
+            $pesan .= ' Sisa tagihan dijadikan potongan.';
+        }
+
+        return $pesan.' Status pesanan: '.$pesanProgram->status.'. Sisa tagihan: '.Rupiah::format($pesanProgram->sisaTagihan()).'.';
+    }
+
+    /** Pesanan dibatalkan; bila sudah menerima uang, peringatan refund ikut tampil sebagai pesan sesudah aksi. */
+    private function redirectSetelahBatal(PesanProgram $pesanProgram)
+    {
+        $redirect = redirect()->route('admin.pesan-program.index')->with('success', 'Program berhasil diperbarui');
+        $peringatan = PanelPembayaran::teksPeringatanBatal((int) $pesanProgram->total_dibayar);
+
+        return $peringatan === null ? $redirect : $redirect->with('peringatan', $peringatan);
+    }
+
     public function destroy(PesanProgram $pesanProgram)
     {
         // Hanya super-admin yang boleh menghapus data pendaftaran

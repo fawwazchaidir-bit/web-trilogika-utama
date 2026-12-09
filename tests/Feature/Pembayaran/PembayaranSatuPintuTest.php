@@ -25,10 +25,6 @@ const KECUALIAN_SATU_PINTU = [
         'aturan' => ['status_lunas', 'ringkasan'],
         'alasan' => 'Pesanan BARU: total_tagihan diisi sekali saat pesanan dibuat; jalur pesanan gratis (Rp0) langsung paid_full + paid_at tanpa Midtrans dan tanpa baris pembayaran (total_tagihan 0).',
     ],
-    'app/Http/Controllers/PesanProgramController.php' => [
-        'aturan' => ['massal', 'ringkasan'],
-        'alasan' => 'SEMENTARA sampai tahap B: tombol status di halaman edit masih menulis status dan paid_at langsung. Dialihkan ke PembayaranService, lalu entri ini dihapus.',
-    ],
 ];
 
 /** Pintu itu sendiri. */
@@ -146,13 +142,23 @@ it('setiap kecualian masih benar-benar dipakai, supaya daftar tidak membusuk', f
     }
 });
 
-it('menjaga kecualian tetap sempit: tidak boleh bertambah dari dua berkas ini, dan MidtransPaymentService tidak termasuk', function () {
-    // Menghapus entri boleh (dan diharapkan: PesanProgramController di tahap B); menambah entri baru harus disengaja
-    // dengan mengubah tes ini juga, sehingga terlihat di review.
+it('menjaga kecualian tetap sempit: hanya CreateRegistration, dan MidtransPaymentService tidak termasuk', function () {
+    // Menghapus entri boleh; menambah entri baru harus disengaja dengan mengubah tes ini juga, sehingga terlihat di
+    // review. PesanProgramController sudah dialihkan ke PembayaranService (tombol status halaman edit) dan tidak boleh
+    // kembali menjadi kecualian.
     expect(array_diff(array_keys(KECUALIAN_SATU_PINTU), [
         'app/Actions/Checkout/CreateRegistration.php',
-        'app/Http/Controllers/PesanProgramController.php',
     ]))->toBe([]);
+
+    // Penulis baru di tahap B (controller dan Form Request pembayaran) harus bersih tanpa kecualian.
+    foreach ([
+        'app/Http/Controllers/PesanProgramController.php',
+        'app/Http/Controllers/Admin/PembayaranPesananController.php',
+        'app/Http/Controllers/CheckoutController.php',
+        'app/DataTables/PesanProgramDataTable.php',
+    ] as $berkas) {
+        expect(pelanggaranSatuPintu(file_get_contents(base_path($berkas))))->toBe([], "{$berkas} tidak boleh menulis status lunas/ringkasan pembayaran");
+    }
 
     // Jalur Midtrans harus bersih: status lunas hanya lewat PembayaranService::catatDariMidtrans
     $kode = file_get_contents(base_path('app/Services/Payment/MidtransPaymentService.php'));
