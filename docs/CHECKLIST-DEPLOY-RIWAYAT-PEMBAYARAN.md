@@ -97,7 +97,9 @@ maupun `doctrine/dbal`, dan nama indeks di bawah 64 karakter.
      catatan pembayaran ... tidak terhitung di omzet"; kartu Piutang DP menampilkan "N pesanan lama belum dimigrasi ... angkanya perkiraan".
      Beri tahu tim keuangan agar tidak memakai omzet dashboard sampai langkah 8 selesai.
 7. `php artisan pembayaran:backfill --dry-run` (**tidak menulis apa pun**; lihat bagian 4 untuk membaca hasilnya). **Kirim seluruh keluarannya
-   ke CEO dan tunggu persetujuan sebelum langkah 8.**
+   ke CEO dan tunggu persetujuan sebelum langkah 8.** Catat dua angka dari keluaran itu: **Perlu rekonsiliasi (N)** (menjadi antrean halaman
+   rekonsiliasi, bagian 6) dan **Status tidak cocok (N)**. Status pesanan yang tidak cocok **tidak diperbaiki otomatis oleh backfill**: tiap
+   pesanan di daftar itu perlu keputusan dan, bila memang lunas, **Koreksi** manual oleh super-admin (bagian 4 butir 3 dan bagian 11 butir 4).
 8. `php artisan pembayaran:backfill` (sungguhan). Aman diulang: hanya pesanan ber-`total_tagihan` NULL yang diproses dan pesanan yang
    sudah punya baris tidak dibuatkan baris lagi. Keluaran akhir harus sama dengan dry-run. Bila ada baris `gagal` (kode keluar bukan 0),
    jalankan ulang; yang sudah selesai dilewati.
@@ -140,7 +142,8 @@ gagal terkirim selama jendela deploy.
    mengikuti uang begitu ada pembayaran nyata di atasnya (catat, koreksi, refund, void, Midtrans). Untuk pesanan `paid_dp` yang tagihannya
    sama dengan DP, sisanya 0 sehingga **tombol "Anggap lunas" dan pencatatan pelunasan tidak berlaku** (ditolak: tidak ada sisa). Bila
    sudah dipastikan memang lunas, super-admin memakai **Koreksi** pada baris migrasinya (nominal sama, alasan wajib): itu tindakan
-   eksplisit, jadi statusnya ikut menjadi `paid_full`.
+   eksplisit, jadi statusnya ikut menjadi `paid_full`, dan `paid_at` serta `lunas_at` mengikuti **tanggal koreksi** (pesanan itu pindah
+   ke bulan tanggal koreksi di hitungan "Lunas"; isi tanggal koreksi dengan tanggal uang sebenarnya diterima).
 4. Baris "Pesanan yang sudah punya total_tagihan ... (dilewati)": pesanan baru atau yang sudah dimigrasikan otomatis.
 
 Bandingkan **Total nominal baris** kategori Lunas/DP dengan perkiraan Anda sendiri sebelum mengirimnya ke CEO.
@@ -267,3 +270,52 @@ log, backfill idempoten dan `--dry-run` tidak menulis, webhook ganda tetap satu 
 
 **Belum diuji:** MySQL 5.7/8.0 asli (yang diuji MariaDB), hak akses database yang lebih sempit dari yang tercantum di bagian 1, dan data produksi
 sungguhan; **`--dry-run` pada produksi adalah gerbang terakhirnya**, itu sebabnya hasilnya wajib diperiksa sebelum backfill.
+
+---
+
+## 11. Keputusan kebijakan yang masih terbuka (minta CEO memutuskan sebelum produksi)
+
+Bukan cacat kode: perilaku di bawah konsisten dengan prinsip "status diturunkan dari uang" dan sudah dijaga tes, tetapi keputusan
+bisnisnya belum dikunci. Bila perilaku sekarang disetujui, cukup catat persetujuannya di sini.
+
+1. **Pesanan Canceled yang ternyata dibayar lewat Midtrans.** Settlement untuk pesanan Canceled hanya dilaporkan (`needs_review`, event
+   **Uang Midtrans perlu ditinjau**, tanpa baris pembayaran dan tanpa mengubah status). **Belum ada aksi "buka kembali" pesanan Canceled
+   maupun "catat uang Midtrans untuk pesanan Canceled"**; prosedur manualnya di bagian 9. Putuskan: perlukah aksi super-admin untuk itu?
+2. **Omzet basis kas tetap menghitung pembayaran pesanan Canceled dan pesanan yang dihapus lunak.** Uang hanya keluar dari omzet lewat
+   refund atau void (bagian 7). Putuskan: tetap kas murni, atau pesanan terhapus dikecualikan dari omzet?
+3. **Refund sebagian pada pesanan lunas menurunkan status ke `paid_dp`** dan menambah Piutang DP walau tidak ada piutang sungguhan bila
+   refund-nya potongan harga. Dimitigasi peringatan di form refund, pesan sesudah refund, dan jalan keluar **Anggap lunas** (bagian 7).
+   Putuskan: cukup begitu, atau refund sebagian tidak boleh menurunkan status?
+4. **Koreksi eksplisit pada pesanan lama yang statusnya tidak cocok** menaikkan status (mis. `paid_dp` menjadi `paid_full`) dan memindahkan
+   `paid_at`/`lunas_at` ke tanggal koreksi; backfill, hitung ulang, dan Konfirmasi tidak melakukannya (bagian 4 butir 3). Putuskan: setujui,
+   atau `paid_at` lama harus dipertahankan.
+5. **Uang Midtrans yang datang setelah pesanan dilunasi manual, Canceled, atau di-refund penuh hanya dilaporkan di Log Aktivitas**, tanpa
+   antrean di tampilan (bagian 9). Aman (tidak ada hitung ganda dan tidak hilang diam-diam), tetapi staf harus mencarinya di log. Usulan
+   tindak lanjut: daftar event terbuka itu di halaman pesanan atau dasbor.
+
+Sementara belum diputuskan: tim membaca bagian 9 dan memeriksa filter event **Uang Midtrans perlu ditinjau** tiap minggu.
+
+---
+
+## 12. Seeder impor data (hanya dev/staging; bukan bagian deploy produksi)
+
+`PesanProgramSeeder` dan `JsonDataSeeder` memulihkan `pesan_programs` dari backup JSON (berkas di `database/seeders/backup/`, tidak ikut Git).
+Backup itu tidak membawa riwayat pembayaran, dan `JsonDataSeeder` malah mengosongkan `pembayaran_pesanan`. Karena itu kedua seeder
+**membuang kolom ringkasan** (`total_tagihan`, `total_dibayar`, `lunas_at`) dari baris yang dipulihkan: pesanan dianggap "lama" dan
+`pembayaran:backfill` yang membangun riwayat dan ringkasannya. Status, harga, dan `paid_at` dipulihkan apa adanya.
+
+Sesudah seeding: `php artisan pembayaran:backfill --dry-run`, lalu `php artisan pembayaran:backfill` (urutan dan cara membaca keluarannya seperti
+bagian 2 dan 4). Tanpa langkah ini pesanan lunas tidak masuk omzet dan dasbor menampilkan peringatan "pesanan lunas belum punya catatan
+pembayaran". **Jangan menjalankan kedua seeder di produksi**: `JsonDataSeeder` mengosongkan `pesan_programs` dan `pembayaran_pesanan`.
+
+---
+
+## 13. Penjaga "satu pintu tulis" di log aplikasi
+
+Selain pemindai di tes, `PesanProgramObserver` mencatat peringatan **"Penulisan ringkasan pembayaran pesanan di luar PembayaranService (satu
+pintu tulis dilanggar)"** di log aplikasi (`storage/logs`) bila kode aplikasi menulis status lunas, `paid_at`, `total_dibayar`, `lunas_at`,
+atau `total_tagihan` pada pesanan tanpa lewat `PembayaranService`; konteksnya memuat `pesan_program_id`, kolom, dan berkas:baris penulisnya.
+Penulisan tetap berjalan (penjaga tidak menolak), jadi peringatan ini **tidak mengubah hasil**, tetapi artinya ada kode baru yang melangkahi
+buku pembayaran: laporkan ke developer dan periksa pesanan itu (panel Pembayaran: total dibayar harus sama dengan jumlah riwayatnya). Batas: hanya
+penulisan lewat instance model; query massal dan `DB::table()` tidak terlihat (itu dijaga pemindai di tes). Selama deploy normal peringatan ini
+tidak boleh muncul sama sekali.
