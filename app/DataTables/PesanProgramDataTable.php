@@ -168,8 +168,11 @@ class PesanProgramDataTable
                 if (auth()->user()->hasRole('super-admin')) {
                     // Pesanan yang sudah menerima uang: peringatan (uang tetap di omzet, refund dulu) ikut ke dialog konfirmasi.
                     $peringatanHapus = PanelPembayaran::teksPeringatanHapus((int) $row->total_dibayar);
-                    $atributPeringatan = $peringatanHapus === null ? '' : ' data-peringatan-hapus="'.e($peringatanHapus).'"';
-                    $button .= '<a href="#" class="btn icon btn-danger" data-hapus-id="'.$row->id.'"'.$atributPeringatan.' onclick="deletePost('.$row->id.')"><i class="bi bi-trash"></i></a>';
+                    // Pesanan tanpa uang: HTML tombol tetap persis seperti semula.
+                    $atributPeringatan = $peringatanHapus === null
+                        ? ''
+                        : ' data-hapus-id="'.$row->id.'" data-peringatan-hapus="'.e($peringatanHapus).'"';
+                    $button .= '<a href="#" class="btn icon btn-danger"'.$atributPeringatan.' onclick="deletePost('.$row->id.')"><i class="bi bi-trash"></i></a>';
                 }
 
                 $button .= '<a href="#" class="btn icon btn-info export-to-peserta" data-id="'.$row->id.'" title="Export to Peserta"><i class="bi bi-person-plus"></i></a>';
