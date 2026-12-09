@@ -235,7 +235,10 @@
                                     <div class="card-body px-4 py-4-5">
                                         <h6 class="text-muted font-semibold">Rata-rata nilai transaksi</h6>
                                         <h4 class="font-extrabold mb-1 kartu-nominal">Rp {{ number_format($metrik['omzet']['rata_rata'], 0, ',', '.') }}</h4>
-                                        <small class="text-muted">{{ $rentang['label'] }}</small>
+                                        <small class="text-muted d-block">{{ $rentang['label'] }}</small>
+                                        {{-- Beda dengan kartu "Transaksi lunas" (menghitung pesanan menurut status dan paid_at): satu pesanan DP lalu
+                                             pelunasan menjadi dua pembayaran di sini, jadi angka ini bukan omzet dibagi jumlah pesanan lunas. --}}
+                                        <small class="text-muted d-block">omzet dibagi jumlah pembayaran masuk (DP dan pelunasan dihitung terpisah)</small>
                                     </div>
                                 </div>
                             </div>

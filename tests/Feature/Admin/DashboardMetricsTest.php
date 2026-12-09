@@ -205,6 +205,8 @@ test('D3: admin biasa tidak melihat kartu omzet dan rata-rata, tetapi melihat Pi
     $super = dbmDashboard($this->superAdmin)->assertOk();
     $super->assertSee('Omzet bulan ini', false)
         ->assertSee('Rata-rata nilai transaksi', false)
+        // Teks bantu: rata-rata dibagi per pembayaran masuk (DP dan pelunasan terpisah), tidak sama dengan kartu Transaksi lunas
+        ->assertSee('omzet dibagi jumlah pembayaran masuk', false)
         ->assertSee('Piutang DP', false)
         ->assertSee('Rp 1.734.567', false)
         ->assertSee('Rp 867.284', false)
