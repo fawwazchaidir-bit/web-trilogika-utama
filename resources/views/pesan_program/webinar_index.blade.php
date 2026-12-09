@@ -301,25 +301,28 @@
             var tombol = document.querySelector('[data-hapus-id="' + postId + '"]');
             var peringatan = tombol ? tombol.getAttribute('data-peringatan-hapus') : null;
             var pesan = 'Apakah Anda yakin ingin menghapus posting ini?' + (peringatan ? '\n\n' + peringatan : '');
-            if (confirm(pesan)) {
-                fetch('/admin/pesan-program/' + postId, {
-                    method: 'DELETE',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
-                    },
+            if (!confirm(pesan)) return;
+
+            // redirect: 'manual': balasan DELETE adalah redirect yang membawa flash (sukses dan peringatan "uang tetap di
+            // omzet"). Bila fetch mengikutinya, GET daftar menghabiskan flash itu dan muat ulang di bawah tidak
+            // menampilkannya. Muat ulang menunggu respons agar penghapusan pasti sudah diproses server.
+            fetch('/admin/pesan-program/' + postId, {
+                method: 'DELETE',
+                redirect: 'manual',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                },
+            })
+                .then(function (response) {
+                    if (!response.ok && response.type !== 'opaqueredirect') {
+                        console.error('Terjadi kesalahan:', response.statusText);
+                    }
+                    location.reload();
                 })
-                    .then(response => {
-                        if (response.ok) {
-                            console.log(response);
-                        } else {
-                            console.error('Terjadi kesalahan:', response.statusText);
-                        }
-                    })
-                    .catch(error => {
-                        console.error(error);
-                    });
-            }
-            location.reload();
+                .catch(function (error) {
+                    console.error(error);
+                    location.reload();
+                });
         }
     </script>
 @endsection

@@ -171,6 +171,22 @@ it('konfirmasi hapus di halaman daftar PBK dan webinar menampilkan peringatan da
     expect($html)->toContain('data-peringatan-hapus')->and($html)->toContain('function deletePost');
 })->with(['admin.pesan-program.index', 'admin.pesan-webinar.index']);
 
+it('deletePost menunggu respons DELETE tanpa mengikuti redirect-nya, supaya flash peringatan/sukses sampai ke halaman yang dimuat ulang', function (string $rute) {
+    $html = $this->actingAs($this->superAdmin)->get(route($rute))->assertOk()->getContent();
+
+    expect(preg_match('/function deletePost\(postId\) \{(.*?)\n        \}\n/s', $html, $cocok))->toBe(1);
+    $badan = $cocok[1];
+
+    // Redirect balasan DELETE membawa flash; bila fetch mengikutinya, GET daftar menghabiskan flash itu dan muat ulang tidak
+    // menampilkan peringatan "uang tetap di omzet" maupun toast sukses.
+    expect($badan)->toContain("redirect: 'manual'")
+        // Batal di dialog konfirmasi tidak boleh memuat ulang halaman (dulu location.reload() berada di luar if)
+        ->and($badan)->toContain('if (!confirm(pesan)) return;')
+        // Muat ulang hanya sesudah respons diterima, tidak langsung sesudah fetch dikirim
+        ->and($badan)->not->toMatch('/location\.reload\(\);\s*$/')
+        ->and(substr_count($badan, 'location.reload()'))->toBe(2);
+})->with(['admin.pesan-program.index', 'admin.pesan-webinar.index']);
+
 it('admin biasa tidak bisa menghapus pesanan (ditolak dengan pesan), pesanan dan pembayaran utuh', function () {
     $pesanan = F::pesanan('DP');
     F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-11-20']), $this->admin);
