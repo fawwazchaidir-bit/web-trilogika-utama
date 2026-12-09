@@ -149,6 +149,16 @@ class PembayaranPesanan extends Model
         return $query->where($this->qualifyColumn('perlu_rekonsiliasi'), true);
     }
 
+    /**
+     * Daftar kerja halaman rekonsiliasi dan angka badge di menu: baris bertanda perlu_rekonsiliasi yang MASIH BERLAKU.
+     * Baris yang sudah di-void tidak ikut karena tidak bisa dikoreksi (service menolaknya) dan tidak lagi memengaruhi uang
+     * yang diterima, jadi tidak ada gunanya menahan daftar agar tidak pernah kosong. Satu definisi untuk semua pemakainya.
+     */
+    public function scopeMenungguRekonsiliasi(Builder $query): Builder
+    {
+        return $query->perluRekonsiliasi()->berlaku();
+    }
+
     /** Nominal bertanda: refund negatif, selain itu positif. Dasar omzet (basis kas) dan total_dibayar. */
     protected function nilaiBersih(): Attribute
     {

@@ -237,6 +237,25 @@ it('sheet Pembayaran menandai baris Midtrans dan baris migrasi yang perlu rekons
     expect($baris->firstWhere('Sumber', 'migrasi')['Perlu Rekonsiliasi'])->toBe('Ya');
 });
 
+it('kolom Perlu Rekonsiliasi di sheet Pembayaran sama dengan halaman rekonsiliasi: baris yang sudah di-void tidak dihitung', function () {
+    $pesanan = F::pesanan('DP', ['nama' => 'Ira Void']);
+    $bertanda = PembayaranPesanan::factory()->pelunasan(100000)->perluRekonsiliasi()
+        ->create(['pesan_program_id' => $pesanan->id, 'dibayar_at' => '2026-11-13 08:00:00']);
+    $void = PembayaranPesanan::factory()->pelunasan(200000)->perluRekonsiliasi()
+        ->create(['pesan_program_id' => $pesanan->id, 'dibayar_at' => '2026-11-14 08:00:00']);
+    F::layanan()->batalkan($void, 'Salah input', test()->superAdmin);
+
+    $sheet = eksBaca()['Pembayaran'];
+    $judul = array_shift($sheet);
+    $baris = collect($sheet)->map(fn ($b) => array_combine($judul, $b))->keyBy('Nominal');
+
+    expect($baris[100000]['Perlu Rekonsiliasi'])->toBe('Ya')
+        ->and($baris[200000]['Status'])->toBe('Dibatalkan')
+        ->and($baris[200000]['Perlu Rekonsiliasi'])->toBe('Tidak')
+        // jumlah baris "Ya" = yang tampil di halaman rekonsiliasi dan di badge menu
+        ->and($baris->where('Perlu Rekonsiliasi', 'Ya'))->toHaveCount(PembayaranPesanan::query()->menungguRekonsiliasi()->count());
+});
+
 it('sheet Pembayaran kosong tetap berjudul dan tidak error', function () {
     $hasil = eksBaca('2026-01-01', '2026-01-31');
 

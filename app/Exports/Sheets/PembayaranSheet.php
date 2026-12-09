@@ -94,7 +94,8 @@ class PembayaranSheet implements FromQuery, WithHeadings, WithMapping, WithStric
             'dicatat_oleh' => $b->pencatat?->name,
             'status' => $b->isVoid() ? 'Dibatalkan' : 'Berlaku',
             'alasan_batal' => $b->alasan_batal,
-            'perlu_rekonsiliasi' => $b->perlu_rekonsiliasi ? 'Ya' : 'Tidak',
+            // Sama dengan daftar di halaman rekonsiliasi (PembayaranPesanan::menungguRekonsiliasi): baris void tidak dihitung
+            'perlu_rekonsiliasi' => $b->perlu_rekonsiliasi && ! $b->isVoid() ? 'Ya' : 'Tidak',
             'nilai_omzet' => $b->isVoid() ? 0 : $b->nilai_bersih,
         ];
     }

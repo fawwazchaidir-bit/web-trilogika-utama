@@ -17,6 +17,7 @@ use App\Http\Controllers\PartnerController;
 use App\Http\Controllers\RobotsController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\Admin\PembayaranPesananController;
+use App\Http\Controllers\Admin\RekonsiliasiPembayaranController;
 use App\Http\Controllers\PesanProgramController;
 use App\Http\Controllers\PesertaController;
 use App\Http\Controllers\PortofolioController;
@@ -256,6 +257,10 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
         Route::post('pesan-program/{pesanProgram}/pembayaran/refund', [PembayaranPesananController::class, 'refund'])->name('pesan-program.pembayaran.refund');
         Route::post('pesan-program/{pesanProgram}/pembayaran/anggap-lunas', [PembayaranPesananController::class, 'anggapLunas'])->name('pesan-program.pembayaran.anggap-lunas');
         Route::post('pesan-program/{pesanProgram}/pembayaran/{pembayaran}/batalkan', [PembayaranPesananController::class, 'batalkan'])->name('pesan-program.pembayaran.batalkan');
+        // Rekonsiliasi hasil backfill (menu Pembayaran > Perlu Rekonsiliasi): konfirmasi atau koreksi tanggal/nominal
+        Route::get('pembayaran/rekonsiliasi', [RekonsiliasiPembayaranController::class, 'index'])->name('pembayaran.rekonsiliasi.index');
+        Route::post('pembayaran/rekonsiliasi/{pembayaran}/konfirmasi', [RekonsiliasiPembayaranController::class, 'konfirmasi'])->name('pembayaran.rekonsiliasi.konfirmasi');
+        Route::post('pembayaran/rekonsiliasi/{pembayaran}/koreksi', [RekonsiliasiPembayaranController::class, 'koreksi'])->name('pembayaran.rekonsiliasi.koreksi');
         Route::post('esertif/{id}/publish', [ESertifController::class, 'publish'])->name('esertif.publish');
         Route::post('sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
         Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->name('surat.publish');

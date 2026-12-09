@@ -247,6 +247,27 @@
                     </ul>
                 </li>
 
+                {{-- Pembayaran (Group): rekonsiliasi hasil backfill, hanya super-admin. Badge = jumlah baris yang menunggu. --}}
+                <li class="sidebar-item has-sub {{ $sidebarActive['pembayaran'] ? 'active open' : '' }}">
+                    <a href="#" class='sidebar-link {{ $sidebarActive['pembayaran'] ? 'active' : '' }}'>
+                        <i class="bi bi-cash-stack"></i>
+                        <span>Pembayaran</span>
+                        @if ($jumlahPerluRekonsiliasi > 0)
+                            <span class="badge bg-danger ms-2" data-badge-rekonsiliasi="grup">{{ $jumlahPerluRekonsiliasi }}</span>
+                        @endif
+                    </a>
+                    <ul class="submenu" style="{{ $sidebarActive['pembayaran'] ? 'display:block;' : '' }}">
+                        <li class="submenu-item {{ request()->is('admin/pembayaran/rekonsiliasi*') ? 'active' : '' }}">
+                            <a href="{{ route('admin.pembayaran.rekonsiliasi.index') }}">
+                                Perlu Rekonsiliasi
+                                @if ($jumlahPerluRekonsiliasi > 0)
+                                    <span class="badge bg-danger ms-1" data-badge-rekonsiliasi="menu">{{ $jumlahPerluRekonsiliasi }}</span>
+                                @endif
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+
                 {{-- Pages Feature (submenu) --}}
 
                 <li class="sidebar-item  has-sub {{ $sidebarActive['pagesSuperadmin'] ? 'active open' : '' }}">
