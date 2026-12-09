@@ -237,8 +237,10 @@
                                         <h4 class="font-extrabold mb-1 kartu-nominal">Rp {{ number_format($metrik['omzet']['rata_rata'], 0, ',', '.') }}</h4>
                                         <small class="text-muted d-block">{{ $rentang['label'] }}</small>
                                         {{-- Beda dengan kartu "Transaksi lunas" (menghitung pesanan menurut status dan paid_at): satu pesanan DP lalu
-                                             pelunasan menjadi dua pembayaran di sini, jadi angka ini bukan omzet dibagi jumlah pesanan lunas. --}}
-                                        <small class="text-muted d-block">omzet dibagi jumlah pembayaran masuk (DP dan pelunasan dihitung terpisah)</small>
+                                             pelunasan menjadi dua pembayaran di sini, jadi angka ini bukan omzet dibagi jumlah pesanan lunas.
+                                             Teks yang terlihat sengaja pendek: kalimat penuh membungkus tujuh baris pada 390 px (kartu dua kolom,
+                                             151 px) dan membuat kartu jauh lebih tinggi dari tetangganya; rinciannya ada di tooltip. --}}
+                                        <small class="text-muted d-block" title="Omzet dibagi jumlah pembayaran masuk. DP dan pelunasan dihitung terpisah, jadi angka ini bukan omzet dibagi jumlah pesanan lunas.">omzet / jumlah pembayaran masuk</small>
                                     </div>
                                 </div>
                             </div>

@@ -205,8 +205,12 @@ test('D3: admin biasa tidak melihat kartu omzet dan rata-rata, tetapi melihat Pi
     $super = dbmDashboard($this->superAdmin)->assertOk();
     $super->assertSee('Omzet bulan ini', false)
         ->assertSee('Rata-rata nilai transaksi', false)
-        // Teks bantu: rata-rata dibagi per pembayaran masuk (DP dan pelunasan terpisah), tidak sama dengan kartu Transaksi lunas
-        ->assertSee('omzet dibagi jumlah pembayaran masuk', false)
+        // Teks bantu singkat (pada 390 px kalimat panjang membungkus tujuh baris dan membuat kartu 69 px lebih tinggi dari tetangganya);
+        // rinciannya (DP dan pelunasan dihitung terpisah, bukan omzet dibagi pesanan lunas) pindah ke tooltip title. Tidak melonggarkan
+        // isi penjelasan: pembaginya tetap disebut, hanya tempatnya berbeda.
+        ->assertSee('>omzet / jumlah pembayaran masuk<', false)
+        ->assertDontSee('omzet dibagi jumlah pembayaran masuk (DP dan pelunasan dihitung terpisah)', false)
+        ->assertSee('title="Omzet dibagi jumlah pembayaran masuk. DP dan pelunasan dihitung terpisah, jadi angka ini bukan omzet dibagi jumlah pesanan lunas."', false)
         ->assertSee('Piutang DP', false)
         ->assertSee('Rp 1.734.567', false)
         ->assertSee('Rp 867.284', false)
