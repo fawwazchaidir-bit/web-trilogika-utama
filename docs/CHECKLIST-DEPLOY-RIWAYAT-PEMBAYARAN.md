@@ -193,7 +193,9 @@ Bandingkan **Total nominal baris** kategori Lunas/DP dengan perkiraan Anda sendi
 ## 6. Halaman rekonsiliasi: cara pakai (super-admin)
 
 Menu **Pembayaran > Perlu Rekonsiliasi** menampilkan baris hasil backfill yang tanggal atau nominalnya tidak pasti, beserta catatan alasannya,
-terurut dari tanggal bayar terlama (25 per halaman). Per baris:
+terurut dari tanggal bayar terlama (25 per halaman). Tiap pembayaran tampil sebagai satu **kartu**: nama peserta, program, dan Order ID
+ringkas (8 karakter pertama; ID lengkap muncul saat kursor diarahkan dan terbuka lewat tautan ke detail pesanan) di atas, lalu jenis,
+nominal, tanggal bayar, catatan, dan tombol aksi. Formulir aksi terbuka selebar kartu di bawah barisnya. Per baris:
 
 - **Konfirmasi**: tanggal dan nominal sudah benar; baris ditandai selesai, tidak ada angka yang berubah.
 - **Ubah tanggal/nominal**: isi nominal, tanggal bayar, dan **alasan (wajib)**. Total dibayar dan status pesanan dihitung ulang, omzet
