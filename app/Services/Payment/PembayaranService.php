@@ -613,13 +613,19 @@ class PembayaranService
      * Hitung ulang total_dibayar, status, paid_at, dan lunas_at dari baris pembayaran yang berlaku. SATU-SATUNYA tempat
      * (bersama jalur internal service ini) yang menulis keempatnya. Pesanan canceled tidak ditimpa statusnya; pesanan
      * gratis dan total_tagihan 0 dilewati.
+     *
+     * Ini sentuhan TANPA uang baru, jadi pesanan lama yang barisnya hanya hasil migrasi diperlakukan seperti backfill:
+     * hanya total_dibayar dan lunas_at yang dihitung, status dan paid_at dibiarkan. Tanpa itu, kategori "Status tidak
+     * cocok" di laporan backfill (mis. paid_dp yang tagihannya sama dengan DP) diam-diam naik menjadi paid_full, dan
+     * paid_at yang kosong terisi, hanya karena pesanannya tersentuh. Status baru mengikuti uang begitu ada pembayaran
+     * nyata (catat, koreksi, refund, void, Midtrans), yang memakai jalur penuh.
      */
     public function hitungUlang(PesanProgram $pesanan): PesanProgram
     {
         return $this->transaksi(function () use ($pesanan) {
             $locked = $this->kunci($pesanan);
             $this->siapkan($locked);
-            $this->terapkanHitungUlang($locked);
+            $this->terapkanHitungUlang($locked, jagaStatusMigrasi: true);
             $this->salin($locked, $pesanan);
 
             return $pesanan;
@@ -750,10 +756,20 @@ class PembayaranService
      * @param  Carbon|null  $lunasAtPaksa  hanya untuk "anggap lunas": tidak ada pembayaran yang membuat lunas, jadi
      *                                     saat lunas = saat sisa dijadikan potongan
      */
-    private function terapkanHitungUlang(PesanProgram $locked, ?Carbon $lunasAtPaksa = null): void
+    private function terapkanHitungUlang(PesanProgram $locked, ?Carbon $lunasAtPaksa = null, bool $jagaStatusMigrasi = false): void
     {
         $tagihan = (int) $locked->total_tagihan;
         $ringkas = $this->ringkasan($locked);
+
+        if ($jagaStatusMigrasi && $this->hanyaBarisMigrasi($locked)) {
+            // Sama persis dengan yang ditulis terapkanRencana: status dan paid_at pesanan lama bukan urusan hitung ulang.
+            $locked->forceFill([
+                'total_dibayar' => max(0, $ringkas->totalDibayar),
+                'lunas_at' => $ringkas->lunas() ? $ringkas->lunasAt : null,
+            ])->save();
+
+            return;
+        }
 
         if ($ringkas->totalDibayar < 0) {
             Log::warning('Total dibayar negatif setelah hitung ulang; dipakai 0', [
@@ -805,6 +821,15 @@ class PembayaranService
         }
 
         $locked->forceFill($perubahan)->save();
+    }
+
+    /** Pesanan punya baris yang berlaku, dan seluruhnya hasil migrasi (belum ada uang nyata yang dicatat di atasnya). */
+    private function hanyaBarisMigrasi(PesanProgram $locked): bool
+    {
+        $berlaku = PembayaranPesanan::query()->where('pesan_program_id', $locked->getKey())->berlaku();
+
+        return (clone $berlaku)->exists()
+            && ! (clone $berlaku)->where('sumber', '!=', PembayaranPesanan::SUMBER_MIGRASI)->exists();
     }
 
     private function ringkasan(PesanProgram $locked, ?int $kecualiId = null): RingkasanPembayaran

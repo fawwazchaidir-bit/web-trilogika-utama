@@ -387,4 +387,51 @@ it('menghasilkan data identik antara backfill dan sentuhan pertama oleh Pembayar
     'dp lalu full' => [['status' => 'paid_full', 'harga' => 500000, 'updated_at' => '2026-11-20 12:00:00']],
     'program hilang' => [['id_program' => 987654, 'status' => 'paid_full', 'harga' => 1200000]],
     'tanpa nominal' => [['status' => 'paid_full', 'harga' => 0]],
+    // Kategori "Status tidak cocok": backfill membiarkan status dan paid_at, jadi sentuhan pertama service juga harus
+    // membiarkannya (bukan menaikkan paid_dp ke paid_full atau mengisi paid_at yang kosong).
+    'dp sama dengan harga program' => [['status' => 'paid_dp', 'harga' => 1500000]],
+    'dp, program hilang' => [['id_program' => 987654, 'status' => 'paid_dp', 'harga' => 500000]],
+    'lunas, paid_at kosong' => [['status' => 'paid_full', 'harga' => 1500000, 'paid_at' => null]],
+    'status lama full' => [['status' => 'full', 'harga' => 1500000]],
+    'status lama dp' => [['status' => 'dp', 'harga' => 500000]],
 ]);
+
+it('sentuhan pertama pada pesanan lama dengan harga program 0 tidak menaikkan paid_dp menjadi paid_full', function () {
+    $program = Program::create(['title' => 'Program Harga Nol', 'harga' => 0, 'harga_dp' => 0, 'content' => 'x', 'status' => 'active']);
+    $lewatBackfill = F::lama(['id_program' => $program->id, 'status' => 'paid_dp', 'harga' => 500000]);
+    $lewatService = F::lama(['id_program' => $program->id, 'status' => 'paid_dp', 'harga' => 500000]);
+
+    F::layanan()->hitungUlang($lewatService);
+    jalankanBackfill();
+
+    foreach ([$lewatBackfill, $lewatService] as $p) {
+        expect($p->fresh()->status)->toBe('paid_dp')
+            ->and($p->fresh()->paid_at)->toBe('2026-10-05 10:00:00')
+            ->and($p->fresh()->total_dibayar)->toBe(500000);
+    }
+});
+
+it('hitung ulang tidak mengubah status pesanan lama yang hanya punya baris migrasi, juga setelah backfill', function () {
+    $lama = F::lama(['id_program' => 987654, 'status' => 'paid_dp', 'harga' => 500000]);
+    jalankanBackfill();
+
+    F::layanan()->hitungUlang($lama->fresh());
+    F::layanan()->hitungUlang($lama->fresh());
+
+    expect($lama->fresh()->status)->toBe('paid_dp')
+        ->and($lama->fresh()->total_dibayar)->toBe(500000)
+        ->and(F::log('pembayaran_status_diturunkan'))->toHaveCount(0);
+});
+
+it('status "tidak cocok" baru mengikuti uang lewat tindakan eksplisit: koreksi super-admin pada baris migrasi menaikkan paid_dp ke paid_full', function () {
+    $lama = F::lama(['id_program' => 987654, 'status' => 'paid_dp', 'harga' => 500000]);
+    jalankanBackfill();
+    F::layanan()->hitungUlang($lama->fresh());
+    expect($lama->fresh()->status)->toBe('paid_dp');
+
+    $baris = PembayaranPesanan::query()->where('pesan_program_id', $lama->id)->firstOrFail();
+    F::layanan()->koreksi($baris, 500000, '2026-10-05 10:00:00', 'Dikonfirmasi lunas oleh keuangan', F::superAdmin());
+
+    expect($lama->fresh()->status)->toBe('paid_full')
+        ->and($lama->fresh()->paid_at)->not->toBeNull();
+});

@@ -134,7 +134,13 @@ gagal terkirim selama jendela deploy.
 2. **Perlu rekonsiliasi (N pesanan)**: daftar ID, Order ID, Nama. Tiap pesanan menghasilkan satu baris bertanda, jadi N inilah
    yang nanti tampil di halaman Perlu Rekonsiliasi.
 3. **Status tidak cocok (N pesanan; status TIDAK diubah)**: pesanan lunas yang statusnya berbeda dari hitungan pembayaran (mis. `paid_dp`
-   padahal DP sama dengan tagihan). Tinjau manual; backfill tidak menyentuh status.
+   padahal DP sama dengan tagihan). Tinjau manual; backfill tidak menyentuh status. Pesanan di daftar ini **tetap dibiarkan** walau tersentuh
+   hitung ulang yang tidak membawa uang baru (sentuhan pertama sebelum backfill maupun sesudahnya): status dan `paid_at`-nya (termasuk yang
+   kosong, dan penulisan lama `dp`/`full`) tidak berubah, hanya `total_dibayar` dan `lunas_at` yang diisi, sama seperti backfill. Status baru
+   mengikuti uang begitu ada pembayaran nyata di atasnya (catat, koreksi, refund, void, Midtrans). Untuk pesanan `paid_dp` yang tagihannya
+   sama dengan DP, sisanya 0 sehingga **tombol "Anggap lunas" dan pencatatan pelunasan tidak berlaku** (ditolak: tidak ada sisa). Bila
+   sudah dipastikan memang lunas, super-admin memakai **Koreksi** pada baris migrasinya (nominal sama, alasan wajib): itu tindakan
+   eksplisit, jadi statusnya ikut menjadi `paid_full`.
 4. Baris "Pesanan yang sudah punya total_tagihan ... (dilewati)": pesanan baru atau yang sudah dimigrasikan otomatis.
 
 Bandingkan **Total nominal baris** kategori Lunas/DP dengan perkiraan Anda sendiri sebelum mengirimnya ke CEO.
