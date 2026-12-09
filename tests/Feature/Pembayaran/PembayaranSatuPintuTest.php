@@ -13,6 +13,13 @@ use Tests\Support\PembayaranFixtures as F;
  * daftar kecualian bernama di bawah. Daftar itu sengaja sempit dan setiap kecualian harus masih benar-benar dipakai:
  * begitu penulisnya dialihkan ke service, tes memaksa kecualiannya dihapus.
  *
+ * PEMINDAI INI JARING PENGAMAN, BUKAN JAMINAN. Ia membaca teks (regex pada kode tanpa komentar), jadi tidak bisa melihat
+ * penulisan lewat nama kolom/kelas yang dirakit di runtime, lewat variabel perantara, atau kode yang dimuat dinamis. Bentuk
+ * yang sudah diketahui lolos dan kini ditangkap (FQCN, relasi pembayaran(), alias variabel dari PembayaranPesanan::..., SQL
+ * mentah, index array, setAttribute, penulisan bersyarat) dikunci oleh dataset "mendeteksi penulis liar" di bawah. Bentuk
+ * baru yang ditemukan reviewer harus ditambahkan ke dataset itu bersama aturannya. Kepastian sesungguhnya datang dari
+ * review kode dan dari tes perilaku (PembayaranServiceTest, PembayaranMidtransTest).
+ *
  * Yang SENGAJA tidak dijaga di sini (dan alasannya):
  *  - status `canceled`: bukan status lunas dan tidak menyentuh uang. Penulisnya: MidtransPaymentService::markFailed
  *    (transaksi gagal/expire), RequestSnapToken (Snap gagal dibuat), DashboardMetrics::tandaiBatalMenggantung (massal,
@@ -36,20 +43,62 @@ function aturanSatuPintu(): array
 {
     $lunas = "(?:[\\w\\\\]*::)?STATUS_PAID_(?:FULL|DP)|['\"](?:paid_full|paid_dp|full|dp)['\"]";
     $kolom = 'paid_at|total_dibayar|lunas_at|total_tagihan';
+    $tulisRelasi = 'create|createMany|forceCreate|save|saveMany|saveQuietly|insert|insertOrIgnore|upsert|update|updateOrCreate|firstOrCreate|'
+        .'delete|forceDelete|truncate|increment|decrement|forceFill|fill|sync|attach';
 
     return [
-        // status lunas ditulis lewat array atau assignment
-        'status_lunas' => "/(?:['\"]status['\"]\\s*=>\\s*|->status\\s*=\\s*)(?:{$lunas})/",
-        // kolom ringkasan pembayaran ditulis (array, assignment, atau increment)
-        'ringkasan' => "/(?:['\"](?:{$kolom})['\"]\\s*=>(?!\\s*['\"](?:integer|int|datetime|date|timestamp)['\"])|->(?:{$kolom})\\s*(?:=(?!=)|\\+=|-=)|->(?:increment|decrement)\\(\\s*['\"](?:total_dibayar|total_tagihan)['\"])/",
+        // status lunas ditulis lewat array, assignment, setAttribute, index array, atau SQL mentah (nilainya boleh bersyarat)
+        'status_lunas' => "/(?:['\"]status['\"]\\s*=>[^,;\\]]*?(?:{$lunas})"
+            ."|->status\\s*=(?!=)[^;]*?(?:{$lunas})"
+            ."|->\\s*(?:setAttribute|offsetSet)\\(\\s*['\"]status['\"]\\s*,[^;]*?(?:{$lunas})"
+            ."|\\[\\s*['\"]status['\"]\\s*\\]\\s*=(?!=)[^;]*?(?:{$lunas})"
+            ."|\\bSET\\b[^;]*?\\bstatus\\s*=\\s*\\\\?['\"]?(?:paid_full|paid_dp|full|dp)\\b)/is",
+        // kolom ringkasan pembayaran ditulis (array, assignment, increment, setAttribute, index array, atau SQL mentah)
+        'ringkasan' => "/(?:['\"](?:{$kolom})['\"]\\s*=>(?!\\s*['\"](?:integer|int|datetime|date|timestamp)['\"])"
+            ."|->(?:{$kolom})\\s*(?:=(?!=)|\\+=|-=|\\*=|\\/=|\\.=|\\?\\?=|\\+\\+|--)"
+            ."|(?:\\+\\+|--)\\s*\\$\\w+\\s*->\\s*(?:{$kolom})\\b"
+            ."|->\\s*\\{\\s*['\"](?:{$kolom})['\"]\\s*\\}\\s*(?:=(?!=)|\\+=|-=|\\+\\+|--)"
+            ."|->\\s*(?:setAttribute|offsetSet)\\(\\s*['\"](?:{$kolom})['\"]"
+            ."|\\[\\s*['\"](?:{$kolom})['\"]\\s*\\]\\s*(?:=(?!=)|\\+=|-=|\\.=)"
+            ."|->(?:increment|decrement)(?:Each)?\\(\\s*(?:\\[\\s*)?['\"](?:total_dibayar|total_tagihan)['\"]"
+            ."|\\bUPDATE\\b[^;]*?\\bSET\\b[^;]*?\\b(?:{$kolom})\\s*=)/is",
         // pengisian massal dari variabel pada pesanan (status bisa ikut tanpa terlihat)
         'massal' => '/\\$(?:pesan\\w*|order\\w*|locked)\\s*->\\s*(?:forceFill|fill|update)\\(\\s*\\$/i',
         // baris pembayaran dibuat/diubah/dihapus di luar service
-        'tabel_pembayaran' => '/(?:new\\s+PembayaranPesanan\\b'
+        'tabel_pembayaran' => '/(?:new\\s+(?:\\\\?\\w+\\\\)*PembayaranPesanan\\b'
+            .'|(?:app|resolve)\\(\\s*(?:\\\\?\\w+\\\\)*PembayaranPesanan::class\\b'
             .'|PembayaranPesanan::(?:create|insert|upsert|updateOrCreate|firstOrCreate|forceCreate|destroy|truncate)\\b'
-            .'|PembayaranPesanan::query\\(\\)(?:(?!;).)*?->(?:update|delete|insert|forceDelete|truncate)\\('
-            .'|table\\(\\s*[\'"]pembayaran_pesanan[\'"]\\s*\\)(?:(?!;).)*?->(?:insert|update|delete|truncate|upsert)\\()/s',
+            .'|PembayaranPesanan::(?!factory\\b)\\w+\\((?:(?!;).)*?->(?:'.$tulisRelasi.')\\('
+            .'|->\\s*pembayaran\\s*\\(\\s*\\)(?:(?!;).)*?->(?:'.$tulisRelasi.')\\('
+            .'|table\\(\\s*[\'"]pembayaran_pesanan[\'"]\\s*\\)(?:(?!;).)*?->(?:insert|insertOrIgnore|update|delete|truncate|upsert|increment|decrement)\\('
+            .'|\\b(?:UPDATE|INSERT\\s+INTO|DELETE\\s+FROM|REPLACE\\s+INTO|TRUNCATE(?:\\s+TABLE)?|ALTER\\s+TABLE|DROP\\s+TABLE)\\s+`?pembayaran_pesanan\\b)/is',
     ];
+}
+
+/**
+ * Variabel perantara: $b = PembayaranPesanan::...; atau $b = $pesanan->pembayaran()...; atau foreach (... as $b) lalu
+ * $b->update(...) di tempat lain. Kedua bentuk itu lolos dari pola satu-rantai di atas.
+ */
+function penulisLewatAliasPembayaran(string $bersih): bool
+{
+    $tulis = 'update|delete|forceDelete|insert|upsert|truncate|save|saveQuietly|forceFill|fill|create|createMany|forceCreate|firstOrCreate|updateOrCreate|increment|decrement';
+    $alias = [];
+
+    if (preg_match_all('/(\\$\\w+)\\s*=(?!=)\\s*(?:(?:\\\\?\\w+\\\\)*PembayaranPesanan::(?!factory\\b)|\\$\\w+\\s*->\\s*pembayaran\\s*\\(\\s*\\))[^;]*;/s', $bersih, $cocok)) {
+        $alias = array_merge($alias, $cocok[1]);
+    }
+
+    if (preg_match_all('/foreach\\s*\\(\\s*(?:(?:\\\\?\\w+\\\\)*PembayaranPesanan::|\\$\\w+\\s*->\\s*pembayaran\\b)[^)]*?\\bas\\s+(?:\\$\\w+\\s*=>\\s*)?(\\$\\w+)/s', $bersih, $cocok)) {
+        $alias = array_merge($alias, $cocok[1]);
+    }
+
+    foreach (array_unique($alias) as $variabel) {
+        if (preg_match('/'.preg_quote($variabel, '/').'\\s*->\\s*(?:'.$tulis.')\\s*\\(/', $bersih) === 1) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /** Buang semua komentar (baris, blok, dan docblock) tetapi pertahankan nomor baris dan string. */
@@ -79,6 +128,10 @@ function pelanggaranSatuPintu(string $kode): array
         if (preg_match($pola, $bersih) === 1) {
             $dilanggar[] = $nama;
         }
+    }
+
+    if (! in_array('tabel_pembayaran', $dilanggar, true) && penulisLewatAliasPembayaran($bersih)) {
+        $dilanggar[] = 'tabel_pembayaran';
     }
 
     return $dilanggar;
@@ -189,6 +242,36 @@ it('mendeteksi penulis liar pada potongan kode buruk', function (string $kode, s
     'delete massal lewat query' => ['PembayaranPesanan::query()->delete();', 'tabel_pembayaran'],
     'insert lewat DB::table' => ["DB::table('pembayaran_pesanan')->insert([]);", 'tabel_pembayaran'],
     'delete lewat DB::table' => ["DB::table(\"pembayaran_pesanan\")->where('id', 1)->delete();", 'tabel_pembayaran'],
+    // Bentuk yang dulu lolos dari pemindai (bypass): kelas penuh, relasi, alias variabel, SQL mentah, index array, bersyarat
+    'new dengan nama kelas lengkap' => ['$b = new \\App\\Models\\PembayaranPesanan;', 'tabel_pembayaran'],
+    'new dengan namespace tanpa backslash awal' => ['$b = new App\\Models\\PembayaranPesanan();', 'tabel_pembayaran'],
+    'dibuat lewat container' => ['$b = app(\\App\\Models\\PembayaranPesanan::class); $b->forceFill([])->save();', 'tabel_pembayaran'],
+    'create lewat relasi' => ["\$pesanan->pembayaran()->create(['nominal' => 1]);", 'tabel_pembayaran'],
+    'update lewat relasi dengan scope' => ["\$pesanan->pembayaran()->berlaku()->update(['nominal' => 1]);", 'tabel_pembayaran'],
+    'delete lewat relasi' => ['$pesanan->pembayaran()->delete();', 'tabel_pembayaran'],
+    'update lewat where statis' => ["PembayaranPesanan::where('id', 1)->update(['nominal' => 1]);", 'tabel_pembayaran'],
+    'delete lewat find statis' => ['PembayaranPesanan::find(1)->delete();', 'tabel_pembayaran'],
+    'alias dari query lalu update' => ["\$q = PembayaranPesanan::query()->where('id', 1);\n\$q->update(['nominal' => 1]);", 'tabel_pembayaran'],
+    'alias dari find lalu save' => ["\$b = PembayaranPesanan::find(1);\n\$b->nominal = 9;\n\$b->save();", 'tabel_pembayaran'],
+    'alias dari relasi lalu delete' => ["\$semua = \$pesanan->pembayaran();\n\$semua->delete();", 'tabel_pembayaran'],
+    'foreach baris pembayaran lalu update' => ["foreach (PembayaranPesanan::query()->get() as \$b) {\n\$b->update(['nominal' => 1]);\n}", 'tabel_pembayaran'],
+    'SQL mentah update' => ["DB::statement('UPDATE pembayaran_pesanan SET nominal = 1');", 'tabel_pembayaran'],
+    'SQL mentah delete dengan backtick' => ["DB::statement('DELETE FROM `pembayaran_pesanan` WHERE id = 1');", 'tabel_pembayaran'],
+    'SQL mentah insert' => ["DB::insert('insert into pembayaran_pesanan (nominal) values (1)');", 'tabel_pembayaran'],
+    'increment lewat DB::table' => ["DB::table('pembayaran_pesanan')->where('id', 1)->increment('nominal', 5);", 'tabel_pembayaran'],
+    'index array total_dibayar' => ["\$data['total_dibayar'] = 5;", 'ringkasan'],
+    'index array paid_at' => ['$perubahan["paid_at"] = now();', 'ringkasan'],
+    'setAttribute total_tagihan' => ["\$p->setAttribute('total_tagihan', 0);", 'ringkasan'],
+    'properti bertanda kutip' => ["\$p->{'lunas_at'} = now();", 'ringkasan'],
+    'total_dibayar++' => ['$p->total_dibayar++;', 'ringkasan'],
+    'total_dibayar *=' => ['$p->total_dibayar *= 2;', 'ringkasan'],
+    'incrementEach' => ["\$q->incrementEach(['total_dibayar' => 5]);", 'ringkasan'],
+    'SQL mentah ringkasan' => ["DB::statement('UPDATE pesan_programs SET total_dibayar = 0, status = 1');", 'ringkasan'],
+    'status lunas bersyarat dalam array' => ["\$p->forceFill(['status' => \$ok ? 'paid_full' : 'process_full']);", 'status_lunas'],
+    'status lunas bersyarat assignment' => ["\$p->status = \$ok ? MidtransPaymentService::STATUS_PAID_FULL : 'canceled';", 'status_lunas'],
+    'status lunas lewat setAttribute' => ["\$p->setAttribute('status', 'paid_dp');", 'status_lunas'],
+    'status lunas lewat index array' => ["\$data['status'] = 'paid_full';", 'status_lunas'],
+    'status lunas lewat SQL mentah' => ["DB::statement(\"UPDATE pesan_programs SET status = 'paid_full' WHERE id = 1\");", 'status_lunas'],
 ]);
 
 it('tidak salah menuduh kode yang hanya membaca, berkomentar, atau menulis status non-lunas', function (string $kode) {
@@ -208,6 +291,19 @@ it('tidak salah menuduh kode yang hanya membaca, berkomentar, atau menulis statu
     'exists lewat DB::table' => ["DB::table('pembayaran_pesanan')->where('x', 1)->exists();"],
     'definisi cast kolom ringkasan' => ["protected \$casts = ['total_tagihan' => 'integer', 'total_dibayar' => 'integer', 'lunas_at' => 'datetime', 'paid_at' => 'date'];"],
     'model lain bernama status' => ["\$program->status = 'active'; \$response->status();"],
+    // Bentuk yang mirip penulisan tetapi hanya membaca atau menulis hal lain (jangan menuduh pemindai yang diperketat)
+    'alias pembayaran hanya dibaca' => ["\$q = PembayaranPesanan::query()->berlaku();\n\$total = \$q->sum('nominal');\n\$ada = \$q->exists();"],
+    'foreach pembayaran hanya membaca' => ["foreach (\$pesanan->pembayaran as \$b) {\n\$jumlah += \$b->nominal;\n}"],
+    'relasi pembayaran dibaca' => ["\$pesanan->pembayaran()->berlaku()->sum('nominal'); \$pesanan->pembayaran()->count();"],
+    'konstanta pembayaran di dalam query pesanan' => ["PesanProgram::query()->whereDoesntHave('pembayaran', fn (\$q) => \$q->where('sumber', PembayaranPesanan::SUMBER_MIDTRANS))->update(['catatan' => 'x']);"],
+    'factory pembayaran' => ['PembayaranPesanan::factory()->create();'],
+    'alias pesanan bukan pembayaran' => ["\$o = PesanProgram::query()->find(1);\n\$o->nama = 'x';\n\$o->save();"],
+    'SQL select pembayaran' => ["DB::select('select * from pembayaran_pesanan where id = 1');"],
+    'SQL update tabel lain' => ["DB::statement('UPDATE referral_codes SET kuota = 1');"],
+    'index array status non-lunas' => ["\$data['status'] = 'canceled';"],
+    'index array kolom lain' => ["\$data['nama'] = 'x'; \$x = \$data['total_dibayar'];"],
+    'perbandingan properti ringkasan' => ['if ($p->total_dibayar >= $p->total_tagihan && $p->lunas_at !== null) {}'],
+    'array status dengan kondisi canceled' => ["\$p->forceFill(['status' => \$batal ? 'canceled' : 'process_full']);"],
 ]);
 
 it('menolak penghapusan baris pembayaran lewat model', function () {
