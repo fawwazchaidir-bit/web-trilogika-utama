@@ -2,87 +2,54 @@
 
 namespace App\Exports;
 
-use App\Models\PesanProgram;
-use Carbon\Carbon;
-use Maatwebsite\Excel\Concerns\FromCollection;
-use Maatwebsite\Excel\Concerns\WithHeadings;
+use App\Exports\Sheets\PembayaranSheet;
+use App\Exports\Sheets\PendaftarSheet;
+use Illuminate\Support\Collection;
+use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 
-class PesanProgramExport implements FromCollection, WithHeadings
+/**
+ * Ekspor pendaftar (tombol Export di daftar PBK dan webinar). Satu berkas dengan dua sheet:
+ *  - "Pendaftar"  : pesanan yang dibuat pada rentang tanggal (kolom lama + ringkasan pembayaran di ujung);
+ *  - "Pembayaran" : satu baris per pembayaran yang DITERIMA pada rentang tanggal (dibayar_at), untuk rekap keuangan.
+ *
+ * Kelas ini tetap menjadi objek yang diunduh (kontrak lama: Excel::download(new PesanProgramExport(...))). collection()
+ * dan headings() dipertahankan untuk pembaca sheet Pendaftar (tes dan skrip lama); penulisan berkas memakai sheets().
+ */
+class PesanProgramExport implements WithMultipleSheets
 {
-    /**
-    * @return \Illuminate\Support\Collection
-    */
-
     protected $startDate;
+
     protected $endDate;
 
-    public function __construct($startDate, $endDate){
+    public function __construct($startDate, $endDate)
+    {
         $this->startDate = $startDate;
         $this->endDate = $endDate;
     }
 
-    public function collection()
-    {
-        $startDate = Carbon::parse($this->startDate)->startOfDay();
-        $endDate = Carbon::parse($this->endDate)->endOfDay();
-
-        return PesanProgram::with('program')
-        ->whereBetween('created_at', [$startDate, $endDate])
-        ->get()
-        ->map(function ($data) {
-            return [
-                'nama'=>$data->nama,
-                'email'=> $data->email,
-                'no_hp'=>$data->no_hp,
-                'program'=>$data->program?->title ?? '-',
-                'tempat_lahir'=>$data->tempat_lahir,
-                'tgl_lahir'=>$data->tgl_lahir,
-                'jenis_kelamin'=>$data->jenis_kelamin,
-                'profesi'=>$data->profesi,
-                'instansi'=>$data->instansi,
-                'pendidikan'=>$data->pendidikan,
-                'nama_sekolah'=>$data->nama_sekolah,
-                'harga'=>$data->harga,
-                'tanggal'=>$data->created_at,
-                'status'=>$data->status,
-                'alamat_ktp'=>$data->alamat_ktp,
-                'alamat_domisili'=>$data->alamat_domisili,
-                'created_at'=>$data->created_at,
-                // Kolom rekonsiliasi dengan laporan settlement Midtrans
-                'jenis_pembayaran'=>$data->payment_type ?? '-',
-                'biaya_layanan'=>$data->admin_fee ?? 0,
-                'total_bayar'=>$data->harga + ($data->admin_fee ?? 0),
-                'tanggal_lunas'=>$data->paid_at,
-                'order_id'=>$data->order_id,
-            ];
-    });
-    }
-
-    public function headings(): array
+    /** @return array<int, object> */
+    public function sheets(): array
     {
         return [
-            'Nama',
-            'Email',
-            'No HP',
-            'Program',
-            'Tempat Lahir',
-            'Tanggal Lahir',
-            'Jenis Kelamin',
-            'Profesi',
-            'Instansi',
-            'Pendidikan',
-            'Nama Sekolah',
-            'Harga',
-            'Tanggal',
-            'Status',
-            'Alamat KTP',
-            'Alamat Domisili',
-            'Created At',
-            'Jenis Pembayaran',
-            'Biaya Layanan',
-            'Total Bayar',
-            'Tanggal Lunas',
-            'Order ID',
+            $this->sheetPendaftar(),
+            new PembayaranSheet($this->startDate, $this->endDate),
         ];
+    }
+
+    public function sheetPendaftar(): PendaftarSheet
+    {
+        return new PendaftarSheet($this->startDate, $this->endDate);
+    }
+
+    /** Baris sheet Pendaftar sebagai array berkunci. */
+    public function collection(): Collection
+    {
+        return $this->sheetPendaftar()->collection();
+    }
+
+    /** Judul kolom sheet Pendaftar. */
+    public function headings(): array
+    {
+        return PendaftarSheet::HEADINGS;
     }
 }

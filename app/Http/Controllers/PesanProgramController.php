@@ -225,7 +225,13 @@ class PesanProgramController extends Controller
         $endDate = $validated['end_date'];
         $date = $startDate . '_' . $endDate;
 
-        AuditLog::record('export_data', null, ['jenis' => 'pendaftar-program', 'dari' => $startDate, 'sampai' => $endDate]);
+        AuditLog::record('export_data', null, [
+            'jenis' => 'pendaftar-program',
+            'dari' => $startDate,
+            'sampai' => $endDate,
+            // Berkas kini berisi riwayat pembayaran per transaksi (data keuangan), jadi log mencatat sheet yang diunduh
+            'sheet' => ['pendaftar', 'pembayaran'],
+        ]);
 
         return Excel::download(new PesanProgramExport($startDate, $endDate), 'pesan_program' . $date . '.xlsx');
     }
