@@ -184,6 +184,15 @@ class PembayaranPesanan extends Model
         return $this->jenis === self::JENIS_PELUNASAN && $this->sumber === self::SUMBER_MIGRASI;
     }
 
+    /**
+     * Frasa jenis di awal kalimat pesan: "Pembayaran DP", "Pembayaran Pelunasan", dan "Pembayaran Penuh" (label jenis penuh
+     * sudah memuat kata Pembayaran, jadi tidak diawali lagi: bukan "Pembayaran Pembayaran Penuh").
+     */
+    public function frasaPembayaran(): string
+    {
+        return $this->jenis === self::JENIS_PENUH ? $this->labelJenis() : 'Pembayaran '.$this->labelJenis();
+    }
+
     public function labelJenis(): string
     {
         return self::LABEL_JENIS[$this->jenis] ?? (string) $this->jenis;

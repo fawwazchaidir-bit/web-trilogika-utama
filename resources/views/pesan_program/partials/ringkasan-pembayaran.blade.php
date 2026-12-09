@@ -1,5 +1,7 @@
 {{--
-    Ringkasan tagihan satu pesanan: Total tagihan, Total dibayar, Sisa tagihan (merah bila masih ada).
+    Ringkasan tagihan satu pesanan: Total tagihan, Total dibayar, Sisa tagihan (merah bila masih ada dan pesanan masih
+    berjalan; netral dan berlabel "tidak ditagih" untuk pesanan canceled, karena sisa itu bukan piutang: Piutang DP dan
+    filter "Ada sisa tagihan" memang mengecualikan canceled).
     Variabel: $panel (App\Services\Payment\PanelPembayaran). Dipakai di halaman detail dan halaman edit.
 --}}
 @php($rp = fn ($nilai) => \App\Support\Rupiah::format($nilai))
@@ -18,8 +20,9 @@
     </div>
     <div class="col-12 col-md-4">
         <div class="border rounded p-2 h-100">
-            <div class="text-muted small">Sisa tagihan</div>
-            <div class="fw-bold {{ $panel->sisa() > 0 ? 'text-danger' : 'text-success' }}" data-sisa-tagihan>{{ $rp($panel->sisa()) }}</div>
+            @php($sisaBatal = $panel->batal() && $panel->sisa() > 0)
+            <div class="text-muted small">{{ $sisaBatal ? 'Sisa (batal, tidak ditagih)' : 'Sisa tagihan' }}</div>
+            <div class="fw-bold {{ $sisaBatal ? 'text-muted' : ($panel->sisa() > 0 ? 'text-danger' : 'text-success') }}" data-sisa-tagihan>{{ $rp($panel->sisa()) }}</div>
         </div>
     </div>
 </div>

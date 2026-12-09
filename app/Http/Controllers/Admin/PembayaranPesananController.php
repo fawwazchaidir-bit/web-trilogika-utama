@@ -55,7 +55,7 @@ class PembayaranPesananController extends Controller
         }
 
         return redirect($this->halamanDetail($pesanProgram))
-            ->with('success', 'Pembayaran '.$baris->labelJenis().' '.Rupiah::format($baris->nominal).' berhasil dicatat. '.$this->ringkasStatus($pesanProgram));
+            ->with('success', $baris->frasaPembayaran().' '.Rupiah::format($baris->nominal).' berhasil dicatat. '.$this->ringkasStatus($pesanProgram));
     }
 
     /** Void satu pembayaran. Baris tetap ada (dicoret) dengan alasan dan pembatalnya. */
@@ -73,7 +73,7 @@ class PembayaranPesananController extends Controller
         $pesanProgram->refresh();
 
         return redirect($this->halamanDetail($pesanProgram))
-            ->with('success', 'Pembayaran '.$pembayaran->labelJenis().' '.Rupiah::format($pembayaran->nominal).' dibatalkan (baris tetap tercatat di riwayat). '.$this->ringkasStatus($pesanProgram));
+            ->with('success', $pembayaran->frasaPembayaran().' '.Rupiah::format($pembayaran->nominal).' dibatalkan (baris tetap tercatat di riwayat). '.$this->ringkasStatus($pesanProgram));
     }
 
     /** Refund: uang dikembalikan ke peserta; mengurangi total dibayar dan omzet pada tanggal refund. */

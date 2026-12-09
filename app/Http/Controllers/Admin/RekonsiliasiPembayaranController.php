@@ -61,7 +61,7 @@ class RekonsiliasiPembayaranController extends Controller
         }
 
         return redirect()->route('admin.pembayaran.rekonsiliasi.index')
-            ->with('success', 'Pembayaran '.$this->ringkas($pembayaran).' ('.Rupiah::format($pembayaran->nominal).', '
+            ->with('success', $this->ringkas($pembayaran).' ('.Rupiah::format($pembayaran->nominal).', '
                 .$pembayaran->dibayar_at->translatedFormat('d M Y').') dikonfirmasi: tanggal dan nominal sudah benar.');
     }
 
@@ -75,7 +75,7 @@ class RekonsiliasiPembayaranController extends Controller
         }
 
         return redirect()->route('admin.pembayaran.rekonsiliasi.index')
-            ->with('success', 'Pembayaran '.$this->ringkas($pembayaran).' dikoreksi menjadi '.Rupiah::format($pembayaran->nominal)
+            ->with('success', $this->ringkas($pembayaran).' dikoreksi menjadi '.Rupiah::format($pembayaran->nominal)
                 .' pada '.$pembayaran->dibayar_at->translatedFormat('d M Y').'. Perubahan tercatat di Log Aktivitas.');
     }
 
@@ -99,13 +99,13 @@ class RekonsiliasiPembayaranController extends Controller
                 .', potongan harga tidak berubah. Tercatat di Log Aktivitas.');
     }
 
-    /** "Pelunasan pesanan ORD-123" untuk pesan sukses. */
+    /** "Pembayaran Pelunasan pesanan ORD-123" untuk pesan sukses. */
     private function ringkas(PembayaranPesanan $pembayaran): string
     {
         // Relasi dimuat eksplisit karena lazy loading dilarang di luar produksi; withTrashed pada relasinya menjamin
         // pesanan yang sudah dihapus tetap ditemukan.
         $pembayaran->unsetRelation('pesanan')->load('pesanan:id,order_id');
 
-        return $pembayaran->labelJenis().' pesanan '.($pembayaran->pesanan?->order_id ?? '-');
+        return $pembayaran->frasaPembayaran().' pesanan '.($pembayaran->pesanan?->order_id ?? '-');
     }
 }

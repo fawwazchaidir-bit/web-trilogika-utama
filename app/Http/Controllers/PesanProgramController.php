@@ -182,7 +182,7 @@ class PesanProgramController extends Controller
         }
 
         $pesan = $baris !== null
-            ? 'Pembayaran '.$baris->labelJenis().' '.Rupiah::format($baris->nominal).' berhasil dicatat.'
+            ? $baris->frasaPembayaran().' '.Rupiah::format($baris->nominal).' berhasil dicatat.'
             : 'Sisa tagihan dijadikan potongan.';
 
         if ($baris !== null && $anggapLunas) {
