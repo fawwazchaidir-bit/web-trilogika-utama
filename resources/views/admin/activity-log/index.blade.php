@@ -56,7 +56,7 @@
                             <select id="f-event" class="form-select form-select-sm">
                                 <option value="">Semua</option>
                                 @foreach ($events as $event)
-                                    <option value="{{ $event }}">{{ $event }}</option>
+                                    <option value="{{ $event }}">{{ $eventLabel[$event] ?? $event }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -115,6 +115,13 @@
     <script src="https://cdn.datatables.net/1.10.16/js/jquery.dataTables.min.js"></script>
     <script src="{{ asset('mazer') }}/assets/extensions/datatables.net-bs5/js/dataTables.bootstrap5.min.js"></script>
     <script>
+        // Label terbaca per event (hanya tampilan; nilai dan filter tetap memakai kunci event)
+        var EVENT_LABEL = @json($eventLabel);
+
+        function labelEvent(event) {
+            return Object.prototype.hasOwnProperty.call(EVENT_LABEL, event) ? EVENT_LABEL[event] : event;
+        }
+
         $(document).ready(function () {
             var table = $('#tbl_log').DataTable({
                 processing: true,
@@ -135,7 +142,14 @@
                     { data: 'created_at', name: 'created_at' },
                     { data: 'pelaku', orderable: false, searchable: false },
                     { data: 'jenis', name: 'log_name' },
-                    { data: 'event', name: 'event' },
+                    {
+                        data: 'event', name: 'event',
+                        // textContent lewat jQuery .text(): nama event tidak boleh ditafsirkan sebagai HTML; kunci aslinya tetap di tooltip
+                        render: function (data, type) {
+                            if (type !== 'display') { return data; }
+                            return $('<span>').text(labelEvent(data)).attr('title', data).prop('outerHTML');
+                        }
+                    },
                     { data: 'objek', orderable: false, searchable: false },
                     { data: 'ip_address', name: 'ip_address', defaultContent: '-' },
                     {
@@ -174,7 +188,7 @@
                 delete rest.attributes;
 
                 // textContent (bukan html): isi log bisa memuat teks yang dikirim pengguna
-                $('#detail-event').text(detail.event || '-');
+                $('#detail-event').text(detail.event ? labelEvent(detail.event) + ' (' + detail.event + ')' : '-');
                 $('#detail-ua').text(detail.user_agent || '-');
                 $('#detail-old').text(pretty(props.old));
                 $('#detail-new').text(pretty(props.attributes));
