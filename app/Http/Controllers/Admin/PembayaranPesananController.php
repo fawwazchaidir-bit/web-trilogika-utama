@@ -11,6 +11,7 @@ use App\Http\Requests\Pembayaran\CatatPembayaranRequest;
 use App\Http\Requests\Pembayaran\CatatRefundRequest;
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
+use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PembayaranService;
 use App\Support\Rupiah;
 use Illuminate\Http\RedirectResponse;
@@ -78,6 +79,8 @@ class PembayaranPesananController extends Controller
     /** Refund: uang dikembalikan ke peserta; mengurangi total dibayar dan omzet pada tanggal refund. */
     public function refund(CatatRefundRequest $request, PesanProgram $pesanProgram): RedirectResponse
     {
+        $statusSebelumnya = (string) $pesanProgram->status;
+
         try {
             $baris = $this->pembayaran->catatRefund($pesanProgram, $request->nominal(), $request->alasan(), $request->user(), $request->dataTambahan());
         } catch (PembayaranDitolak $e) {
@@ -85,7 +88,7 @@ class PembayaranPesananController extends Controller
         }
 
         return redirect($this->halamanDetail($pesanProgram))
-            ->with('success', 'Refund '.Rupiah::format($baris->nominal).' berhasil dicatat. '.$this->ringkasStatus($pesanProgram));
+            ->with('success', 'Refund '.Rupiah::format($baris->nominal).' berhasil dicatat. '.$this->ringkasStatus($pesanProgram).$this->catatanSetelahRefund($pesanProgram, $statusSebelumnya));
     }
 
     /** Sisa tagihan ditutup sebagai potongan harga (total tagihan turun, diskon naik, pesanan lunas). */
@@ -146,6 +149,28 @@ class PembayaranPesananController extends Controller
     private function halamanDetail(PesanProgram $pesanProgram): string
     {
         return route('admin.pesan-program.show', $pesanProgram);
+    }
+
+    /**
+     * Akibat refund yang mudah mengejutkan, dijelaskan di pesan sukses (status diturunkan dari pembayaran, bukan diketik):
+     *  - pesanan yang tadinya lunas kini punya sisa dan masuk Piutang DP, padahal bila refund itu potongan harga peserta tidak
+     *    berutang lagi; jalan keluarnya "Anggap lunas" (super-admin, sama dengan pelaku refund);
+     *  - seluruh uang kembali: pesanan kembali menunggu bayar, bukan batal; pembatalan tetap lewat tombol Canceled.
+     */
+    private function catatanSetelahRefund(PesanProgram $pesanProgram, string $statusSebelumnya): string
+    {
+        $tadinyaLunas = in_array($statusSebelumnya, [MidtransPaymentService::STATUS_PAID_FULL, 'full'], true);
+
+        if ($tadinyaLunas && $pesanProgram->sisaTagihan() > 0) {
+            return ' Pesanan ini tadinya lunas dan kini punya sisa '.Rupiah::format($pesanProgram->sisaTagihan())
+                .' yang tercatat sebagai Piutang DP. Bila pengembalian ini adalah potongan harga (peserta tidak lagi berutang), tutup sisanya dengan "Anggap lunas".';
+        }
+
+        if ((int) $pesanProgram->total_dibayar <= 0 && in_array($pesanProgram->status, MidtransPaymentService::PENDING_STATUSES, true)) {
+            return ' Seluruh pembayaran sudah dikembalikan, jadi pesanan kembali menunggu pembayaran. Bila pendaftaran dibatalkan, tandai pesanan Canceled.';
+        }
+
+        return '';
     }
 
     /** Status dan sisa tagihan sesudah aksi, untuk pesan sukses ("Status: paid_dp. Sisa tagihan: Rp 1.000.000."). */

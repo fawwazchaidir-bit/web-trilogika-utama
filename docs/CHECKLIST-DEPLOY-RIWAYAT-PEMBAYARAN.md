@@ -193,7 +193,12 @@ Baris yang sudah di-void tidak ikut daftar maupun badge menu.
   yang melebihi sisa ditolak. Menutup sisa sebagai potongan ("Anggap lunas") hanya super-admin dengan alasan.
 - Pesanan yang sudah punya pembayaran **tidak bisa dihapus permanen**; soft delete super-admin tetap bisa dan pembayarannya tetap terhitung.
 - Refund sebagian pada pesanan lunas menurunkan `total_dibayar` di bawah tagihan, sehingga status turun ke `paid_dp` dan pesanan masuk
-  Piutang DP. Itu perilaku yang disengaja (status diturunkan dari pembayaran).
+  Piutang DP. Itu perilaku yang disengaja (status diturunkan dari pembayaran), tetapi **sisa itu bukan piutang sungguhan bila refund-nya
+  potongan harga** (peserta tidak berutang lagi). Karena itu form refund pada pesanan lunas menampilkan peringatan, pesan sesudah refund
+  menyebut sisa yang muncul, dan jalan keluarnya adalah **Anggap lunas** (super-admin, alasan wajib): sisa dijadikan potongan, total tagihan
+  turun, status kembali `paid_full`. Lakukan sesudah refund-nya; pelaku keduanya sama-sama super-admin.
+- Refund **penuh** mengembalikan pesanan ke `process_*` (menunggu pembayaran), bukan `canceled`. Bila pendaftaran dibatalkan, tandai pesanan
+  Canceled (pembayaran dan refund tetap tercatat).
 - **Ekspor:** semua kolom lama tetap di posisinya; angka 0 kini tertulis sebagai 0 (bukan sel kosong). Sel teks yang berawalan
   `=`, `+`, `-`, `@` (mis. nama dari formulir publik) diberi apostrof di depan supaya tidak dibaca Excel sebagai rumus; apostrof itu tampak di sel.
   Sheet Pembayaran difilter menurut **tanggal uang diterima**, bukan tanggal pesanan dibuat.

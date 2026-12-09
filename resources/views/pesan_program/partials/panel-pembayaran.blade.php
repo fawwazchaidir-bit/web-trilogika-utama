@@ -208,6 +208,13 @@
                 <div class="modal-body">
                     <p>Uang dikembalikan ke peserta. Refund mengurangi total dibayar dan omzet pada tanggal refund.
                         Maksimal <strong>{{ $rp($panel->totalDibayar) }}</strong> (total yang sudah dibayar).</p>
+                    @if ($panel->sisa() <= 0)
+                        <div class="alert alert-warning py-2" data-peringatan-refund-lunas>
+                            Pesanan ini sudah lunas. Refund sebagian menurunkan statusnya ke <code>paid_dp</code> dan sisanya muncul sebagai
+                            <strong>Piutang DP</strong> di dashboard. Bila pengembalian ini adalah potongan harga (peserta tidak lagi berutang),
+                            tutup sisa itu dengan <strong>Anggap lunas</strong> sesudah refund.
+                        </div>
+                    @endif
                     <div class="row g-3">
                         <div class="col-12 col-md-6">
                             <label for="refund-nominal" class="form-label">Nominal refund (Rp) <span class="text-danger">*</span></label>

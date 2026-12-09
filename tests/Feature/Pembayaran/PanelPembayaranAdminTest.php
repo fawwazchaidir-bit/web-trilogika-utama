@@ -500,6 +500,50 @@ it('super-admin mencatat refund: baris refund, total dibayar turun, log, alasan 
     expect(session('success'))->toContain('Refund Rp 300.000 berhasil dicatat');
 });
 
+it('refund sebagian pada pesanan lunas: pesan sesudahnya menjelaskan sisa yang muncul dan jalan keluarnya (Anggap lunas)', function () {
+    [$pesanan] = panelPesananLunas($this);
+
+    $this->actingAs($this->superAdmin)
+        ->post(route('admin.pesan-program.pembayaran.refund', $pesanan), ['nominal' => '300000', 'alasan' => 'Potongan harga kesepakatan'])
+        ->assertSessionHasNoErrors();
+
+    $segar = $pesanan->fresh();
+    expect($segar->status)->toBe('paid_dp')
+        ->and($segar->sisaTagihan())->toBe(300000)
+        ->and(session('success'))->toContain('tadinya lunas')
+        ->and(session('success'))->toContain('Piutang DP')
+        ->and(session('success'))->toContain('Anggap lunas');
+});
+
+it('refund pada pesanan yang belum lunas tidak diberi catatan sisa; refund penuh memberi tahu pesanan kembali menunggu bayar', function () {
+    $dp = panelPesananDp($this);
+
+    $this->actingAs($this->superAdmin)
+        ->post(route('admin.pesan-program.pembayaran.refund', $dp), ['nominal' => '100000', 'alasan' => 'Koreksi'])
+        ->assertSessionHasNoErrors();
+    expect(session('success'))->not->toContain('tadinya lunas')->not->toContain('kembali menunggu pembayaran');
+
+    $this->actingAs($this->superAdmin)
+        ->post(route('admin.pesan-program.pembayaran.refund', $dp), ['nominal' => '400000', 'alasan' => 'Peserta mundur', 'dibayar_at' => '2026-12-08'])
+        ->assertSessionHasNoErrors();
+
+    expect($dp->fresh()->status)->toBe('process_dp')
+        ->and(session('success'))->toContain('kembali menunggu pembayaran')
+        ->and(session('success'))->toContain('Canceled');
+});
+
+it('modal refund memperingatkan super-admin bila pesanan lunas (refund sebagian menurunkan status dan memunculkan Piutang DP)', function () {
+    [$lunas] = panelPesananLunas($this);
+    $belumLunas = panelPesananDp($this);
+
+    $htmlLunas = panelBuka($this, $this->superAdmin, $lunas);
+    $htmlBelum = panelBuka($this, $this->superAdmin, $belumLunas);
+
+    expect($htmlLunas)->toContain('data-peringatan-refund-lunas')
+        ->and($htmlLunas)->toContain('Piutang DP')
+        ->and($htmlBelum)->not->toContain('data-peringatan-refund-lunas');
+});
+
 it('refund tanpa tanggal dan metode memakai hari ini dan metode kosong', function () {
     $pesanan = panelPesananDp($this);
 
