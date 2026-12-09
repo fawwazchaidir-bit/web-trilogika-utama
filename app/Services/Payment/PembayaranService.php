@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Spatie\Activitylog\Models\Activity;
 use Throwable;
 
 /**
@@ -69,6 +70,17 @@ class PembayaranService
 
     public const EVENT_PESANAN_DIBATALKAN = 'pesanan_dibatalkan';
 
+    /** Uang Midtrans yang masuk tetapi tidak bisa dibukukan otomatis (lihat laporkanMidtransPerluDitinjau). */
+    public const EVENT_MIDTRANS_PERLU_DITINJAU = 'pembayaran_midtrans_perlu_ditinjau';
+
+    public const SEBAB_SUDAH_LUNAS_TANPA_CATATAN = 'sudah_lunas_tanpa_catatan_midtrans';
+
+    public const SEBAB_PESANAN_TIDAK_MENUNGGU = 'pesanan_tidak_menunggu_bayar';
+
+    public const SEBAB_DI_VOID = 'pembayaran_midtrans_di_void';
+
+    public const SEBAB_DIKEMBALIKAN = 'seluruh_pembayaran_dikembalikan';
+
     /** Seluruh event yang ditulis service ini; WAJIB terdaftar di ActivityLogController::EVENTS (dijaga tes). */
     public const EVENTS = [
         self::EVENT_DICATAT,
@@ -80,6 +92,7 @@ class PembayaranService
         self::EVENT_BACKFILL,
         self::EVENT_STATUS_DITURUNKAN,
         self::EVENT_PESANAN_DIBATALKAN,
+        self::EVENT_MIDTRANS_PERLU_DITINJAU,
     ];
 
     /** Ekstensi bukti bayar yang diterima (ditentukan dari isi berkas, bukan nama yang dikirim klien). */
@@ -209,7 +222,10 @@ class PembayaranService
      *
      * Jenis = dp bila status process_dp, selain itu penuh. Nominal = harga, admin_fee = admin_fee, metode = payment_type
      * Midtrans yang sebenarnya, dibayar_at = settlement_time/transaction_time Midtrans (zona Asia/Jakarta, tidak melewati
-     * sekarang) atau sekarang. Uang yang sudah diterima Midtrans SELALU dicatat apa adanya, tanpa aturan "melebihi sisa".
+     * sekarang) atau sekarang. Uang Midtrans yang sampai ke method ini dicatat apa adanya, tanpa aturan "melebihi sisa".
+     * Method ini hanya dipanggil untuk pesanan yang masih menunggu bayar (MidtransPaymentService::markPaid); uang yang
+     * datang SETELAH pesanan lunas lewat jalur lain, dibatalkan, atau pembayarannya di-void tidak dibukukan di sini
+     * melainkan dilaporkan (laporkanMidtransPerluDitinjau), supaya total dibayar tidak melampaui tagihan diam-diam.
      *
      * Mengembalikan baris pembayaran (baris lama bila sudah ada; periksa isVoid() bila baris itu pernah di-void), atau
      * null bila harga 0 sehingga tidak ada nominal untuk dicatat (kasus lama: lunas hanya karena biaya layanan).
@@ -274,6 +290,72 @@ class PembayaranService
 
             return $pembayaran;
         });
+    }
+
+    /**
+     * Apakah uang transaksi Midtrans ini sudah punya tempat di buku pembayaran pesanan? Dipakai MidtransPaymentService
+     * saat settlement datang untuk pesanan yang SUDAH lunas, untuk membedakan pengulangan biasa (webhook ganda, halaman
+     * sukses dibuka lagi: aman diabaikan) dari uang yang belum pernah dibukukan (pesanan sudah dilunasi admin secara
+     * manual, lalu peserta ternyata membayar lewat Midtrans juga).
+     *
+     * Dianggap sudah dibukukan bila: tidak ada nominal yang bisa dibukukan; pesanan lama yang belum di-backfill (belum ada
+     * buku sama sekali); ada baris dengan midtrans_order_id transaksi ini (berlaku maupun void); atau pesanan sudah punya
+     * baris sumber midtrans/migrasi (baris migrasi mewakili pembayaran lama, yang dulu bisa lewat Midtrans maupun diubah
+     * admin dan tidak bisa dibedakan lagi, jadi tidak dituduh).
+     */
+    public function midtransSudahDibukukan(PesanProgram $pesanan, object $transaction): bool
+    {
+        if ($this->resolver->rupiah($transaction->gross_amount ?? 0) <= 0 || $pesanan->total_tagihan === null) {
+            return true;
+        }
+
+        $midtransOrderId = (string) ($transaction->order_id ?? $pesanan->order_id);
+
+        if ($midtransOrderId !== '' && PembayaranPesanan::query()->where('midtrans_order_id', $midtransOrderId)->exists()) {
+            return true;
+        }
+
+        return PembayaranPesanan::query()
+            ->where('pesan_program_id', $pesanan->getKey())
+            ->whereIn('sumber', [PembayaranPesanan::SUMBER_MIDTRANS, PembayaranPesanan::SUMBER_MIGRASI])
+            ->exists();
+    }
+
+    /**
+     * Uang Midtrans (settlement) yang TIDAK dibukukan otomatis harus terlihat oleh admin, bukan hilang diam-diam: peringatan
+     * di log aplikasi dan satu catatan di Log Aktivitas (pembayaran_midtrans_perlu_ditinjau, dengan sebabnya). Tidak ada
+     * baris pembayaran dibuat dan status pesanan tidak diubah; admin memutuskan (mis. mengembalikan uang lewat dashboard
+     * Midtrans, atau mencatat refund). Catatan log dibatasi satu per pesanan per sebab per 24 jam karena webhook dan
+     * halaman sukses mengulang pemanggilan yang sama.
+     *
+     * @param  string  $sebab  salah satu konstanta SEBAB_*
+     */
+    public function laporkanMidtransPerluDitinjau(PesanProgram $pesanan, object $transaction, string $sebab): void
+    {
+        $rincian = [
+            'pesan_program_id' => $pesanan->getKey(),
+            'order_id' => $pesanan->order_id,
+            'sebab' => $sebab,
+            'status_pesanan' => $pesanan->status,
+            'gross_amount' => $this->resolver->rupiah($transaction->gross_amount ?? 0),
+            'metode_midtrans' => $this->metodeMidtrans($transaction),
+            'total_tagihan' => $pesanan->total_tagihan === null ? null : (int) $pesanan->total_tagihan,
+            'total_dibayar' => (int) $pesanan->total_dibayar,
+        ];
+
+        Log::warning('Midtrans: uang masuk tidak bisa dibukukan otomatis, perlu ditinjau admin', $rincian);
+
+        $sudahDilaporkan = Activity::query()
+            ->where('event', self::EVENT_MIDTRANS_PERLU_DITINJAU)
+            ->where('subject_type', $pesanan->getMorphClass())
+            ->where('subject_id', $pesanan->getKey())
+            ->where('properties->sebab', $sebab)
+            ->where('created_at', '>', now()->subDay())
+            ->exists();
+
+        if (! $sudahDilaporkan) {
+            AuditLog::record(self::EVENT_MIDTRANS_PERLU_DITINJAU, $pesanan, $rincian);
+        }
     }
 
     // ------------------------------------------------------------------

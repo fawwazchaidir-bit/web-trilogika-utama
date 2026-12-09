@@ -17,7 +17,7 @@ Server: cPanel, MySQL, `QUEUE_CONNECTION=sync`, cron `schedule:run` aktif.
 | Tombol status admin | Hanya mengganti status | Paid DP / Paid Full / Canceled mencatat pembayaran (nominal, tanggal, metode, kwitansi, bukti) |
 | Super-admin | - | Void pembayaran, catat refund, "anggap lunas", halaman **Pembayaran > Perlu Rekonsiliasi** |
 | Ekspor Excel | Satu sheet | Dua sheet: **Pendaftar** (kolom lama tidak bergeser, 4 kolom baru di ujung) dan **Pembayaran** |
-| Log Aktivitas | - | 9 event pembayaran berlabel Indonesia, bisa difilter |
+| Log Aktivitas | - | 10 event pembayaran berlabel Indonesia, bisa difilter |
 
 Yang **tidak** berubah: pengecekan nominal Midtrans di `markPaid` (`harga + admin_fee` vs `gross_amount`), arti kolom `harga`,
 nilai `status` dan `paid_at`, Enrollment LMS, cashback, Meta Pixel, dan kuota kode promo (tetap dihitung sekali saat lunas).
@@ -198,6 +198,13 @@ Baris yang sudah di-void tidak ikut daftar maupun badge menu.
   `=`, `+`, `-`, `@` (mis. nama dari formulir publik) diberi apostrof di depan supaya tidak dibaca Excel sebagai rumus; apostrof itu tampak di sel.
   Sheet Pembayaran difilter menurut **tanggal uang diterima**, bukan tanggal pesanan dibuat.
 - **Log Aktivitas:** selain kunci event lama, dropdown dan kolom Event kini menampilkan label Indonesia untuk event pembayaran.
+- **Uang Midtrans yang tidak bisa dibukukan otomatis kini dilaporkan, tidak hilang diam-diam** (bagian 9): bila settlement datang untuk pesanan
+  yang sudah dilunasi lewat jalur lain, sudah Canceled, pembayarannya sudah di-void, atau sudah di-refund penuh, hasilnya `needs_review` dan
+  muncul event **Uang Midtrans perlu ditinjau** di Log Aktivitas.
+- **Pembayaran manual kembar ditolak.** Pembayaran dengan pesanan, jenis, nominal, metode, dan tanggal yang sama persis dengan baris yang baru
+  dicatat dalam 15 detik terakhir dianggap klik ganda dan ditolak ("baru saja dicatat"). Dua cicilan sungguhan yang identik cukup dicatat
+  dengan selang lebih dari 15 detik.
+- **Tanggal bayar paling awal 1 Januari 2000** (tahun yang salah ketik seperti 0026 sebelumnya membuat halaman error di MySQL).
 
 ---
 
@@ -214,7 +221,28 @@ Baris yang sudah di-void tidak ikut daftar maupun badge menu.
 
 ---
 
-## 9. Yang sudah diuji dan yang belum
+## 9. Uang Midtrans yang tidak bisa dibukukan otomatis
+
+Webhook dan sinkron Midtrans membukukan uang hanya ke pesanan yang **masih menunggu bayar**. Bila settlement datang untuk pesanan yang tidak
+lagi menunggu bayar, hasilnya `needs_review`: **tidak ada baris pembayaran dibuat dan status tidak berubah** (sengaja, supaya total dibayar
+tidak melebihi tagihan diam-diam), dan kejadiannya dicatat sebagai event **Uang Midtrans perlu ditinjau** di Log Aktivitas (satu catatan per
+pesanan per sebab per 24 jam, plus peringatan di log aplikasi). Pesanan yang uangnya pernah masuk dari Midtrans juga tampil di kartu "Perlu
+dicek" dashboard (bukan kandidat "Tandai batal massal"). **Periksa Log Aktivitas dengan filter event itu tiap minggu**, dan setiap kali saldo
+Midtrans tidak cocok dengan omzet.
+
+| Sebab (di rincian log) | Artinya | Tindakan |
+|---|---|---|
+| `sudah_lunas_tanpa_catatan_midtrans` | Pesanan sudah dilunasi lewat jalur lain (mis. admin mencatat tunai atau transfer), lalu peserta ternyata membayar lewat Midtrans juga: uang masuk ganda. | Kembalikan kelebihannya lewat dashboard Midtrans. Pesanan tetap lunas oleh pembayaran manual. |
+| `pesanan_tidak_menunggu_bayar` | Pesanan sudah Canceled (atau bukan menunggu bayar) tetapi uang masuk. | Kembalikan lewat dashboard Midtrans. **Belum ada aksi "buka kembali" untuk pesanan Canceled** (kebijakan belum diputuskan); bila pendaftaran tetap dikehendaki, daftarkan ulang peserta dan catat pembayaran manual dengan catatan yang menyebut Order ID lama. |
+| `pembayaran_midtrans_di_void` | Pembayaran Midtrans pesanan ini pernah di-void super-admin, tetapi Midtrans masih mengabarkan settlement. | Cocokkan dengan dashboard Midtrans. Pembayaran yang di-void tidak dihidupkan lagi; bila uangnya ternyata tidak dikembalikan, catat pembayaran manual baru dengan catatan yang menyebut Order ID Midtrans. |
+| `seluruh_pembayaran_dikembalikan` | Pembayaran Midtrans pesanan ini sudah di-refund penuh (status kembali menunggu bayar), lalu sinkron melihat settlement lama. | Bila pendaftaran dibatalkan, tandai pesanan **Canceled**. Pesanan ini tidak lagi ditanyakan ke Midtrans oleh cron `payments:sync-pending`. |
+
+Pesanan **lama** (sebelum fitur ini) tidak dituduh: baris migrasi dianggap mewakili pembayaran lama, dan pesanan yang belum di-backfill dibiarkan
+apa adanya.
+
+---
+
+## 10. Yang sudah diuji dan yang belum
 
 **Sudah diuji** (MariaDB 10.11.14 untuk berkas tes pembayaran dan tes yang tersentuh, ditambah SQLite untuk suite penuh): omzet menurut
 `dibayar_at` (DP November + pelunasan Desember, void, refund), Piutang DP, ekspor dibaca kembali dari berkas `.xlsx` sungguhan, halaman

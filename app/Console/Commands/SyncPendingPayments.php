@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Services\Payment\MidtransPaymentService;
 use Illuminate\Console\Command;
@@ -30,6 +31,9 @@ class SyncPendingPayments extends Command
             // Pesanan gratis (Rp0) tidak punya transaksi di Midtrans
             ->where(fn ($q) => $q->whereNull('payment_type')->orWhere('payment_type', '!=', MidtransPaymentService::PAYMENT_TYPE_FREE))
             ->where('created_at', '>=', now()->subHours($hours))
+            // Pesanan menunggu bayar yang uang Midtrans-nya SUDAH dibukukan (di-refund penuh atau di-void) tidak akan berubah
+            // oleh sinkron; menanyakannya terus hanya membuang panggilan API dan memenuhi log. Menunggu keputusan admin.
+            ->whereDoesntHave('pembayaran', fn ($q) => $q->where('sumber', PembayaranPesanan::SUMBER_MIDTRANS))
             // Yang paling lama belum dicek didahulukan
             ->orderByRaw('payment_synced_at IS NOT NULL, payment_synced_at ASC')
             ->limit($limit)

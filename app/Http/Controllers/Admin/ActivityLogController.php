@@ -46,7 +46,7 @@ class ActivityLogController extends Controller
         // Riwayat pembayaran (PembayaranService::EVENTS)
         'pembayaran_dicatat', 'pembayaran_dibatalkan', 'pembayaran_refund', 'pembayaran_anggap_lunas',
         'pembayaran_dikoreksi', 'pembayaran_dikonfirmasi', 'pembayaran_backfill',
-        'status_pesanan_diturunkan', 'pesanan_dibatalkan',
+        'status_pesanan_diturunkan', 'pesanan_dibatalkan', 'pembayaran_midtrans_perlu_ditinjau',
     ];
 
     /**
@@ -64,6 +64,7 @@ class ActivityLogController extends Controller
         PembayaranService::EVENT_BACKFILL => 'Backfill riwayat pembayaran',
         PembayaranService::EVENT_STATUS_DITURUNKAN => 'Status pesanan diturunkan',
         PembayaranService::EVENT_PESANAN_DIBATALKAN => 'Pesanan dibatalkan',
+        PembayaranService::EVENT_MIDTRANS_PERLU_DITINJAU => 'Uang Midtrans perlu ditinjau',
     ];
 
     /**

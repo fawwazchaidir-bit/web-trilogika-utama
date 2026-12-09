@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Payment\MidtransPaymentService;
 use App\Support\DashboardMetrics;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
 use Spatie\Activitylog\Models\Activity;
@@ -282,4 +283,162 @@ it('mencatat pembayaran bila Tandai batal massal (#50) menemukan pesanan yang te
     expect($segar->status)->toBe('paid_full')
         ->and($segar->total_dibayar)->toBe(1500000)
         ->and(PembayaranPesanan::query()->where('pesan_program_id', $dibayar->id)->where('sumber', 'midtrans')->count())->toBe(1);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Uang Midtrans yang tidak bisa dibukukan otomatis: harus terlihat, bukan hilang diam-diam
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Event log yang menandai uang Midtrans yang perlu ditinjau admin, beserta sebabnya. */
+function mtbPerluDitinjau(): array
+{
+    return F::log('pembayaran_midtrans_perlu_ditinjau')->map(fn ($a) => $a->properties['sebab'])->all();
+}
+
+it('settlement Midtrans yang datang SETELAH pesanan lunas manual tidak dibukukan, tetapi dilaporkan: needs_review, peringatan, dan log aktivitas', function () {
+    Log::spy();
+    $pesanan = F::pesanan('FULL');
+    F::layanan()->catat($pesanan, F::data(['jenis' => 'penuh', 'nominal' => 1500000]), F::admin());
+    mtbPalsukan(mtbSettlement($pesanan));
+
+    $hasil = app(MidtransPaymentService::class)->sync($pesanan->fresh());
+
+    $segar = $pesanan->fresh();
+    expect($hasil)->toBe(MidtransPaymentService::RESULT_NEEDS_REVIEW)
+        ->and(PembayaranPesanan::query()->where('pesan_program_id', $pesanan->id)->pluck('sumber')->all())->toBe(['manual'])
+        ->and($segar->status)->toBe('paid_full')
+        ->and($segar->total_dibayar)->toBe(1500000)
+        ->and(mtbPerluDitinjau())->toBe(['sudah_lunas_tanpa_catatan_midtrans']);
+
+    Log::shouldHaveReceived('warning')->withArgs(fn ($pesan) => str_contains($pesan, 'perlu ditinjau'))->once();
+
+    $log = F::log('pembayaran_midtrans_perlu_ditinjau')->sole();
+    expect((int) $log->subject_id)->toBe($pesanan->id)
+        ->and($log->properties['order_id'])->toBe((string) $pesanan->order_id)
+        ->and($log->properties['gross_amount'])->toBe(1500000)
+        ->and($log->properties['total_dibayar'])->toBe(1500000);
+});
+
+it('laporan uang Midtrans yang tidak terbukukan tidak membanjiri log pada webhook ulang (satu catatan per pesanan per sebab per hari)', function () {
+    $pesanan = F::pesanan('FULL');
+    F::layanan()->catat($pesanan, F::data(['jenis' => 'penuh', 'nominal' => 1500000]), F::admin());
+    $transaksi = mtbSettlement($pesanan);
+    mtbPalsukan($transaksi);
+
+    mtbWebhook($pesanan, $transaksi)->assertOk()->assertJson(['result' => 'needs_review']);
+    mtbWebhook($pesanan, $transaksi)->assertOk()->assertJson(['result' => 'needs_review']);
+    expect(mtbPerluDitinjau())->toBe(['sudah_lunas_tanpa_catatan_midtrans']);
+
+    // Besok masih belum beres: diingatkan lagi satu kali
+    $this->travel(1)->days();
+    mtbWebhook($pesanan, $transaksi)->assertOk();
+    expect(mtbPerluDitinjau())->toBe(['sudah_lunas_tanpa_catatan_midtrans', 'sudah_lunas_tanpa_catatan_midtrans']);
+});
+
+it('tidak menuduh pesanan yang uang Midtrans-nya sudah terbukukan: webhook ulang tetap already_paid tanpa laporan', function () {
+    $pesanan = F::pesanan('FULL');
+    $transaksi = mtbSettlement($pesanan);
+    mtbPalsukan($transaksi);
+
+    mtbWebhook($pesanan, $transaksi)->assertJson(['result' => 'paid']);
+    mtbWebhook($pesanan, $transaksi)->assertJson(['result' => 'already_paid']);
+    expect(app(MidtransPaymentService::class)->sync($pesanan->fresh()))->toBe(MidtransPaymentService::RESULT_ALREADY_PAID)
+        ->and(mtbPerluDitinjau())->toBe([]);
+});
+
+it('tidak menuduh pesanan lama: baris migrasi mewakili pembayaran lama, dan pesanan yang belum di-backfill dibiarkan apa adanya', function () {
+    $sudahBackfill = F::lama(['status' => 'paid_full', 'harga' => 1500000]);
+    F::layanan()->hitungUlang($sudahBackfill); // sentuhan pertama = migrasi
+    $belumBackfill = F::lama(['status' => 'paid_full', 'harga' => 1500000]);
+
+    foreach ([$sudahBackfill, $belumBackfill] as $pesanan) {
+        mtbPalsukan(mtbSettlement($pesanan->fresh()));
+        expect(app(MidtransPaymentService::class)->sync($pesanan->fresh()))->toBe(MidtransPaymentService::RESULT_ALREADY_PAID);
+    }
+
+    expect(mtbPerluDitinjau())->toBe([])
+        ->and($belumBackfill->fresh()->total_tagihan)->toBeNull();
+});
+
+it('refund penuh pada pesanan Midtrans: sinkron berikutnya tidak lagi melapor paid, melainkan needs_review dengan laporan', function () {
+    $pesanan = F::pesanan('FULL');
+    $transaksi = mtbSettlement($pesanan);
+    mtbPalsukan($transaksi);
+    mtbWebhook($pesanan, $transaksi)->assertJson(['result' => 'paid']);
+
+    F::layanan()->catatRefund($pesanan->fresh(), 1500000, 'Peserta mengundurkan diri', F::superAdmin());
+    expect($pesanan->fresh()->status)->toBe('process_full')
+        ->and($pesanan->fresh()->total_dibayar)->toBe(0);
+
+    $hasil = app(MidtransPaymentService::class)->sync($pesanan->fresh());
+
+    $segar = $pesanan->fresh();
+    expect($hasil)->toBe(MidtransPaymentService::RESULT_NEEDS_REVIEW)
+        ->and($segar->status)->toBe('process_full')
+        ->and($segar->total_dibayar)->toBe(0)
+        ->and(PembayaranPesanan::query()->where('pesan_program_id', $pesanan->id)->count())->toBe(2)
+        ->and(mtbPerluDitinjau())->toBe(['seluruh_pembayaran_dikembalikan']);
+});
+
+it('pesanan yang sudah di-refund penuh bukan kandidat Tandai batal massal (#50), tidak disebut jadi lunas, dan muncul di Perlu dicek', function () {
+    $pelaku = F::superAdmin();
+    $pesanan = F::pesanan('FULL', ['created_at' => now()->subDays(10), 'updated_at' => now()->subDays(10)]);
+    mtbPalsukan(mtbSettlement($pesanan));
+    app(MidtransPaymentService::class)->sync($pesanan->fresh());
+    F::layanan()->catatRefund($pesanan->fresh(), 1500000, 'Dikembalikan penuh', $pelaku);
+
+    // midtrans_status tetap settlement (uang memang pernah masuk), sehingga pesanan ini masuk Perlu dicek, bukan Menggantung
+    expect(DashboardMetrics::menggantung()->count())->toBe(0)
+        ->and(DashboardMetrics::perluDicek()->count())->toBe(1);
+
+    $hasil = DashboardMetrics::tandaiBatalMenggantung($pelaku);
+
+    expect($hasil['jadi_lunas'])->toBe(0)
+        ->and($hasil['dibatalkan'])->toBe(0)
+        ->and($pesanan->fresh()->status)->toBe('process_full')
+        ->and($pesanan->fresh()->total_dibayar)->toBe(0);
+});
+
+it('cron payments:sync-pending tidak menanyakan lagi pesanan menunggu bayar yang uang Midtrans-nya sudah terbukukan (di-refund penuh atau di-void)', function () {
+    $refund = F::pesanan('FULL');
+    $void = F::pesanan('FULL');
+    $biasa = F::pesanan('FULL');
+    mtbPalsukan(mtbSettlement($refund));
+    app(MidtransPaymentService::class)->sync($refund->fresh());
+    F::layanan()->catatRefund($refund->fresh(), 1500000, 'Dikembalikan', F::superAdmin());
+    mtbPalsukan(mtbSettlement($void));
+    app(MidtransPaymentService::class)->sync($void->fresh());
+    F::layanan()->batalkan(PembayaranPesanan::query()->where('pesan_program_id', $void->id)->sole(), 'Salah', F::superAdmin());
+
+    $ditanya = [];
+    $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) use (&$ditanya) {
+        $mock->shouldReceive('fetchStatus')->andReturnUsing(function (string $orderId) use (&$ditanya) {
+            $ditanya[] = $orderId;
+
+            return null;
+        });
+    });
+
+    $this->artisan('payments:sync-pending')->expectsOutputToContain('Dicek: 1 pesanan')->assertSuccessful();
+
+    expect($ditanya)->toBe([(string) $biasa->order_id]);
+});
+
+it('uang Midtrans untuk pesanan canceled dilaporkan (bukan hilang diam-diam), tanpa baris pembayaran', function () {
+    $pesanan = F::pesanan('FULL', ['status' => 'canceled']);
+    mtbPalsukan(mtbSettlement($pesanan));
+
+    expect(app(MidtransPaymentService::class)->sync($pesanan))->toBe(MidtransPaymentService::RESULT_NEEDS_REVIEW)
+        ->and(PembayaranPesanan::query()->count())->toBe(0)
+        ->and(mtbPerluDitinjau())->toBe(['pesanan_tidak_menunggu_bayar']);
+});
+
+it('uang Midtrans untuk pembayaran yang sudah di-void dilaporkan dengan sebabnya', function () {
+    $pesanan = F::pesanan('FULL');
+    mtbPalsukan(mtbSettlement($pesanan));
+    app(MidtransPaymentService::class)->sync($pesanan);
+    F::layanan()->batalkan(PembayaranPesanan::query()->sole(), 'Dana dikembalikan oleh Midtrans', F::superAdmin());
+
+    expect(app(MidtransPaymentService::class)->sync($pesanan->fresh()))->toBe(MidtransPaymentService::RESULT_NEEDS_REVIEW)
+        ->and(mtbPerluDitinjau())->toBe(['pembayaran_midtrans_di_void']);
 });

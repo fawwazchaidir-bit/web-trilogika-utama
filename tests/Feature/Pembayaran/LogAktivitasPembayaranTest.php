@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Models\PembayaranPesanan;
+use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PembayaranService;
 use Illuminate\Support\Carbon;
 use Spatie\Activitylog\Models\Activity;
@@ -67,6 +68,14 @@ function lapBangkitkanSemuaEvent(): array
     $baris = PembayaranPesanan::factory()->perluRekonsiliasi()->create(['pesan_program_id' => F::pesanan()->id]);
     $layanan->konfirmasiRekonsiliasi($baris, $super);
     $layanan->hitungUlang(F::lama());
+
+    // Uang Midtrans datang setelah pesanan dilunasi manual: tidak dibukukan, dilaporkan
+    $sudahLunas = F::pesanan();
+    $layanan->catat($sudahLunas, F::data(['jenis' => 'penuh', 'nominal' => 1500000]), $admin);
+    app(MidtransPaymentService::class)->apply($sudahLunas->fresh(), (object) [
+        'order_id' => $sudahLunas->order_id, 'transaction_status' => 'settlement', 'fraud_status' => 'accept',
+        'gross_amount' => '1500000.00', 'payment_type' => 'qris',
+    ]);
 
     return Activity::query()->pluck('event')->unique()->all();
 }
