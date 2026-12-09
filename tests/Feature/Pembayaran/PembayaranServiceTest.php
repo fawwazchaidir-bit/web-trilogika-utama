@@ -377,6 +377,38 @@ it('mem-void pembayaran: baris tetap ada, total_dibayar dan status turun, log te
     expect($dp->fresh()->dibatalkan_at)->toBeNull();
 });
 
+it('void mengosongkan flag perlu_rekonsiliasi pada baris yang di-void saja, dan mencatatnya di log perubahan baris', function () {
+    $pesanan = F::pesanan('DP', ['total_tagihan' => 1500000]);
+    PembayaranPesanan::factory()->migrasi()->dp(500000)->create(['pesan_program_id' => $pesanan->id, 'dibayar_at' => '2026-11-05 10:00:00']);
+    $pelunasan = PembayaranPesanan::factory()->perluRekonsiliasi()->pelunasan(1000000)->create(['pesan_program_id' => $pesanan->id, 'dibayar_at' => '2026-11-20 12:00:00']);
+    $lain = PembayaranPesanan::factory()->perluRekonsiliasi()->pelunasan(1)->create([
+        'pesan_program_id' => F::pesanan('DP', ['order_id' => 'ORD-LAIN-1', 'email' => 'lain@example.test'])->id,
+        'dibayar_at' => '2026-11-21 12:00:00',
+    ]);
+    F::layanan()->hitungUlang($pesanan);
+    expect(PembayaranPesanan::query()->menungguRekonsiliasi()->count())->toBe(2);
+    Activity::query()->delete();
+
+    F::layanan()->batalkan($pelunasan, 'Pelunasan keliru', $this->superAdmin);
+
+    // Baris void tidak perlu direkonsiliasi lagi (tidak ada yang bisa dikonfirmasi atau dikoreksi pada baris yang sudah gugur),
+    // tetapi baris milik pesanan lain tidak disentuh.
+    expect($pelunasan->fresh()->perlu_rekonsiliasi)->toBeFalse()
+        ->and($pelunasan->fresh()->dibatalkan_at)->not->toBeNull()
+        ->and($lain->fresh()->perlu_rekonsiliasi)->toBeTrue()
+        ->and(PembayaranPesanan::query()->perluRekonsiliasi()->count())->toBe(1)
+        ->and(PembayaranPesanan::query()->menungguRekonsiliasi()->count())->toBe(1);
+
+    // Perubahan flag ikut tercatat pada log perubahan baris (audit)
+    $logBaris = Activity::query()
+        ->where('subject_type', (new PembayaranPesanan)->getMorphClass())
+        ->where('subject_id', $pelunasan->id)
+        ->where('event', 'updated')
+        ->get();
+    expect($logBaris)->toHaveCount(1)
+        ->and($logBaris->first()->properties['attributes']['perlu_rekonsiliasi'])->toBeFalse();
+});
+
 it('menolak void oleh admin biasa dengan status 403 dan tidak mengubah apa pun (test 10)', function () {
     $pesanan = F::pesanan();
     $baris = F::layanan()->catat($pesanan, F::data(['jenis' => 'penuh', 'nominal' => 1500000]), $this->admin);

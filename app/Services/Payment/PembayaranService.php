@@ -408,6 +408,10 @@ class PembayaranService
                 'dibatalkan_at' => now(),
                 'dibatalkan_oleh' => $superAdmin->getKey(),
                 'alasan_batal' => $alasan,
+                // Baris yang sudah gugur tidak punya nominal/tanggal yang perlu dipastikan lagi (koreksi dan konfirmasi
+                // menolak baris void), jadi flagnya ikut dikosongkan. Tanpa ini, flag menempel selamanya pada baris
+                // yang tidak lagi bisa dibereskan lewat halaman rekonsiliasi dan menyesatkan hitungan di basis data.
+                'perlu_rekonsiliasi' => false,
             ])->save();
 
             $this->terapkanHitungUlang($locked);
