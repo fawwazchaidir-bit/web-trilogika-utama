@@ -45,6 +45,12 @@ function daftarParam(array $tambahan = [], int $length = 100, string $cari = '')
     ], $tambahan);
 }
 
+/** Isi sel tanpa tag dan spasi rangkap, mis. "Rp 500.000 / Rp 1.500.000 Sisa Rp 1.000.000". */
+function daftarTeks(string $html): string
+{
+    return trim(preg_replace('/\s+/', ' ', strip_tags($html)));
+}
+
 function daftarAmbil($uji, string $rute, array $param, ?array &$jumlahQuery = null)
 {
     app()->forgetInstance('datatables.request');
@@ -118,25 +124,43 @@ it('kolom pembayaran menampilkan dibayar / tagihan, badge Sisa hanya untuk paid_
 
     $r = daftarAmbil($this, 'admin.pesan-program.index', daftarParam())->assertOk();
 
-    $dp = daftarBaris($r, 'Peserta DP Migrasi')['pembayaran'];
+    $dp = daftarTeks(daftarBaris($r, 'Peserta DP Migrasi')['pembayaran']);
     expect($dp)->toContain('Rp 500.000 / Rp 1.500.000')
         ->and($dp)->toContain('Sisa Rp 1.000.000')
         ->and($dp)->not->toContain('*');
 
-    $cicil = daftarBaris($r, 'Peserta Cicil')['pembayaran'];
+    $cicil = daftarTeks(daftarBaris($r, 'Peserta Cicil')['pembayaran']);
     expect($cicil)->toContain('Rp 900.000 / Rp 1.500.000')->and($cicil)->toContain('Sisa Rp 600.000');
 
-    $lunas = daftarBaris($r, 'Peserta Lunas')['pembayaran'];
+    $lunas = daftarTeks(daftarBaris($r, 'Peserta Lunas')['pembayaran']);
     expect($lunas)->toContain('Rp 1.500.000 / Rp 1.500.000')->and($lunas)->not->toContain('Sisa');
 
-    $proses = daftarBaris($r, 'Peserta Proses')['pembayaran'];
+    $proses = daftarTeks(daftarBaris($r, 'Peserta Proses')['pembayaran']);
     expect($proses)->toContain('Rp 0 / Rp 1.500.000')->and($proses)->not->toContain('Sisa');
 
     // Dibatalkan tetapi sudah menerima uang: jumlahnya tetap terlihat (untuk refund), tanpa badge sisa
-    $batal = daftarBaris($r, 'Peserta Batal Berduit')['pembayaran'];
+    $batal = daftarTeks(daftarBaris($r, 'Peserta Batal Berduit')['pembayaran']);
     expect($batal)->toContain('Rp 500.000 / Rp 1.500.000')->and($batal)->not->toContain('Sisa');
 
     expect(daftarBaris($r, 'Peserta Gratis')['pembayaran'])->toContain('Gratis')->and(daftarBaris($r, 'Peserta Gratis')['pembayaran'])->not->toContain('Rp');
+});
+
+it('sel Dibayar / Tagihan terdiri dari dua baris, bukan satu baris "Rp X / Rp Y", agar kolomnya sempit dan Aksi tidak terpotong pada 1280px', function () {
+    daftarSiapkanData($this);
+
+    $r = daftarAmbil($this, 'admin.pesan-program.index', daftarParam())->assertOk();
+
+    $dp = daftarBaris($r, 'Peserta DP Migrasi')['pembayaran'];
+    // Dibayar di baris pertama, "/ tagihan" di baris kedua, badge Sisa sesudahnya
+    expect($dp)->toContain('<div class="text-nowrap">Rp 500.000</div>')
+        ->and($dp)->toContain('<div class="text-nowrap text-muted">/ Rp 1.500.000</div>')
+        ->and($dp)->toContain('badge bg-warning text-dark">Sisa Rp 1.000.000')
+        // Kedua angka tidak pernah berdampingan dalam satu elemen: itu yang melebarkan kolom menjadi ~210px
+        ->and($dp)->not->toMatch('/Rp 500\.000\s*\/\s*Rp 1\.500\.000/');
+
+    // Penanda perkiraan (pesanan lama) ikut baris kedua, tidak menambah baris ketiga
+    $lama = daftarBaris($r, 'Peserta Lama Lunas')['pembayaran'];
+    expect($lama)->toMatch('/<div class="text-nowrap text-muted">\/ Rp 1\.500\.000 <span title="[^"]+">\*<\/span><\/div>/');
 });
 
 it('pesanan lama yang belum di-backfill tampil tanpa error, ditandai perkiraan (*)', function () {
@@ -144,13 +168,13 @@ it('pesanan lama yang belum di-backfill tampil tanpa error, ditandai perkiraan (
 
     $r = daftarAmbil($this, 'admin.pesan-program.index', daftarParam())->assertOk();
 
-    $lamaDp = daftarBaris($r, 'Peserta Lama Dp')['pembayaran'];
+    $lamaDp = daftarTeks(daftarBaris($r, 'Peserta Lama Dp')['pembayaran']);
     expect($lamaDp)->toContain('Rp 500.000 / Rp 1.500.000')->and($lamaDp)->toContain('*')->and($lamaDp)->toContain('Sisa Rp 1.000.000');
 
-    $lamaLunas = daftarBaris($r, 'Peserta Lama Lunas')['pembayaran'];
+    $lamaLunas = daftarTeks(daftarBaris($r, 'Peserta Lama Lunas')['pembayaran']);
     expect($lamaLunas)->toContain('Rp 1.500.000 / Rp 1.500.000')->and($lamaLunas)->toContain('*')->and($lamaLunas)->not->toContain('Sisa');
 
-    $penuh = daftarBaris($r, 'Peserta Lama Dp Penuh')['pembayaran'];
+    $penuh = daftarTeks(daftarBaris($r, 'Peserta Lama Dp Penuh')['pembayaran']);
     expect($penuh)->toContain('Rp 1.500.000 / Rp 1.500.000')->and($penuh)->not->toContain('Sisa');
 
     // Daftar tidak menulis apa pun ke database
@@ -313,6 +337,18 @@ it('tabel daftar dibungkus .table-responsive supaya kolom Dibayar / Tagihan tida
 
     // Diukur di peramban (Playwright, 1280 dan 390 px): tanpa pembungkus, scrollWidth halaman 1360 dan 1060 px.
     expect($html)->toMatch('/<div class="table-responsive">\s*<table id="tbl_list"/');
+})->with(['admin.pesan-program.index', 'admin.pesan-webinar.index']);
+
+it('skrip halaman daftar tetap mengikat aksi yang kini berada di dalam dropdown (delegasi pada tbody, bukan pada tombol)', function (string $rute) {
+    $html = $this->actingAs($this->admin)->get(route($rute))->assertOk()->getContent();
+
+    // Aksi sekunder dirender ulang DataTables pada setiap draw: pengikatnya harus delegasi, kalau tidak, klik sesudah
+    // ganti halaman/cari/urut tidak berbuat apa-apa.
+    expect($html)->toContain("\$('#tbl_list tbody').on('click', '.export-to-peserta'")
+        ->and($html)->toContain("\$('#tbl_list tbody').on('click', '.promote-to-alumni'")
+        ->and($html)->toContain('function deletePost')
+        // Tabel tetap dalam .table-responsive: menu dropdown fixed keluar dari pemotongannya, tombol Lihat/Ubah tetap di dalam
+        ->and($html)->toMatch('/<div class="table-responsive">\s*<table id="tbl_list"/');
 })->with(['admin.pesan-program.index', 'admin.pesan-webinar.index']);
 
 it('tautan ?ada_sisa=1 (dari dasbor) membuat kotak centang langsung tercentang', function (string $rute) {

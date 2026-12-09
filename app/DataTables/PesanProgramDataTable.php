@@ -25,8 +25,11 @@ class PesanProgramDataTable
     public const WEBINAR_CATEGORY_ID = 13;
 
     /**
-     * Isi kolom "Dibayar / Tagihan", mis. "Rp 1.500.000 / Rp 4.500.000", dengan badge "Sisa Rp X" untuk pesanan yang baru
-     * membayar sebagian (paid_dp). Hanya angka yang dicetak (diformat server), jadi tidak ada isian pengguna di HTML ini.
+     * Isi kolom "Dibayar / Tagihan": dibayar di baris pertama, "/ tagihan" di baris kedua (mis. "Rp 1.500.000" lalu
+     * "/ Rp 4.500.000"), dengan badge "Sisa Rp X" untuk pesanan yang baru membayar sebagian (paid_dp). Satu baris
+     * "Rp X / Rp Y" selebar ~210px dan, bersama tombol Aksi, membuat tabel lebih lebar dari kartunya pada layar 1280px
+     * sehingga kolom Aksi terpotong; dua baris cukup ~110px. Hanya angka yang dicetak (diformat server), jadi tidak ada
+     * isian pengguna di HTML ini. Spasi antar-<div> disengaja supaya teks tanpa tag tetap terbaca "Rp X / Rp Y".
      */
     private static function kolomPembayaran(PesanProgram $row): string
     {
@@ -35,19 +38,67 @@ class PesanProgramDataTable
         }
 
         $angka = PanelPembayaran::angkaDaftar($row);
-        $html = '<div class="text-nowrap">'.Rupiah::format($angka['dibayar']).' / '.Rupiah::format($angka['tagihan']);
+        $html = '<div class="text-nowrap">'.Rupiah::format($angka['dibayar']).'</div> ';
+        $html .= '<div class="text-nowrap text-muted">/ '.Rupiah::format($angka['tagihan']);
 
         if ($angka['perkiraan']) {
-            $html .= ' <span class="text-muted" title="Pesanan lama yang belum dimigrasi ke riwayat pembayaran; angka dihitung dari data lama.">*</span>';
+            $html .= ' <span title="Pesanan lama yang belum dimigrasi ke riwayat pembayaran; angka dihitung dari data lama.">*</span>';
         }
 
         $html .= '</div>';
 
         if (in_array($row->status, [MidtransPaymentService::STATUS_PAID_DP, 'dp'], true) && $angka['sisa'] > 0) {
-            $html .= '<span class="badge bg-warning text-dark">Sisa '.Rupiah::format($angka['sisa']).'</span>';
+            $html .= ' <span class="badge bg-warning text-dark">Sisa '.Rupiah::format($angka['sisa']).'</span>';
         }
 
         return $html;
+    }
+
+    /**
+     * Kolom Aksi: Lihat dan Ubah tetap tombol ikon; aksi sekunder (Export ke Peserta, Jadikan Alumni, Hapus) masuk satu
+     * dropdown. Lima tombol ikon sebaris memakai ~190px dan, pada layar 1280px (sidebar terbuka), memaksa kontainer tabel
+     * bergulir sehingga Hapus/Export/Alumni terpotong. Kelas dan atribut pemicunya (export-to-peserta, promote-to-alumni,
+     * deletePost, data-id, data-peringatan-hapus) dipertahankan agar skrip halaman daftar tidak berubah.
+     *
+     * Strategi popper "fixed" wajib: menu absolut di dalam .table-responsive (overflow) terpotong atau memunculkan
+     * gulir vertikal pada baris terakhir, sedangkan menu fixed keluar dari pemotongan itu. Rata-kanan lewat placement
+     * bottom-end, BUKAN kelas dropdown-menu-end: kelas itu memberi right:0 sehingga menu fixed yang belum diposisikan
+     * membentang selebar layar, Popper mengukur lebar 1280px dan menaruh menu menempel di tepi layar (64px di luar tombol)
+     * sampai ada gulir berikutnya; tanpa kelas itu menu langsung rata dengan sisi kanan tombol.
+     */
+    private static function kolomAksi(PesanProgram $row): HtmlString
+    {
+        $id = (int) $row->id;
+        $menu = '<li><a href="#" class="dropdown-item export-to-peserta" data-id="'.$id.'"><i class="bi bi-person-plus me-2"></i>Export ke Peserta</a></li>';
+
+        if ($row->is_alumni) {
+            $menu .= '<li><span class="dropdown-item-text text-success"><i class="bi bi-mortarboard-fill me-2"></i>Sudah Alumni</span></li>';
+        } elseif (in_array($row->status, ['paid_full', 'paid_dp'])) {
+            // Hanya untuk pesanan yang sudah membayar
+            $menu .= '<li><a href="#" class="dropdown-item promote-to-alumni" data-id="'.$id.'"><i class="bi bi-mortarboard me-2"></i>Jadikan Alumni</a></li>';
+        }
+
+        // Tombol hapus hanya untuk super-admin
+        if (auth()->user()->hasRole('super-admin')) {
+            // Pesanan yang sudah menerima uang: peringatan (uang tetap di omzet, refund dulu) ikut ke dialog konfirmasi.
+            $peringatanHapus = PanelPembayaran::teksPeringatanHapus((int) $row->total_dibayar);
+            // Pesanan tanpa uang: tanpa atribut peringatan, seperti semula.
+            $atributPeringatan = $peringatanHapus === null
+                ? ''
+                : ' data-hapus-id="'.$id.'" data-peringatan-hapus="'.e($peringatanHapus).'"';
+            $menu .= '<li><hr class="dropdown-divider"></li>';
+            $menu .= '<li><a href="#" class="dropdown-item text-danger"'.$atributPeringatan.' onclick="deletePost('.$id.')"><i class="bi bi-trash me-2"></i>Hapus</a></li>';
+        }
+
+        return new HtmlString('
+                <div class="btn-group" role="group" aria-label="Actions">
+                    <a href="'.route('admin.pesan-program.show', $id).'" class="btn icon btn-primary"><i class="bi bi-eye"></i></a>
+                    <a href="'.route('admin.pesan-program.edit', $id).'" class="btn icon btn-warning"><i class="bi bi-pencil"></i></a>
+                    <div class="btn-group" role="group">
+                        <button type="button" class="btn icon btn-secondary" data-bs-toggle="dropdown" data-bs-popper-config=\'{"strategy":"fixed","placement":"bottom-end"}\' aria-expanded="false" aria-label="Aksi lainnya" title="Aksi lainnya"><i class="bi bi-three-dots-vertical"></i></button>
+                        <ul class="dropdown-menu">'.$menu.'</ul>
+                    </div>
+                </div>');
     }
 
     /**
@@ -158,39 +209,7 @@ class PesanProgramDataTable
                     return '<span class="badge text-bg-warning">pending</span>';
                 }
             })
-            ->addColumn('action', function ($row) {
-                $button = '
-                <div class="btn-group" role="group" aria-label="Actions">
-                    <a href="'.route('admin.pesan-program.show', $row->id).'" class="btn icon btn-primary"><i class="bi bi-eye"></i></a>
-                    <a href="'.route('admin.pesan-program.edit', $row->id).'" class="btn icon btn-warning"><i class="bi bi-pencil"></i></a>';
-
-                // Tombol delete hanya untuk super-admin
-                if (auth()->user()->hasRole('super-admin')) {
-                    // Pesanan yang sudah menerima uang: peringatan (uang tetap di omzet, refund dulu) ikut ke dialog konfirmasi.
-                    $peringatanHapus = PanelPembayaran::teksPeringatanHapus((int) $row->total_dibayar);
-                    // Pesanan tanpa uang: HTML tombol tetap persis seperti semula.
-                    $atributPeringatan = $peringatanHapus === null
-                        ? ''
-                        : ' data-hapus-id="'.$row->id.'" data-peringatan-hapus="'.e($peringatanHapus).'"';
-                    $button .= '<a href="#" class="btn icon btn-danger"'.$atributPeringatan.' onclick="deletePost('.$row->id.')"><i class="bi bi-trash"></i></a>';
-                }
-
-                $button .= '<a href="#" class="btn icon btn-info export-to-peserta" data-id="'.$row->id.'" title="Export to Peserta"><i class="bi bi-person-plus"></i></a>';
-
-                // Alumni promotion button
-                if ($row->is_alumni) {
-                    $button .= '<span class="btn icon btn-success" title="Sudah Alumni"><i class="bi bi-mortarboard-fill"></i></span>';
-                } else {
-                    // Only show for paid users
-                    if (in_array($row->status, ['paid_full', 'paid_dp'])) {
-                        $button .= '<a href="#" class="btn icon btn-outline-success promote-to-alumni" data-id="'.$row->id.'" title="Jadikan Alumni"><i class="bi bi-mortarboard"></i></a>';
-                    }
-                }
-
-                $button .= '</div>';
-
-                return new HtmlString($button);
-            })
+            ->addColumn('action', fn (PesanProgram $row) => self::kolomAksi($row))
             ->make(true);
     }
 }
