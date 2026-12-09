@@ -294,6 +294,10 @@ it('path bukti di database yang menyimpang (traversal, di luar folder bukti) tid
     'traversal dalam' => ['bukti-bayar/2026/12/../../../rahasia.txt'],
     'path absolut' => ['/etc/passwd'],
     'kosong' => [''],
+    // Folder, bukan berkas: exists() Flysystem juga benar untuk direktori, lalu pengambilan metadata melempar dan jadi 500
+    'folder bukti itu sendiri' => ['bukti-bayar/'],
+    'subfolder bukti' => ['bukti-bayar/2026'],
+    'folder bulan yang berisi berkas' => ['bukti-bayar/2026/12'],
 ]);
 
 it('bukti tetap tersimpan dan bisa diunduh setelah pembayarannya dibatalkan (jejak audit)', function () {

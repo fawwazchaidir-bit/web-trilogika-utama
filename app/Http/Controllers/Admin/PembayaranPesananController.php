@@ -121,7 +121,9 @@ class PembayaranPesananController extends Controller
         abort_if($path === '' || ! str_starts_with($path, $prefiks) || str_contains($path, '..'), 404);
 
         $disk = Storage::disk('local');
-        abort_unless($disk->exists($path), 404);
+        // fileExists, bukan exists: exists() juga benar untuk direktori (mis. "bukti-bayar/" hasil data yang dimanipulasi),
+        // lalu response() gagal mengambil ukuran berkas dan menjadi 500.
+        abort_unless($disk->fileExists($path), 404);
 
         $ekstensi = strtolower(pathinfo($path, PATHINFO_EXTENSION));
         [$tipe, $inline] = self::TIPE_BUKTI[$ekstensi] ?? ['application/octet-stream', false];
