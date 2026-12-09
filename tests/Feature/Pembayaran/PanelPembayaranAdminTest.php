@@ -721,8 +721,8 @@ it('kiriman kembar dari modal Catat Pembayaran: pesan penolakan tampil DI DALAM 
         ->and($dalamModal[0])->toContain('baru saja dicatat')
         // Isian yang dikirim ikut kembali supaya admin tahu apa yang ditolak
         ->and($html)->toContain('value="350000"')
-        // Salinan di luar modal tetap ada untuk kasus modal tidak bisa dibuka ulang
-        ->and(panelTeksXpath($html, '//*[@data-error-pembayaran="pembayaran"][not(ancestor::*[@id="modal-pembayaran-catat"])]'))->toHaveCount(1);
+        // Tidak diulang di blok halaman (yang tertutup latar gelap dan hanya terlihat sepotong di tepi kanan)
+        ->and(panelTeksXpath($html, '//*[@data-error-pembayaran][not(ancestor::*[@id="modal-pembayaran-catat"])]'))->toBe([]);
 });
 
 it('penolakan tanpa isian sendiri tampil di dalam modal Anggap lunas dan modal Refund yang dibuka ulang, hanya pada modal pengirimnya', function (string $form, string $kunci) {
@@ -738,6 +738,9 @@ it('penolakan tanpa isian sendiri tampil di dalam modal Anggap lunas dan modal R
             expect($isi[0])->toContain('Penolakan uji untuk '.$kunci.'.');
         }
     }
+
+    // Satu salinan saja: di dalam modal pengirim, bukan lagi di blok halaman
+    expect(panelTeksXpath($html, '//*[@data-error-pembayaran="'.$kunci.'"]'))->toHaveCount(1);
 })->with([
     'anggap lunas, pesanan' => ['anggap_lunas', 'pesanan'],
     'anggap lunas, pembayaran' => ['anggap_lunas', 'pembayaran'],
@@ -755,3 +758,12 @@ it('penolakan tanpa modal yang bisa dibuka ulang (mis. batalkan, atau tanpa _for
     expect(panelTeksXpath($html, '//*[@data-error-pembayaran="pembayaran"][not(ancestor::*[contains(@class, "modal")])]'))->toHaveCount(1)
         ->and(panelTeksXpath($html, '//*[contains(@class, "modal")]//*[@data-error-pembayaran]'))->toBe([]);
 })->with(['batalkan', '']);
+
+it('modal pengirim sudah tidak ada di halaman (mis. pesanan sudah lunas): pesan penolakan tetap tampil di blok halaman, bukan hilang', function (string $form) {
+    [$pesanan] = panelPesananLunas($this);
+
+    $html = panelDetailSetelahDitolak($this, $this->superAdmin, $pesanan, $form, ['pembayaran' => ['Penolakan uji.']]);
+
+    expect($html)->not->toContain('id="modal-pembayaran-catat"')
+        ->and(panelTeksXpath($html, '//*[@data-error-pembayaran="pembayaran"]'))->toHaveCount(1);
+})->with(['catat', 'anggap_lunas']);

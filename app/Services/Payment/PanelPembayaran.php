@@ -147,6 +147,21 @@ final class PanelPembayaran
         return $this->bisaMencatat() && $this->totalDibayar > 0;
     }
 
+    /**
+     * Apakah modal formulir `$form` (catat | anggap_lunas | refund) dirender di halaman detail untuk pengguna ini? Satu
+     * definisi untuk tombol, modal, dan keputusan di mana pesan penolakan tampil (di dalam modal yang dibuka ulang, atau
+     * di blok halaman bila modalnya tidak ada).
+     */
+    public function adaModal(string $form, bool $superAdmin): bool
+    {
+        return match ($form) {
+            'catat' => $this->bisaMencatat(),
+            'anggap_lunas' => $superAdmin && $this->bisaAnggapLunas(),
+            'refund' => $superAdmin && $this->bisaRefund(),
+            default => false,
+        };
+    }
+
     /** Paid Full pada pesanan yang belum menerima pembayaran = penuh; yang sudah menerima (DP) = pelunasan. */
     public function jenisPaidFull(): string
     {

@@ -14,17 +14,17 @@
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h4 class="mb-0">Pembayaran</h4>
         <div class="d-flex flex-wrap gap-2">
-            @if ($panel->bisaMencatat())
+            @if ($panel->adaModal('catat', $superAdmin))
                 <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modal-pembayaran-catat">
                     <i class="bi bi-plus-circle"></i> Catat Pembayaran
                 </button>
             @endif
-            @if ($superAdmin && $panel->bisaAnggapLunas())
+            @if ($panel->adaModal('anggap_lunas', $superAdmin))
                 <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#modal-pembayaran-anggap_lunas">
                     Anggap lunas
                 </button>
             @endif
-            @if ($superAdmin && $panel->bisaRefund())
+            @if ($panel->adaModal('refund', $superAdmin))
                 <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#modal-pembayaran-refund">
                     Catat Refund
                 </button>
@@ -118,7 +118,7 @@
 </div>
 
 {{-- Modal: Catat Pembayaran (DP, pembayaran penuh, atau pelunasan) --}}
-@if ($panel->bisaMencatat())
+@if ($panel->adaModal('catat', $superAdmin))
     <div class="modal fade" id="modal-pembayaran-catat" tabindex="-1" aria-labelledby="judul-pembayaran-catat" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
             <form class="modal-content" method="POST" enctype="multipart/form-data" data-cegah-ganda
@@ -130,7 +130,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
                 <div class="modal-body">
-                    {{-- Kunci tanpa isian sendiri: salinan di luar modal tertutup latar gelap saat modal ini dibuka ulang --}}
+                    {{-- Kunci tanpa isian sendiri: blok di halaman tertutup latar gelap saat modal ini dibuka ulang, jadi pesannya tampil di sini (show.blade.php tidak menampilkannya lagi di luar modal) --}}
                     @if (old('_form') === 'catat')
                         @include('pesan_program.partials.error-pembayaran', ['kunci' => ['pesanan', 'pembayaran', 'sumber'], 'dalamModal' => true])
                     @endif
@@ -170,7 +170,7 @@
 @endif
 
 {{-- Modal: Anggap lunas (super-admin): sisa tagihan dijadikan potongan --}}
-@if ($superAdmin && $panel->bisaAnggapLunas())
+@if ($panel->adaModal('anggap_lunas', $superAdmin))
     <div class="modal fade" id="modal-pembayaran-anggap_lunas" tabindex="-1" aria-labelledby="judul-pembayaran-anggap" aria-hidden="true">
         <div class="modal-dialog">
             <form class="modal-content" method="POST" data-cegah-ganda action="{{ route('admin.pesan-program.pembayaran.anggap-lunas', $pesanProgram) }}">
@@ -181,7 +181,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
                 <div class="modal-body">
-                    {{-- Kunci tanpa isian sendiri: salinan di luar modal tertutup latar gelap saat modal ini dibuka ulang --}}
+                    {{-- Kunci tanpa isian sendiri: blok di halaman tertutup latar gelap saat modal ini dibuka ulang, jadi pesannya tampil di sini (show.blade.php tidak menampilkannya lagi di luar modal) --}}
                     @if (old('_form') === 'anggap_lunas')
                         @include('pesan_program.partials.error-pembayaran', ['kunci' => ['pesanan', 'pembayaran', 'sumber'], 'dalamModal' => true])
                     @endif
@@ -202,7 +202,7 @@
 @endif
 
 {{-- Modal: Catat Refund (super-admin) --}}
-@if ($superAdmin && $panel->bisaRefund())
+@if ($panel->adaModal('refund', $superAdmin))
     <div class="modal fade" id="modal-pembayaran-refund" tabindex="-1" aria-labelledby="judul-pembayaran-refund" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
             <form class="modal-content" method="POST" enctype="multipart/form-data" data-cegah-ganda
@@ -214,7 +214,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
                 <div class="modal-body">
-                    {{-- Kunci tanpa isian sendiri: salinan di luar modal tertutup latar gelap saat modal ini dibuka ulang --}}
+                    {{-- Kunci tanpa isian sendiri: blok di halaman tertutup latar gelap saat modal ini dibuka ulang, jadi pesannya tampil di sini (show.blade.php tidak menampilkannya lagi di luar modal) --}}
                     @if (old('_form') === 'refund')
                         @include('pesan_program.partials.error-pembayaran', ['kunci' => ['pesanan', 'pembayaran', 'sumber'], 'dalamModal' => true])
                     @endif

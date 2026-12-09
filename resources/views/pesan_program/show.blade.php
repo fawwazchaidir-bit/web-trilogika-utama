@@ -18,9 +18,13 @@
     <h1>Detail Order</h1>
     @include('pesan_program.partials.flash-pembayaran', ['denganSukses' => true])
     {{-- Penolakan bisnis yang tidak punya kolom isian sendiri (modal batalkan tidak bisa dibuka ulang, jadi alasannya ikut).
-         Modal catat/anggap lunas/refund yang dibuka ulang menutupi blok ini dengan latar gelapnya, jadi modal itu memuat salinan
-         pesan yang sama di dalamnya (panel-pembayaran); blok ini tetap perlu untuk kiriman tanpa modal dan saat modal ditutup. --}}
-    @include('pesan_program.partials.error-pembayaran', ['kunci' => array_merge(['pesanan', 'pembayaran', 'sumber'], old('_form') === 'batalkan' ? ['alasan'] : [])])
+         Bila kiriman berasal dari modal catat/anggap lunas/refund yang ada di halaman ini, modal itu dibuka ulang dan latar
+         gelapnya menutupi blok ini, jadi pesannya tampil di DALAM modal (panel-pembayaran) dan tidak diulang di sini. Untuk
+         kiriman lain (batalkan, tanpa _form, atau modalnya tidak ada lagi) pesan tampil di sini. --}}
+    @php($modalDibukaUlang = $panel->adaModal((string) old('_form'), auth()->user()?->hasRole('super-admin') ?? false))
+    @unless ($modalDibukaUlang)
+        @include('pesan_program.partials.error-pembayaran', ['kunci' => array_merge(['pesanan', 'pembayaran', 'sumber'], old('_form') === 'batalkan' ? ['alasan'] : [])])
+    @endunless
     <table class="table">
         <tr>
             <td colspan="3">
