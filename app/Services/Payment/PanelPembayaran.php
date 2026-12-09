@@ -183,6 +183,44 @@ final class PanelPembayaran
         return $kandidat !== null && $kandidat > 0 && $kandidat <= $sisa ? $kandidat : null;
     }
 
+    /**
+     * Pesanan bertipe DP yang belum menerima pembayaran: statusnya process_dp, atau harga transaksi pertamanya (nominal DP)
+     * di bawah tagihan. Pesanan penuh memakai harga = tagihan. Dasar jenis dan nominal bawaan dialog "Catat Pembayaran".
+     */
+    public function bertipeDp(): bool
+    {
+        if ($this->adaPembayaran) {
+            return false;
+        }
+
+        $hargaPesanan = (int) round((float) $this->pesanan->harga);
+
+        return $this->pesanan->status === MidtransPaymentService::STATUS_PROCESS_DP
+            || ($hargaPesanan > 0 && $hargaPesanan < $this->totalTagihan);
+    }
+
+    /**
+     * Jenis yang terpilih saat dialog "Catat Pembayaran" dibuka: pelunasan bila sudah ada pembayaran, DP untuk pesanan
+     * bertipe DP, selain itu pembayaran penuh. Tanpa ini DP yang langsung disimpan tercatat sebagai "Pembayaran Penuh".
+     */
+    public function jenisBawaanCatat(): string
+    {
+        return match (true) {
+            $this->adaPembayaran => PembayaranPesanan::JENIS_PELUNASAN,
+            $this->bertipeDp() => PembayaranPesanan::JENIS_DP,
+            default => PembayaranPesanan::JENIS_PENUH,
+        };
+    }
+
+    /**
+     * Nominal bawaan dialog "Catat Pembayaran" untuk jenis bawaannya: nominal DP untuk pesanan DP (kosong bila tidak ada angka
+     * yang masuk akal; tidak pernah diisi tagihan penuh, supaya DP tidak tercatat sebesar seluruh tagihan), selain itu sisa.
+     */
+    public function nominalBawaanCatat(): ?int
+    {
+        return $this->jenisBawaanCatat() === PembayaranPesanan::JENIS_DP ? $this->nominalBawaanDp() : $this->nominalBawaanPaidFull();
+    }
+
     /** Nominal bawaan form Paid Full: sisa tagihan (untuk pesanan tanpa pembayaran, sisa = total tagihan). */
     public function nominalBawaanPaidFull(): int
     {

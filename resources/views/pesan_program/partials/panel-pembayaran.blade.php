@@ -139,25 +139,26 @@
                         @error('jenis')<div class="alert alert-danger py-2">{{ $message }}</div>@enderror
                         <p class="mb-3">Pelunasan. Sisa tagihan saat ini <strong>{{ $rp($panel->sisa()) }}</strong>.
                             Nominal boleh lebih kecil bila peserta melunasi sebagian; status tetap <code>paid_dp</code> sampai lunas.</p>
-                        @php($nominalBawaan = $panel->nominalBawaanPaidFull())
                     @else
                         <div class="mb-3">
                             <span class="form-label d-block">Jenis pembayaran</span>
-                            @php($jenisLama = old('jenis'))
+                            {{-- Bawaan menurut tipe pesanan: pesanan DP membuka dialog dengan DP + nominal DP, pesanan penuh dengan penuh.
+                                 Pilihan admin sebelumnya (validasi gagal) dipertahankan. --}}
+                            @php($jenisPilihan = in_array(old('jenis'), ['dp', 'penuh'], true) ? old('jenis') : $panel->jenisBawaanCatat())
                             <div class="form-check form-check-inline">
                                 <input class="form-check-input" type="radio" name="jenis" id="jenis-dp" value="dp"
-                                    data-nominal="{{ $panel->nominalBawaanDp() }}" @checked($jenisLama === 'dp')>
+                                    data-nominal="{{ $panel->nominalBawaanDp() }}" @checked($jenisPilihan === 'dp')>
                                 <label class="form-check-label" for="jenis-dp">DP</label>
                             </div>
                             <div class="form-check form-check-inline">
                                 <input class="form-check-input" type="radio" name="jenis" id="jenis-penuh" value="penuh"
-                                    data-nominal="{{ $panel->nominalBawaanPaidFull() }}" @checked($jenisLama === null || $jenisLama === 'penuh')>
+                                    data-nominal="{{ $panel->nominalBawaanPaidFull() }}" @checked($jenisPilihan === 'penuh')>
                                 <label class="form-check-label" for="jenis-penuh">Pembayaran penuh</label>
                             </div>
                             @error('jenis')<div class="text-danger small">{{ $message }}</div>@enderror
                         </div>
-                        @php($nominalBawaan = $panel->nominalBawaanPaidFull())
                     @endif
+                    @php($nominalBawaan = $panel->nominalBawaanCatat())
                     @include('pesan_program.partials.field-pembayaran', ['idAwalan' => 'catat', 'nominalBawaan' => $nominalBawaan])
                 </div>
                 <div class="modal-footer">
