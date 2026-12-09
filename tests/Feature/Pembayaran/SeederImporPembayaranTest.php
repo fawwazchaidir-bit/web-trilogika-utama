@@ -96,22 +96,49 @@ it('JsonDataSeeder membuang ringkasan pembayaran dari baris pesan_programs, dan 
         ->and($pulih->lunas_at)->toBeNull();
 });
 
-it('JsonDataSeeder mengosongkan pembayaran_pesanan bersama pesan_programs, supaya baris yatim tidak menempel ke pesanan baru ber-id sama', function () {
-    $pesanan = F::pesanan('DP');
-    F::layanan()->catat($pesanan, F::data(['jenis' => 'dp', 'nominal' => 500000, 'dibayar_at' => '2026-11-20']), F::admin());
-    expect(PembayaranPesanan::query()->count())->toBe(1);
-
+/** Subkelas pembuka untuk mengakses bagian terproteksi JsonDataSeeder dari tes. */
+function seederTerbuka(): JsonDataSeeder
+{
     $seeder = new class extends JsonDataSeeder
     {
         public function kosongkan(): void
         {
             $this->truncateTables();
         }
+
+        /** @return list<string> */
+        public function daftarKosongkan(): array
+        {
+            return $this->tablesToTruncate;
+        }
     };
     $seeder->setCommand(Mockery::mock(Command::class)->shouldIgnoreMissing());
-    $seeder->kosongkan();
 
-    // Riwayat ikut hilang bersama pesanannya (FK dimatikan saat seeder berjalan, jadi tidak ada cascade yang menolong)
+    return $seeder;
+}
+
+it('JsonDataSeeder mengosongkan riwayat pembayaran sebelum pesanan, di semua driver (anak lebih dulu dari induknya)', function () {
+    $daftar = seederTerbuka()->daftarKosongkan();
+
+    // Tanpa ini baris pembayaran yatim menempel ke pesanan baru yang kebetulan memakai id sama (FK dimatikan saat seeder jalan)
+    expect($daftar)->toContain('pembayaran_pesanan')
+        ->and(array_search('pembayaran_pesanan', $daftar, true))->toBeLessThan(array_search('pesan_programs', $daftar, true));
+});
+
+it('JsonDataSeeder benar-benar mengosongkan pembayaran_pesanan bersama pesan_programs, sehingga baris yatim tidak menempel ke pesanan baru ber-id sama', function () {
+    // TRUNCATE di MySQL/MariaDB adalah DDL: commit implisit (bocor ke tes lain) dan ditolak untuk tabel yang dirujuk FK, padahal
+    // seeder aslinya mematikan FK_CHECKS dulu. Urutan daftar dijaga tes di atas pada semua driver; perilakunya diuji di SQLite.
+    if (DB::getDriverName() !== 'sqlite') {
+        $this->markTestSkipped('TRUNCATE adalah DDL di MySQL/MariaDB; perilaku diuji pada SQLite, urutan daftar pada semua driver.');
+    }
+
+    $pesanan = F::pesanan('DP');
+    F::layanan()->catat($pesanan, F::data(['jenis' => 'dp', 'nominal' => 500000, 'dibayar_at' => '2026-11-20']), F::admin());
+    expect(PembayaranPesanan::query()->count())->toBe(1);
+
+    seederTerbuka()->kosongkan();
+
+    // Riwayat ikut hilang bersama pesanannya
     expect(PesanProgram::query()->count())->toBe(0)
         ->and(PembayaranPesanan::query()->count())->toBe(0);
 
