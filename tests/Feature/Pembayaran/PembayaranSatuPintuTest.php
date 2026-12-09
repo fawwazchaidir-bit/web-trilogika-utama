@@ -20,6 +20,18 @@ use Tests\Support\PembayaranFixtures as F;
  * baru yang ditemukan reviewer harus ditambahkan ke dataset itu bersama aturannya. Kepastian sesungguhnya datang dari
  * review kode dan dari tes perilaku (PembayaranServiceTest, PembayaranMidtransTest).
  *
+ * Aturan "dinamis" (aturanSatuPintuDinamis) menangani penulisan yang kolomnya tidak terlihat dari teks: array isian dari
+ * variabel/permintaan (`fill(request()->all())`, `update($data)`, `DB::table('pesan_programs')->update(...)`), `'status' =>`
+ * dari nilai dinamis, dan nama properti yang dirakit (`$p->$kol = 5`). Karena tipe penerimanya tidak terlihat, aturan itu
+ * berlaku untuk SEMUA penerima di berkas yang menyebut PesanProgram/pesan_programs/PembayaranPesanan/`->pesanan`. Berkas
+ * yang sah melakukannya harus terdaftar di KECUALIAN_SATU_PINTU dengan alasan. Yang masih lolos dari pemindai ini: penulisan
+ * lewat berkas yang tidak menyebut pesanan sama sekali, nama kolom yang dirakit di dalam array literal
+ * (`['total_'.'dibayar' => 5]`), dan kode yang dimuat dinamis.
+ *
+ * Pelengkapnya di RUNTIME adalah PesanProgramObserver::updating (diuji di PenjagaSatuPintuRuntimeTest): penulisan ringkasan
+ * lewat model dari kode aplikasi di luar PembayaranService dicatat sebagai peringatan di log aplikasi dengan berkas:baris
+ * penulisnya. Ia hanya melihat penulisan lewat instance model (bukan query massal atau DB::table) dan tidak menolak.
+ *
  * Yang SENGAJA tidak dijaga di sini (dan alasannya):
  *  - status `canceled`: bukan status lunas dan tidak menyentuh uang. Penulisnya: MidtransPaymentService::markFailed
  *    (transaksi gagal/expire), RequestSnapToken (Snap gagal dibuat), DashboardMetrics::tandaiBatalMenggantung (massal,
@@ -30,8 +42,16 @@ use Tests\Support\PembayaranFixtures as F;
 /** File yang boleh menulis, dengan aturan yang dikecualikan dan alasannya. Hapus entri begitu penulisnya dialihkan. */
 const KECUALIAN_SATU_PINTU = [
     'app/Actions/Checkout/CreateRegistration.php' => [
-        'aturan' => ['status_lunas', 'ringkasan'],
-        'alasan' => 'Pesanan BARU: total_tagihan diisi sekali saat pesanan dibuat; jalur pesanan gratis (Rp0) langsung paid_full + paid_at tanpa Midtrans dan tanpa baris pembayaran (total_tagihan 0).',
+        'aturan' => ['status_lunas', 'status_dinamis', 'ringkasan'],
+        'alasan' => 'Pesanan BARU: total_tagihan diisi sekali saat pesanan dibuat, status awal datang dari hitungan harga server (quote->status: process_*); jalur pesanan gratis (Rp0) langsung paid_full + paid_at tanpa Midtrans dan tanpa baris pembayaran (total_tagihan 0).',
+    ],
+    'database/seeders/PesanProgramSeeder.php' => [
+        'aturan' => ['massal_dinamis'],
+        'alasan' => 'Restore backup JSON (dev/staging, bukan alur produksi): baris diisi dari berkas. Kolom ringkasan pembayaran (total_tagihan, total_dibayar, lunas_at) dibuang sebelum diisi (PesanProgram::KOLOM_RINGKASAN_PEMBAYARAN) karena riwayatnya tidak ikut; `pembayaran:backfill` membangunnya. Dijaga SeederImporPembayaranTest.',
+    ],
+    'database/seeders/JsonDataSeeder.php' => [
+        'aturan' => ['massal_dinamis'],
+        'alasan' => 'Restore backup phpMyAdmin (dev/staging, bukan alur produksi): DB::table($tabel)->insert($baris) untuk banyak tabel. Untuk pesan_programs kolom ringkasan pembayaran dibuang dan pembayaran_pesanan dikosongkan; `pembayaran:backfill` membangunnya. Dijaga SeederImporPembayaranTest.',
     ],
 ];
 
@@ -50,6 +70,7 @@ function aturanSatuPintu(): array
         // status lunas ditulis lewat array, assignment, setAttribute, index array, atau SQL mentah (nilainya boleh bersyarat)
         'status_lunas' => "/(?:['\"]status['\"]\\s*=>[^,;\\]]*?(?:{$lunas})"
             ."|->status\\s*=(?!=)[^;]*?(?:{$lunas})"
+            ."|->\\s*\\{\\s*['\"]status['\"]\\s*\\}\\s*=(?!=)[^;]*?(?:{$lunas})"
             ."|->\\s*(?:setAttribute|offsetSet)\\(\\s*['\"]status['\"]\\s*,[^;]*?(?:{$lunas})"
             ."|\\[\\s*['\"]status['\"]\\s*\\]\\s*=(?!=)[^;]*?(?:{$lunas})"
             ."|\\bSET\\b[^;]*?\\bstatus\\s*=\\s*\\\\?['\"]?(?:paid_full|paid_dp|full|dp)\\b)/is",
@@ -72,6 +93,48 @@ function aturanSatuPintu(): array
             .'|->\\s*pembayaran\\s*\\(\\s*\\)(?:(?!;).)*?->(?:'.$tulisRelasi.')\\('
             .'|table\\(\\s*[\'"]pembayaran_pesanan[\'"]\\s*\\)(?:(?!;).)*?->(?:insert|insertOrIgnore|update|delete|truncate|upsert|increment|decrement)\\('
             .'|\\b(?:UPDATE|INSERT\\s+INTO|DELETE\\s+FROM|REPLACE\\s+INTO|TRUNCATE(?:\\s+TABLE)?|ALTER\\s+TABLE|DROP\\s+TABLE)\\s+`?pembayaran_pesanan\\b)/is',
+    ];
+}
+
+/**
+ * Berkas yang menyentuh pesanan atau pembayaran. Aturan "dinamis" di bawah hanya berlaku di sini: di berkas yang tidak
+ * pernah menyebut PesanProgram/pesan_programs, `$article->update($validated)` bukan urusan satu pintu tulis dan tidak
+ * boleh dituduh. Relasi `->pesanan` ikut karena pembayaran bisa menjangkau pesanan lewat itu tanpa menyebut kelasnya.
+ */
+function menyentuhPesanan(string $bersih): bool
+{
+    return preg_match('/\b(?:PesanProgram|PembayaranPesanan)\b|pesan_programs|pembayaran_pesanan|->\s*pesanan\b/', $bersih) === 1;
+}
+
+/**
+ * Penulisan yang TIDAK bisa dinilai dari teksnya karena nama kolom atau isinya baru diketahui saat dijalankan: array
+ * isian dari variabel/permintaan (`fill(request()->all())`, `forceFill(Arr::except(...))`, `update($data)`), status dari
+ * nilai dinamis, dan nama properti/atribut yang dirakit. Daripada menebak, berkas pesanan yang melakukannya harus
+ * menjelaskan diri sebagai kecualian bernama (atau dialihkan ke PembayaranService).
+ *
+ * @return array<string, string> aturan => pola regex (pada kode TANPA komentar), hanya untuk berkas yang menyentuhPesanan()
+ */
+function aturanSatuPintuDinamis(): array
+{
+    $tulis = 'forceFill|fill|update|updateOrCreate|firstOrCreate|forceCreate|create|upsert|insert|insertOrIgnore|updateOrInsert|'
+        .'updateQuietly|createQuietly|forceCreateQuietly';
+    $op = '(?:=(?![=>])|\+=|-=|\*=|\/=|\.=|\?\?=|\+\+|--)';
+    // Panggilan statis hanya dinilai pada PesanProgram (Peserta::create($data) di berkas yang sama bukan urusan kita);
+    // panggilan berantai (->update(...)) dinilai apa pun penerimanya karena tipenya tidak terlihat dari teks.
+    $penerima = '(?:->\s*|\bPesanProgram::\s*)';
+
+    return [
+        // argumen bukan array literal (variabel, request()->all(), Arr::except(...), array_merge(...)): kolomnya tak terlihat
+        // (\s*+ posesif: tanpa itu \s* mundur ke nol spasi lalu lookahead melihat spasi dan lolos begitu saja)
+        'massal_dinamis' => '/'.$penerima.'(?:'.$tulis.')\s*\(\s*+(?!\[|\)|array\s*\()/i',
+        // 'status' => nilai yang bukan literal dan bukan konstanta non-lunas. Ternary yang cabangnya literal dinilai aturan
+        // status_lunas (cabang lunas ditangkap di sana), jadi tidak dituduh di sini.
+        'status_dinamis' => '/'.$penerima.'(?:'.$tulis.')\s*\([^;]*?[\'"]status[\'"]\s*=>\s*+'
+            .'(?![\'"]|[\w\\\\]+::STATUS_(?:CANCELED|PROCESS_FULL|PROCESS_DP)\b|[^,\]]*(?<!\?)\?(?!\?)[^,\]]*[\'"])/is',
+        // nama properti/atribut dirakit: $p->$kol = 5; $p->{$kol} = 5; $p->{'total_'.'dibayar'} = 5; setAttribute($kol, 5)
+        'properti_dinamis' => '/(?:->\s*\$\w+\s*'.$op
+            .'|->\s*\{(?!\s*[\'"][^\'"}]*[\'"]\s*\})[^}]*\}\s*'.$op
+            .'|->\s*(?:setAttribute|offsetSet)\s*\(\s*(?![\'"]))/is',
     ];
 }
 
@@ -127,6 +190,14 @@ function pelanggaranSatuPintu(string $kode): array
     foreach (aturanSatuPintu() as $nama => $pola) {
         if (preg_match($pola, $bersih) === 1) {
             $dilanggar[] = $nama;
+        }
+    }
+
+    if (menyentuhPesanan($bersih)) {
+        foreach (aturanSatuPintuDinamis() as $nama => $pola) {
+            if (preg_match($pola, $bersih) === 1) {
+                $dilanggar[] = $nama;
+            }
         }
     }
 
@@ -196,13 +267,19 @@ it('setiap kecualian masih benar-benar dipakai, supaya daftar tidak membusuk', f
     }
 });
 
-it('menjaga kecualian tetap sempit: hanya CreateRegistration, dan MidtransPaymentService tidak termasuk', function () {
+it('menjaga kecualian tetap sempit: hanya CreateRegistration dan dua seeder impor, dan MidtransPaymentService tidak termasuk', function () {
     // Menghapus entri boleh; menambah entri baru harus disengaja dengan mengubah tes ini juga, sehingga terlihat di
     // review. PesanProgramController sudah dialihkan ke PembayaranService (tombol status halaman edit) dan tidak boleh
-    // kembali menjadi kecualian.
+    // kembali menjadi kecualian. Seeder impor hanya boleh punya aturan "massal_dinamis" (isian dari berkas backup).
     expect(array_diff(array_keys(KECUALIAN_SATU_PINTU), [
         'app/Actions/Checkout/CreateRegistration.php',
+        'database/seeders/PesanProgramSeeder.php',
+        'database/seeders/JsonDataSeeder.php',
     ]))->toBe([]);
+
+    foreach (['database/seeders/PesanProgramSeeder.php', 'database/seeders/JsonDataSeeder.php'] as $seeder) {
+        expect(KECUALIAN_SATU_PINTU[$seeder]['aturan'])->toBe(['massal_dinamis']);
+    }
 
     // Penulis baru di tahap B (controller dan Form Request pembayaran) harus bersih tanpa kecualian.
     foreach ([
@@ -272,6 +349,26 @@ it('mendeteksi penulis liar pada potongan kode buruk', function (string $kode, s
     'status lunas lewat setAttribute' => ["\$p->setAttribute('status', 'paid_dp');", 'status_lunas'],
     'status lunas lewat index array' => ["\$data['status'] = 'paid_full';", 'status_lunas'],
     'status lunas lewat SQL mentah' => ["DB::statement(\"UPDATE pesan_programs SET status = 'paid_full' WHERE id = 1\");", 'status_lunas'],
+    // Bentuk yang lolos dari pemindai pada review berikutnya (S3, S4, T01, T04, T10) dan kerabat dekatnya. Aturan "dinamis"
+    // hanya berlaku di berkas yang menyebut PesanProgram/pesan_programs, jadi potongan di bawah memuat konteks itu.
+    'S3 status dari input permintaan' => ["\$p = PesanProgram::find(1);\n\$p->forceFill(['status' => request()->input('status')])->save();", 'status_dinamis'],
+    'S3 status dari variabel' => ["\$p = PesanProgram::find(1);\n\$p->update(['status' => \$status]);", 'status_dinamis'],
+    'S3 status dari properti objek lain' => ["PesanProgram::query()->where('id', 1)->update(['catatan' => 'x', 'status' => \$baris->status]);", 'status_dinamis'],
+    'S4 DB::table pesan_programs update dari input' => ["DB::table('pesan_programs')->where('id', 1)->update(request()->all());", 'massal_dinamis'],
+    'S4 DB::table pesan_programs insert dari variabel' => ["DB::table(\"pesan_programs\")->insert(\$baris);", 'massal_dinamis'],
+    'T01 properti status bertanda kurung kurawal' => ["\$p = PesanProgram::find(1);\n\$p->{'status'} = 'paid_full';\n\$p->save();", 'status_lunas'],
+    'T01 properti status bertanda kurung kurawal, konstanta' => ["\$p->{\"status\"} = MidtransPaymentService::STATUS_PAID_DP;", 'status_lunas'],
+    'T04 fill dari seluruh input permintaan' => ["\$p = PesanProgram::find(1);\n\$p->fill(request()->all())->save();", 'massal_dinamis'],
+    'T04 forceFill dari Arr::except (bentuk seeder impor)' => ["(new PesanProgram)->forceFill(Arr::except(\$row, ['id']))->save();", 'massal_dinamis'],
+    'T04 update lewat query statis dari variabel' => ["PesanProgram::query()->where('id', 1)->update(\$data);", 'massal_dinamis'],
+    'T04 forceCreate statis dari variabel' => ['PesanProgram::forceCreate($row);', 'massal_dinamis'],
+    'T04 update dari variabel dengan nama bebas pada relasi pesanan' => ['$pembayaran->pesanan->forceFill($x)->save();', 'massal_dinamis'],
+    'T10 nama properti dirakit lalu ditulis' => ["\$p = PesanProgram::find(1);\n\$kol = 'total_'.'dibayar';\n\$p->\$kol = 5;\n\$p->save();", 'properti_dinamis'],
+    'T10 nama properti dalam kurung kurawal' => ['$p = PesanProgram::find(1); $p->{$kol} = 5;', 'properti_dinamis'],
+    'T10 nama properti dirangkai di dalam kurung kurawal' => ["\$p = PesanProgram::find(1); \$p->{'total_'.'dibayar'} = 5;", 'properti_dinamis'],
+    'T10 increment pada properti dinamis' => ['$p = PesanProgram::find(1); $p->$kol += 5;', 'properti_dinamis'],
+    'setAttribute dengan nama dinamis' => ['$p = PesanProgram::find(1); $p->setAttribute($kol, 5);', 'properti_dinamis'],
+    'offsetSet dengan nama dinamis' => ['$p = PesanProgram::find(1); $p->offsetSet($kol, 5);', 'properti_dinamis'],
 ]);
 
 it('tidak salah menuduh kode yang hanya membaca, berkomentar, atau menulis status non-lunas', function (string $kode) {
@@ -304,6 +401,17 @@ it('tidak salah menuduh kode yang hanya membaca, berkomentar, atau menulis statu
     'index array kolom lain' => ["\$data['nama'] = 'x'; \$x = \$data['total_dibayar'];"],
     'perbandingan properti ringkasan' => ['if ($p->total_dibayar >= $p->total_tagihan && $p->lunas_at !== null) {}'],
     'array status dengan kondisi canceled' => ["\$p->forceFill(['status' => \$batal ? 'canceled' : 'process_full']);"],
+    // Berkas yang menyentuh pesanan tetapi hanya menulis kolom lain, status non-lunas, atau hanya membaca
+    'pesanan: update kolom lain dengan array literal' => ["PesanProgram::query()->where('id', 1)->update(['catatan' => \$c, 'is_alumni' => true]);"],
+    'pesanan: status canceled lewat konstanta' => ["\$p = PesanProgram::find(1);\n\$p->forceFill(['status' => MidtransPaymentService::STATUS_CANCELED])->save();"],
+    'pesanan: status bersyarat antara dua literal non-lunas' => ["\$p = PesanProgram::find(1);\n\$p->forceFill(['status' => \$batal ? 'canceled' : 'process_full'])->save();"],
+    'pesanan: forceFill literal tanpa kolom milik service' => ["\$p = PesanProgram::find(1);\n\$p->forceFill(['is_alumni' => true, 'alumni_user_id' => \$user->id])->save();"],
+    'pesanan: membaca properti dinamis' => ["\$p = PesanProgram::find(1);\n\$kol = 'total_dibayar';\n\$nilai = \$p->\$kol;\n\$sama = \$p->\$kol === 5 || \$p->{\$kol} == 6;\n\$atau = \$p->\$kol ?? 0;"],
+    'pesanan: membaca atribut dengan getAttribute dinamis' => ['$p = PesanProgram::find(1); $nilai = $p->getAttribute($kol);'],
+    'pesanan: whereIn dan pembayaran() tanpa menulis' => ["PesanProgram::query()->whereIn('id', \$ids)->with('pembayaran')->get();"],
+    'pesanan: factory tanpa argumen' => ['PesanProgram::factory()->create(); PembayaranPesanan::factory()->count(2)->create();'],
+    'berkas lain: update dari variabel pada model lain' => ['$article->update($validated); $program->fill($request->validated())->save();'],
+    'berkas lain: properti dinamis pada objek bukan pesanan' => ['$laporan->$kolom = 1; $laporan->{$k} = 2; $laporan->setAttribute($k, 3);'],
 ]);
 
 it('menolak penghapusan baris pembayaran lewat model', function () {
