@@ -407,3 +407,69 @@ it('aksi tetap berfungsi untuk pesanan yang sudah dihapus (soft delete) dan pesa
     $dihapus = PesanProgram::withTrashed()->findOrFail($pesanan->id);
     expect((int) $dihapus->total_tagihan)->toBe(1000000)->and($dihapus->trashed())->toBeTrue();
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Pengaman total dibayar negatif (sama dengan Batalkan pembayaran biasa)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Nilai bersih seluruh baris yang berlaku (refund negatif): harus selalu sama dengan total_dibayar pesanan. */
+function bnpNilaiBersihBuku(PesanProgram $pesanan): int
+{
+    return (int) PembayaranPesanan::query()->where('pesan_program_id', $pesanan->id)->berlaku()->get()
+        ->sum(fn (PembayaranPesanan $b) => $b->nilai_bersih);
+}
+
+it('menolak bila refund melebihi uang yang tersisa sesudah pelunasan palsu dibuang, tanpa mengubah apa pun', function () {
+    // Pesanan lama paid_full seharga DP Rp500.000, harga program Rp1.500.000: backfill membuat DP 500.000 + pelunasan palsu 1.000.000
+    [$pesanan, $dp, $pelunasan] = bnpPesananHargaNaik(['harga' => 500000, 'email' => 'refund-besar@example.test']);
+    expect((int) $pelunasan->nominal)->toBe(1000000)->and((int) $dp->nominal)->toBe(500000);
+
+    // Refund Rp1.000.000 sah selama pelunasan palsu masih dihitung (total dibayar Rp1.500.000)
+    $refund = F::layanan()->catatRefund($pesanan, 1000000, 'Peserta mundur', $this->superAdmin, ['dibayar_at' => '2026-12-01']);
+    $pesanan->refresh();
+    expect((int) $pesanan->total_dibayar)->toBe(500000)->and(bnpNilaiBersihBuku($pesanan))->toBe(500000);
+
+    $sebelum = $pesanan->only(['status', 'total_tagihan', 'total_dibayar', 'paid_at', 'lunas_at', 'discount_amount']);
+    Activity::query()->delete();
+
+    // Membuang pelunasan membuat bukunya 500.000 - 1.000.000 = -500.000: ditolak seperti Batalkan pembayaran biasa
+    $e = F::tolak(fn () => bnpAksi($pelunasan));
+
+    expect($e->kode)->toBe(PembayaranDitolak::KODE_ATURAN_JENIS)
+        ->and($e->getMessage())->toContain('negatif')
+        ->and($e->getMessage())->toContain('refund');
+
+    $pelunasan->refresh();
+    $pesanan->refresh();
+    expect($pelunasan->dibatalkan_at)->toBeNull()
+        ->and($pelunasan->perlu_rekonsiliasi)->toBeTrue()
+        ->and($dp->fresh()->jenis)->toBe('dp')
+        ->and($refund->fresh()->dibatalkan_at)->toBeNull()
+        ->and($pesanan->only(['status', 'total_tagihan', 'total_dibayar', 'paid_at', 'lunas_at', 'discount_amount']))->toEqual($sebelum)
+        // Invarian inti: total_dibayar == jumlah bersih baris yang berlaku
+        ->and((int) $pesanan->total_dibayar)->toBe(bnpNilaiBersihBuku($pesanan))
+        ->and(F::log('pembayaran_bukan_pelunasan'))->toHaveCount(0)
+        ->and(F::log('pembayaran_dibatalkan'))->toHaveCount(0);
+});
+
+it('pembanding: void biasa pada kasus yang sama juga ditolak dengan alasan yang sama', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik(['harga' => 500000, 'email' => 'pembanding@example.test']);
+    F::layanan()->catatRefund($pesanan, 1000000, 'Peserta mundur', $this->superAdmin, ['dibayar_at' => '2026-12-01']);
+
+    $e = F::tolak(fn () => F::layanan()->batalkan($pelunasan, 'Coba void', $this->superAdmin));
+
+    expect($e->getMessage())->toContain('negatif');
+});
+
+it('refund yang pas sebesar sisa uang (bersih nol) masih boleh: buku dan total dibayar tetap sama dan tidak negatif', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik(['harga' => 500000, 'email' => 'refund-pas@example.test']);
+    // Refund sebesar DP yang akan tersisa (500.000): sesudah pelunasan dibuang buku bernilai tepat 0, bukan negatif
+    F::layanan()->catatRefund($pesanan, 500000, 'Sebagian dikembalikan', $this->superAdmin, ['dibayar_at' => '2026-12-01']);
+
+    bnpAksi($pelunasan);
+
+    $pesanan->refresh();
+    expect($pelunasan->fresh()->dibatalkan_at)->not->toBeNull()
+        ->and(bnpNilaiBersihBuku($pesanan))->toBe(0)
+        ->and((int) $pesanan->total_dibayar)->toBe(bnpNilaiBersihBuku($pesanan));
+});
