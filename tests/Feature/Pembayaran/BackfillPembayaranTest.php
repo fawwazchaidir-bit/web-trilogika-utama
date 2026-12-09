@@ -453,6 +453,45 @@ it('menghasilkan data identik antara backfill dan sentuhan pertama oleh Pembayar
     'status lama dp' => [['status' => 'dp', 'harga' => 500000]],
 ]);
 
+// Paritas saja tidak cukup: resolver dipakai KEDUA jalur, jadi salah yang sama di resolver lolos dari perbandingan. Dua kasus
+// berikut mengunci nilai mutlaknya (spesifikasi bagian 3): dibayar_at = paid_at ?? updated_at, dan program yang di-soft-delete
+// tetap menjadi sumber harga.
+it('pesanan lunas tanpa paid_at: tanggal bayar diambil dari updated_at (bukan sekarang) pada backfill maupun sentuhan pertama', function () {
+    $atribut = ['status' => 'paid_full', 'harga' => 1500000, 'paid_at' => null, 'updated_at' => '2026-09-20 11:30:00'];
+    $lewatBackfill = F::lama($atribut);
+    $lewatService = F::lama($atribut);
+
+    F::layanan()->hitungUlang($lewatService);
+    jalankanBackfill();
+
+    foreach ([$lewatBackfill, $lewatService] as $p) {
+        expect(barisPembayaran($p))->toEqual([
+            ['jenis' => 'penuh', 'nominal' => 1500000, 'dibayar_at' => '2026-09-20 11:30:00', 'sumber' => 'migrasi', 'perlu_rekonsiliasi' => false],
+        ])
+            // paid_at yang kosong dibiarkan kosong: backfill tidak mengarang arti baru untuk kolom lama
+            ->and($p->fresh()->paid_at)->toBeNull()
+            ->and($p->fresh()->lunas_at->format('Y-m-d H:i:s'))->toBe('2026-09-20 11:30:00');
+    }
+});
+
+it('DP pada program yang sudah di-soft-delete: tagihan tetap memakai harga program itu pada backfill maupun sentuhan pertama', function () {
+    $terhapus = F::program(2000000, 500000, 'Program Dihapus Lunak');
+    $terhapus->delete();
+    $atribut = ['id_program' => $terhapus->id, 'status' => 'paid_dp', 'harga' => 500000];
+    $lewatBackfill = F::lama($atribut);
+    $lewatService = F::lama($atribut);
+
+    F::layanan()->hitungUlang($lewatService);
+    jalankanBackfill();
+
+    foreach ([$lewatBackfill, $lewatService] as $p) {
+        expect($p->fresh()->total_tagihan)->toBe(2000000)
+            ->and($p->fresh()->total_dibayar)->toBe(500000)
+            ->and($p->fresh()->status)->toBe('paid_dp')
+            ->and(F::jenis($p))->toBe(['dp']);
+    }
+});
+
 it('sentuhan pertama pada pesanan lama dengan harga program 0 tidak menaikkan paid_dp menjadi paid_full', function () {
     $program = Program::create(['title' => 'Program Harga Nol', 'harga' => 0, 'harga_dp' => 0, 'content' => 'x', 'status' => 'active']);
     $lewatBackfill = F::lama(['id_program' => $program->id, 'status' => 'paid_dp', 'harga' => 500000]);

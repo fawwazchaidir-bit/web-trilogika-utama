@@ -307,6 +307,28 @@ it('formulir pembayaran memakai pencegah kirim ganda di sisi peramban (tombol di
         ->and($edit)->toContain('form[data-cegah-ganda]');
 });
 
+it('setiap formulir penulis uang di panel membawa data-cegah-ganda (satu per satu, bukan sekadar jumlah kemunculan kata)', function () {
+    $pesanan = panelPesananDp($this);
+
+    $detail = panelBuka($this, $this->superAdmin, $pesanan);
+
+    // Jumlah kemunculan teks tidak cukup: skrip pencegahnya juga memuat kata itu, jadi satu formulir yang kehilangan atribut
+    // tidak membuat hitungan turun di bawah batas. Setiap tag <form> diperiksa menurut tujuannya.
+    $tujuan = [
+        'catat' => route('admin.pesan-program.pembayaran.store', $pesanan),
+        'anggap lunas' => route('admin.pesan-program.pembayaran.anggap-lunas', $pesanan),
+        'refund' => route('admin.pesan-program.pembayaran.refund', $pesanan),
+    ];
+    foreach ($tujuan as $nama => $url) {
+        $this->assertSame(1, preg_match('/<form\b[^>]*action="'.preg_quote($url, '/').'"[^>]*>/s', $detail, $tag), "Formulir {$nama} tidak ditemukan");
+        $this->assertStringContainsString('data-cegah-ganda', $tag[0], "Formulir {$nama} tanpa pencegah kirim ganda");
+    }
+
+    // Formulir void: action diisi skrip per baris, dikenali dari id-nya
+    expect(preg_match('/<form\b[^>]*id="form-batalkan-pembayaran"[^>]*>/s', $detail, $tagVoid))->toBe(1)
+        ->and($tagVoid[0])->toContain('data-cegah-ganda');
+});
+
 it('super-admin juga boleh mencatat pembayaran dari panel', function () {
     $pesanan = F::pesanan('FULL');
 

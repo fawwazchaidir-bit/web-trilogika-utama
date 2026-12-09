@@ -95,3 +95,27 @@ it('JsonDataSeeder membuang ringkasan pembayaran dari baris pesan_programs, dan 
         ->and($pulih->total_dibayar)->toBe(0)
         ->and($pulih->lunas_at)->toBeNull();
 });
+
+it('JsonDataSeeder mengosongkan pembayaran_pesanan bersama pesan_programs, supaya baris yatim tidak menempel ke pesanan baru ber-id sama', function () {
+    $pesanan = F::pesanan('DP');
+    F::layanan()->catat($pesanan, F::data(['jenis' => 'dp', 'nominal' => 500000, 'dibayar_at' => '2026-11-20']), F::admin());
+    expect(PembayaranPesanan::query()->count())->toBe(1);
+
+    $seeder = new class extends JsonDataSeeder
+    {
+        public function kosongkan(): void
+        {
+            $this->truncateTables();
+        }
+    };
+    $seeder->setCommand(Mockery::mock(Command::class)->shouldIgnoreMissing());
+    $seeder->kosongkan();
+
+    // Riwayat ikut hilang bersama pesanannya (FK dimatikan saat seeder berjalan, jadi tidak ada cascade yang menolong)
+    expect(PesanProgram::query()->count())->toBe(0)
+        ->and(PembayaranPesanan::query()->count())->toBe(0);
+
+    // Pesanan baru hasil impor yang kebetulan memakai id lama tidak mewarisi pembayaran siapa pun
+    $baru = F::pesanan('DP', ['nama' => 'Peserta Hasil Impor']);
+    expect(PembayaranPesanan::query()->where('pesan_program_id', $baru->id)->count())->toBe(0);
+});
