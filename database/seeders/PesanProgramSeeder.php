@@ -26,14 +26,27 @@ class PesanProgramSeeder extends Seeder
             return;
         }
 
-        $json = File::get($path);
-        $pesanPrograms = json_decode($json, true);
+        $this->pulihkan(json_decode(File::get($path), true));
+    }
 
+    /**
+     * Pulihkan baris dari backup.
+     *
+     * Kolom ringkasan pembayaran (total_tagihan, total_dibayar, lunas_at) DIBUANG: riwayatnya (tabel pembayaran_pesanan)
+     * tidak ada di backup ini. Ringkasan yang ikut masuk tanpa baris pembayaran menyimpang dari buku, dan
+     * `pembayaran:backfill` melewati pesanan yang total_tagihan-nya sudah terisi, jadi riwayatnya tidak akan pernah dibangun.
+     * Tanpa total_tagihan pesanan dianggap "lama" (status dan paid_at tetap apa adanya) dan backfill yang membangun
+     * riwayat serta ringkasannya. Jalankan `php artisan pembayaran:backfill` sesudah seeding.
+     *
+     * @param  array<int, array<string, mixed>>  $pesanPrograms
+     */
+    public function pulihkan(array $pesanPrograms): void
+    {
         foreach ($pesanPrograms as $pesanProgram) {
             // Restore dari backup (data tepercaya): kolom sensitif seperti
             // status/harga bukan $fillable, jadi pakai forceFill. 'id' tetap
             // diabaikan seperti perilaku lama ($guarded = ['id']).
-            (new PesanProgram)->forceFill(Arr::except($pesanProgram, ['id']))->save();
+            (new PesanProgram)->forceFill(Arr::except($pesanProgram, ['id', ...PesanProgram::KOLOM_RINGKASAN_PEMBAYARAN]))->save();
         }
     }
 }

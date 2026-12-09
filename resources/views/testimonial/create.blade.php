@@ -22,32 +22,32 @@
                                         <div class="col-12">
                                             <div class="form-section">
                                                 <label class="form-label">Nama</label><br>
-                                                <input type="text" name="name" class="form-control" required>
+                                                <input type="text" name="name" class="form-control" value="{{ old('name') }}" required>
                                             </div><br>
                                         </div>
                                         <div class="col-12">
                                             <div class="form-section">
                                                 <label>Posisi</label><br>
-                                                <input type="text" name="position" class="form-control" >
+                                                <input type="text" name="position" class="form-control" value="{{ old('position') }}">
                                             </div><br>
                                         </div>
                                         <div class="col-12">
                                             <div class="form-section">
                                                 <label>Perusahaan</label><br>
-                                                <input type="text" name="company" class="form-control" >
+                                                <input type="text" name="company" class="form-control" value="{{ old('company') }}">
                                             </div><br>
                                         </div>
                                         <div class="col-6">
                                             <div class="form-section">
                                                 <label>Foto Alumni</label><br>
-                                                <input type="file" name="photo" accept="image/*" class="form-control">
+                                                <input type="file" name="photo" accept="image/jpeg,image/png,image/gif,image/webp" class="form-control">
                                             </div><br>
                                         </div>
                                         
                                         <div class="col-12">
                                             <div class="form-section">
                                                 <label>YouTube URL</label><br>
-                                                <input type="url" name="youtube_url" class="form-control">
+                                                <input type="url" name="youtube_url" class="form-control" value="{{ old('youtube_url') }}">
                                             </div><br>
                                         </div>
                                         <div class="col-2">
@@ -55,7 +55,7 @@
                                                 <label>Rating</label><br>
                                                 <select name="rating" class="form-control">
                                                     @for($i=1;$i<=5;$i++)
-                                                        <option value="{{ $i }}">{{ $i }}</option>
+                                                        <option value="{{ $i }}" {{ (string) old('rating') === (string) $i ? 'selected' : '' }}>{{ $i }}</option>
                                                     @endfor
                                                 </select>
                                             </div><br>
@@ -63,12 +63,13 @@
                                         <div class="col-12">
                                             <div class="form-section">
                                                 <label>Testimoni</label><br>
-                                                <textarea name="testimonial" rows="4" required class="form-control"></textarea>
+                                                <textarea name="testimonial" rows="4" required class="form-control">{{ old('testimonial') }}</textarea>
                                             </div><br>
                                         </div>
                                         <div class="col-12">
                                             <div class="form-section">
-                                                <input type="checkbox" name="is_active" checked>
+                                                {{-- Awalnya aktif; setelah validasi gagal ikuti pilihan terakhir (checkbox tak dicentang tidak dikirim) --}}
+                                                <input type="checkbox" name="is_active" {{ ! session()->hasOldInput() || old('is_active') !== null ? 'checked' : '' }}>
                                                 <label>Aktifkan</label>
                                             </div><br>
                                         </div>
@@ -77,7 +78,8 @@
                                                 class="form-check-input"
                                                 name="is_highlight"
                                                 value="1"
-                                                id="is_highlight">
+                                                id="is_highlight"
+                                                {{ old('is_highlight') ? 'checked' : '' }}>
                                             <label class="form-check-label" for="is_highlight">
                                                 Tampilkan sebagai Highlight Alumni
                                             </label>

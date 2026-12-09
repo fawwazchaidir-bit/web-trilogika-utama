@@ -55,7 +55,7 @@
                               <div class="col-12">
                                 <div class="form-section">
                                     <label>Ganti Foto (opsional)</label><br>
-                                    <input type="file" name="photo" accept="image/*">
+                                    <input type="file" name="photo" accept="image/jpeg,image/png,image/gif,image/webp">
                                 </div><br>
                               </div>
                               <div class="col-12">
@@ -87,7 +87,7 @@
                               <div class="col-12">
                                 <div class="form-section">
                                     <input type="checkbox" name="is_active"
-                                        {{ old('is_active', $testimonial->is_active) ? 'checked' : '' }}>
+                                        {{ (session()->hasOldInput() ? old('is_active') !== null : $testimonial->is_active) ? 'checked' : '' }}>
                                     <label>Aktifkan</label>
                                 </div><br>
                               </div>
@@ -97,7 +97,7 @@
                                         name="is_highlight"
                                         value="1"
                                         id="is_highlight"
-                                        {{ $testimonial->is_highlight ? 'checked' : '' }}>
+                                        {{ (session()->hasOldInput() ? old('is_highlight') !== null : $testimonial->is_highlight) ? 'checked' : '' }}>
                                   <label class="form-check-label" for="is_highlight">
                                       Tampilkan sebagai Highlight Alumni
                                   </label>

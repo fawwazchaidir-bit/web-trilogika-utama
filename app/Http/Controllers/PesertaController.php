@@ -74,7 +74,8 @@ class PesertaController extends Controller
             'jenis_kelamin' => 'nullable|in:L,P',
             'warga_negara' => 'nullable|string|max:50',
             'pendidikan' => 'nullable|string|max:50',
-            'alamat' => 'nullable|string',
+            // Kolom pesertas.alamat NOT NULL: dibiarkan kosong, simpan gagal error 500 (S14).
+            'alamat' => 'required|string',
             'kode_pos' => 'nullable|string|max:10',
             'nama_sekolah' => 'nullable|string|max:255',
             'foto' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
@@ -117,7 +118,8 @@ class PesertaController extends Controller
             'jenis_kelamin' => 'nullable|in:L,P',
             'warga_negara' => 'nullable|string|max:50',
             'pendidikan' => 'nullable|string|max:50',
-            'alamat' => 'nullable|string',
+            // Kolom pesertas.alamat NOT NULL: dibiarkan kosong, simpan gagal error 500 (S14).
+            'alamat' => 'required|string',
             'kode_pos' => 'nullable|string|max:10',
             'nama_sekolah' => 'nullable|string|max:255',
             'foto' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
@@ -182,12 +184,30 @@ class PesertaController extends Controller
             abort(403, 'Peserta yang memiliki sertifikat terbit hanya dapat dihapus oleh super-admin.');
         }
 
+        // Baris sudah terhapus: buang file pas foto-nya supaya tidak menumpuk di storage.
+        $this->hapusFoto($pesertum->foto);
+
         if (request()->ajax() || request()->wantsJson()) {
             return response()->json(['success' => 'Peserta berhasil dihapus']);
         }
 
         return redirect()->route('admin.peserta.index')
             ->with('success', 'Peserta berhasil dihapus');
+    }
+
+    /**
+     * Hapus file pas foto peserta (disimpan di storage/app/public/fotos). Path berasal dari kolom foto,
+     * jadi dicek aman dulu: harus di dalam folder fotos/ dan tanpa ".." atau byte NUL (tanpa path traversal).
+     */
+    private function hapusFoto(?string $foto): void
+    {
+        if (! $foto || ! str_starts_with($foto, 'fotos/') || str_contains($foto, '..') || str_contains($foto, "\0")) {
+            return;
+        }
+
+        if (\Storage::exists('public/'.$foto)) {
+            \Storage::delete('public/'.$foto);
+        }
     }
 
     /**

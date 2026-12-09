@@ -357,9 +357,11 @@ class PesanProgramDataTableTest extends TestCase
     {
         $this->ambilDt('/admin/pesan-program', $this->paramDt($this->kolom(), 0, 10));
 
-        $queryProgram = collect($this->sqlLog)->filter(fn ($q) => str_starts_with($q, 'select * from "programs"'))->count();
+        // Tanda kutip pengenal dibuang: SQLite menulis "programs", MySQL/MariaDB `programs`; tanpa ini tes hanya bermakna di SQLite
+        $log = collect($this->sqlLog)->map(fn ($q) => str_replace(['"', '`'], '', $q));
+        $queryProgram = $log->filter(fn ($q) => str_starts_with($q, 'select * from programs'))->count();
         // program.schedules (aksesor start_date/end_date Program) + schedule pendaftaran = 2 query, bukan satu per baris
-        $queryJadwal = collect($this->sqlLog)->filter(fn ($q) => str_starts_with($q, 'select * from "program_schedules"'))->count();
+        $queryJadwal = $log->filter(fn ($q) => str_starts_with($q, 'select * from program_schedules'))->count();
 
         $this->assertSame(1, $queryProgram, 'Relasi program tidak di-eager load');
         $this->assertSame(2, $queryJadwal, 'Relasi jadwal tidak di-eager load (N+1)');

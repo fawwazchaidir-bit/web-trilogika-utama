@@ -9,6 +9,7 @@ use App\Http\Requests\StoreRegistrationRequest;
 use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Services\Payment\MidtransPaymentService;
+use App\Services\Payment\PanelPembayaran;
 
 class CheckoutController extends Controller
 {
@@ -83,15 +84,18 @@ class CheckoutController extends Controller
 
     public function pay($uuid)
     {
-        $pesanProgram = PesanProgram::where('uuid', $uuid)->first();
+        $pesanProgram = PesanProgram::with('program')->where('uuid', $uuid)->first();
 
         if (! $pesanProgram) {
             abort(404, 'Data pembayaran tidak ditemukan.');
         }
 
-        $program = Program::where('id', $pesanProgram->id_program)->first();
+        // Relasi program memuat program yang sudah dihapus (withTrashed): pendaftar yang sudah
+        // bayar tetap bisa membuka halamannya walau program kemudian dihapus admin. Pesanan yang
+        // belum lunas tetap 404 untuk program terhapus (program itu sudah tidak dijual).
+        $program = $pesanProgram->program;
 
-        if (! $program) {
+        if (! $program || ($program->trashed() && ! in_array($pesanProgram->status, MidtransPaymentService::PAID_STATUSES, true))) {
             abort(404, 'Program tidak ditemukan.');
         }
 
@@ -99,7 +103,13 @@ class CheckoutController extends Controller
         $metaCheckout = MetaPixelHelper::initiateCheckout($pesanProgram, $program);
         $metaPurchase = MetaPixelHelper::purchase($pesanProgram, $program);
 
-        return view('guest.payment', compact(['pesanProgram', 'program', 'metaCheckout', 'metaPurchase']));
+        // Pesanan yang baru membayar DP: halaman menampilkan DP yang diterima dan sisa pelunasan. Hanya angka pesanan INI
+        // yang dikirim ke view (tanpa riwayat, kwitansi, atau nama pencatat).
+        $ringkasDp = in_array($pesanProgram->status, [MidtransPaymentService::STATUS_PAID_DP, 'dp'], true)
+            ? PanelPembayaran::untuk($pesanProgram)
+            : null;
+
+        return view('guest.payment', compact(['pesanProgram', 'program', 'metaCheckout', 'metaPurchase', 'ringkasDp']));
     }
 
     /**

@@ -25,6 +25,8 @@
 @endsection
 
 @section('content')
+    {{-- Peringatan sesudah aksi (mis. pesanan dibatalkan padahal sudah menerima uang) tidak boleh hilang seperti toast --}}
+    @include('pesan_program.partials.flash-pembayaran')
     <div class="row justify-content-center">
         <div class="col-md-12">
             <div class="card">
@@ -39,7 +41,14 @@
                                 <option value="non_lms">Non-LMS</option>
                             </select>
                         </div>
-                        <div class="col-md-9 text-end">
+                        <div class="col-md-3">
+                            {{-- Kartu Piutang DP di dasbor menautkan ke halaman ini dengan ?ada_sisa=1 --}}
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="filter-ada-sisa" value="1" @checked(request()->boolean('ada_sisa'))>
+                                <label class="form-check-label" for="filter-ada-sisa">Ada sisa tagihan</label>
+                            </div>
+                        </div>
+                        <div class="col-md-6 text-end">
                             <button type="button" class="btn btn-primary block" data-bs-toggle="modal"
                                 data-bs-target="#default">
                                 Export Excel
@@ -48,20 +57,24 @@
                     </div>
                 </div>
                 <div class="card-body">
-                    <table id="tbl_list" class="table table-striped" cellspacing="0" width="100%">
-                        <thead>
-                            <tr>
-                                <th>No</th>
-                                <th>Nama</th>
-                                <th>Tanggal</th>
-                                <th>Program</th>
-                                <th>Status</th>
-                                <th>Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                        </tbody>
-                    </table>
+                    {{-- Kolom Dibayar / Tagihan melebarkan tabel: tanpa pembungkus ini tombol Aksi keluar dari kartu dan halaman bergulir menyamping --}}
+                    <div class="table-responsive">
+                        <table id="tbl_list" class="table table-striped" cellspacing="0" width="100%">
+                            <thead>
+                                <tr>
+                                    <th>No</th>
+                                    <th>Nama</th>
+                                    <th>Tanggal</th>
+                                    <th>Program</th>
+                                    <th>Dibayar / Tagihan</th>
+                                    <th>Status</th>
+                                    <th>Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
@@ -107,75 +120,8 @@
     </div>
     {{-- end modal --}}
 
-    {{-- Alumni Credential Modal --}}
-    <div class="modal fade" id="alumniCredentialModal" tabindex="-1" aria-labelledby="alumniCredentialModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header bg-success text-white">
-                    <h5 class="modal-title" id="alumniCredentialModalLabel">
-                        <i class="bi bi-mortarboard-fill me-2"></i>Alumni Berhasil Dibuat!
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="alert alert-warning">
-                        <i class="bi bi-exclamation-triangle-fill me-2"></i>
-                        <strong>Penting!</strong> Simpan kredensial ini. Password hanya ditampilkan sekali.
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold"><i class="bi bi-envelope me-1"></i>Email</label>
-                        <div class="input-group">
-                            <input type="text" class="form-control" id="alumni-cred-email" readonly>
-                            <button class="btn btn-outline-primary" type="button" onclick="copyAlumniField('alumni-cred-email', this)">
-                                <i class="bi bi-clipboard"></i> Copy
-                            </button>
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold"><i class="bi bi-key me-1"></i>Password</label>
-                        <div class="input-group">
-                            <input type="text" class="form-control" id="alumni-cred-password" readonly>
-                            <button class="btn btn-outline-primary" type="button" onclick="copyAlumniField('alumni-cred-password', this)">
-                                <i class="bi bi-clipboard"></i> Copy
-                            </button>
-                        </div>
-                    </div>
-                    <hr>
-                    <button class="btn btn-primary w-100" type="button" onclick="copyAllAlumniCredentials()">
-                        <i class="bi bi-clipboard-check me-1"></i> Copy Semua
-                    </button>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <script>
-        function copyAlumniField(elementId, btn) {
-            const input = document.getElementById(elementId);
-            navigator.clipboard.writeText(input.value).then(() => {
-                btn.innerHTML = '<i class="bi bi-check-lg"></i> Copied!';
-                btn.classList.remove('btn-outline-primary');
-                btn.classList.add('btn-success');
-                setTimeout(() => {
-                    btn.innerHTML = '<i class="bi bi-clipboard"></i> Copy';
-                    btn.classList.remove('btn-success');
-                    btn.classList.add('btn-outline-primary');
-                }, 2000);
-            });
-        }
-
-        function copyAllAlumniCredentials() {
-            const email = document.getElementById('alumni-cred-email').value;
-            const password = document.getElementById('alumni-cred-password').value;
-            const text = 'Akun Alumni Trilogika Edutama\n\nEmail: ' + email + '\nPassword: ' + password + '\n\nSilakan login di: {{ url('/login') }}';
-            navigator.clipboard.writeText(text).then(() => {
-                Toastify({ text: 'Kredensial berhasil dicopy!', duration: 3000, close: true, gravity: "top", position: "right", style: { background: "#28a745" } }).showToast();
-            });
-        }
-    </script>
+    {{-- Modal hasil promosi alumni baru (undangan atur password; tanpa password) --}}
+    @include('pesan_program.partials.alumni-undangan-modal')
 @endsection
 
 @section('script')
@@ -191,6 +137,7 @@
                     url: '{{ route("admin.pesan-webinar.index") }}',
                     data: function (d) {
                         d.lms_type = $('#filter-lms-type').val();
+                        d.ada_sisa = $('#filter-ada-sisa').is(':checked') ? 1 : '';
                     }
                 },
                 pageLength: 10,
@@ -208,6 +155,11 @@
                 },
                 {
                     data: 'program.title',
+                },
+                {
+                    data: 'pembayaran',
+                    orderable: false,
+                    searchable: false
                 },
                 {
                     data: 'status',
@@ -235,7 +187,7 @@
             });
 
             // Reload table when filter changes
-            $('#filter-lms-type').on('change', function () {
+            $('#filter-lms-type, #filter-ada-sisa').on('change', function () {
                 table.ajax.reload();
             });
 
@@ -281,11 +233,9 @@
                     },
                     success: function (response) {
                         if (response.success) {
-                            // Show modal with credentials if password available
-                            if (response.password && response.email) {
-                                $('#alumni-cred-email').val(response.email);
-                                $('#alumni-cred-password').val(response.password);
-                                $('#alumniCredentialModal').modal('show');
+                            // Akun baru: modal hasil undangan (email terkirim, atau link atur password bila email gagal)
+                            if (response.akun_baru) {
+                                tampilkanUndanganAlumni(response);
                             } else {
                                 Toastify({ text: response.message, duration: 5000, close: true, gravity: "top", position: "right", style: { background: "#28a745" } }).showToast();
                             }
@@ -347,25 +297,32 @@
         });
 
         function deletePost(postId) {
-            if (confirm('Apakah Anda yakin ingin menghapus posting ini?')) {
-                fetch('/admin/pesan-program/' + postId, {
-                    method: 'DELETE',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
-                    },
+            // Pesanan yang sudah menerima uang membawa peringatan di tombolnya (data-peringatan-hapus).
+            var tombol = document.querySelector('[data-hapus-id="' + postId + '"]');
+            var peringatan = tombol ? tombol.getAttribute('data-peringatan-hapus') : null;
+            var pesan = 'Apakah Anda yakin ingin menghapus posting ini?' + (peringatan ? '\n\n' + peringatan : '');
+            if (!confirm(pesan)) return;
+
+            // redirect: 'manual': balasan DELETE adalah redirect yang membawa flash (sukses dan peringatan "uang tetap di
+            // omzet"). Bila fetch mengikutinya, GET daftar menghabiskan flash itu dan muat ulang di bawah tidak
+            // menampilkannya. Muat ulang menunggu respons agar penghapusan pasti sudah diproses server.
+            fetch('/admin/pesan-program/' + postId, {
+                method: 'DELETE',
+                redirect: 'manual',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                },
+            })
+                .then(function (response) {
+                    if (!response.ok && response.type !== 'opaqueredirect') {
+                        console.error('Terjadi kesalahan:', response.statusText);
+                    }
+                    location.reload();
                 })
-                    .then(response => {
-                        if (response.ok) {
-                            console.log(response);
-                        } else {
-                            console.error('Terjadi kesalahan:', response.statusText);
-                        }
-                    })
-                    .catch(error => {
-                        console.error(error);
-                    });
-            }
-            location.reload();
+                .catch(function (error) {
+                    console.error(error);
+                    location.reload();
+                });
         }
     </script>
 @endsection

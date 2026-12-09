@@ -1,5 +1,6 @@
 @extends('layouts.front.main')
 @php
+    use App\Services\Payment\MidtransPaymentService;
     use Carbon\Carbon;
 
     // Pesanan Rp0 sudah lunas tanpa Midtrans: tidak ada tombol bayar, Snap, atau hitung mundur.
@@ -8,12 +9,33 @@
     // Meta Pixel: InitiateCheckout/Purchase dirakit di server (MetaPixelHelper) dan dikirim dari JS di bawah
     // ($metaCheckout, $metaPurchase); halaman ini hanya mengirim PageView otomatis dari komponen pixel.
 
-    // Batas tampilan hitung mundur (2 jam), dicetak ISO 8601 + zona waktu agar benar di semua zona peramban.
-    $expiresAt = Carbon::parse($pesanProgram->created_at)->addHours(2);
-    $check = true;
-    if ($pesanProgram->status !== 'process_dp' && $pesanProgram->status !== 'process_full') {
-        $check = false;
+    // R1: halaman bercabang menurut status. Tombol bayar, modal S&K, dan skrip Snap hanya untuk pesanan yang
+    // masih menunggu pembayaran DAN belum lewat batas waktu bayar; lunas/dibatalkan/kedaluwarsa hanya info.
+    $isPaid = in_array($pesanProgram->status, MidtransPaymentService::PAID_STATUSES, true);
+    $isPaidDp = in_array($pesanProgram->status, [MidtransPaymentService::STATUS_PAID_DP, 'dp'], true);
+    $isCanceled = $pesanProgram->status === MidtransPaymentService::STATUS_CANCELED;
+    $isPending = in_array($pesanProgram->status, MidtransPaymentService::PENDING_STATUSES, true);
+
+    // Batas bayar = waktu pesanan dibuat + jendela bayar Midtrans (24 jam, config payment.payment_window_hours),
+    // dicetak ISO 8601 + zona waktu agar benar di semua zona peramban.
+    $expiresAt = Carbon::parse($pesanProgram->created_at)->addHours(max(1, (int) config('payment.payment_window_hours', 24)));
+    // Masih "menunggu" di database tetapi lewat batas: Midtrans sudah menutup transaksinya.
+    $isExpired = $isPending && now()->greaterThanOrEqualTo($expiresAt);
+    $canPay = ! $isFree && $isPending && ! $isExpired;
+    $check = $canPay;
+
+    // Teks kartu "tidak bisa dibayar" (dibatalkan/kedaluwarsa/status tak dikenal) dan tujuan "Daftar Ulang".
+    if ($isCanceled) {
+        $judulTutup = 'Pesanan dibatalkan';
+        $isiTutup = 'Pesanan ini sudah dibatalkan atau kedaluwarsa, sehingga tidak bisa dibayar lagi.';
+    } elseif ($isExpired) {
+        $judulTutup = 'Batas waktu pembayaran berakhir';
+        $isiTutup = 'Waktu pembayaran untuk pesanan ini sudah habis dan tidak bisa dibayar lagi. Bila Anda sudah membayar, status akan diperbarui otomatis.';
+    } else {
+        $judulTutup = 'Pesanan tidak dapat dibayar';
+        $isiTutup = 'Pesanan ini tidak dapat dibayar melalui halaman ini. Silakan hubungi admin.';
     }
+    $daftarUlangUrl = filled($program->link) ? route('mendaftar.program', $program->link) : url('/');
 @endphp
 @section('meta')
     <!-- csrf token -->
@@ -54,12 +76,12 @@
                                     <h6 class="text-light">Produk:</h6>
                                     <h6 class="text-light">{{ $program->title }}</h6>
                                 </div>
-                                @unless ($isFree)
+                                @if ($canPay)
                                     <div class="d-flex justify-content-start gap-4">
                                         <h6 class="text-light">Waktu:</h6>
                                         <div id="countdown" class="text-center text-white"></div>
                                     </div>
-                                @endunless
+                                @endif
                                 {{-- <div class="d-flex justify-content-start gap-4">
                                     <h6 class="text-light">Harga: &nbsp;</h6>
                                     <h6 class="text-light">Rp {{ number_format($pesanProgram->harga, 0, ',', '.') }}</h6>
@@ -94,8 +116,38 @@
 
                                 @if ($isFree)
                                     <div class="mx-5 mt-3 text-center text-light">
-                                        <h5 class="fw-bold"><i class="bi bi-check-circle-fill me-2"></i>Pendaftaran berhasil</h5>
+                                        <h5 class="text-light fw-bold"><i class="bi bi-check-circle-fill me-2"></i>Pendaftaran berhasil</h5>
                                         <p class="mb-0">Pendaftaran Anda gratis dan sudah lunas, tidak ada pembayaran yang perlu dilakukan. Silakan hubungi admin untuk informasi selanjutnya.</p>
+                                    </div>
+                                @elseif ($isPaid)
+                                    @php
+                                        // Sisa pelunasan: dari ringkasan pembayaran pesanan ini (dikirim controller untuk paid_dp). Tanpa sisa
+                                        // (data lama yang sudah lunas) halaman memakai teks lama.
+                                        $sisaPelunasan = $isPaidDp && $ringkasDp ? $ringkasDp->sisa() : 0;
+                                    @endphp
+                                    <div class="mx-5 mt-3 text-center text-light">
+                                        <h5 class="text-light fw-bold"><i class="bi bi-check-circle-fill me-2"></i>{{ $isPaidDp ? 'DP sudah diterima' : 'Pembayaran lunas' }}</h5>
+                                        @if ($sisaPelunasan > 0)
+                                            <p class="mb-2" data-sisa-pelunasan>
+                                                {{ $ringkasDp->jumlahPembayaranMasuk > 1 ? 'Pembayaran' : 'DP' }}
+                                                {{ \App\Support\Rupiah::format($ringkasDp->totalDibayar) }} sudah diterima.
+                                                Sisa pelunasan <strong>{{ \App\Support\Rupiah::format($sisaPelunasan) }}</strong>.
+                                                Silakan hubungi admin untuk pelunasan.
+                                            </p>
+                                            {{-- Nomor admin satu sumber (config/contact.php lewat wa_url()), tidak ditulis di view --}}
+                                            <a href="{{ wa_url('Halo, saya ingin melunasi pembayaran program '.$program->title.' atas nama '.$pesanProgram->nama.'. Sisa pelunasan '.\App\Support\Rupiah::format($sisaPelunasan).'.') }}"
+                                                target="_blank" rel="noopener" class="btn btn-light text-red fw-bold w-100 mt-2">
+                                                <i class="bi bi-whatsapp me-1"></i> Hubungi admin via WhatsApp
+                                            </a>
+                                        @else
+                                            <p class="mb-0">{{ $isPaidDp ? 'Terima kasih, pembayaran DP Anda sudah kami terima.' : 'Terima kasih, pembayaran Anda sudah kami terima.' }} Tidak ada pembayaran yang perlu dilakukan. Silakan cek email Anda atau hubungi admin untuk informasi selanjutnya.</p>
+                                        @endif
+                                    </div>
+                                @elseif (! $canPay)
+                                    <div class="mx-5 mt-3 text-center text-light">
+                                        <h5 class="text-light fw-bold"><i class="bi bi-x-circle-fill me-2"></i>{{ $judulTutup }}</h5>
+                                        <p class="mb-2">{{ $isiTutup }} Silakan daftar ulang untuk mendapatkan tagihan baru.</p>
+                                        <a href="{{ $daftarUlangUrl }}" class="btn btn-light text-red fw-bold w-100 mt-2">Daftar Ulang</a>
                                     </div>
                                 @else
                                 <div class="mx-5 mt-3">
@@ -118,7 +170,7 @@
         </section>
 
 
-        @unless ($isFree)
+        @if ($canPay)
         <!-- Terms Modal -->
         <div class="modal fade" id="termsModal" tabindex="-1" aria-labelledby="termsModalLabel" aria-hidden="true"
             data-bs-backdrop="static" data-bs-keyboard="false">
@@ -217,27 +269,23 @@
                         </div>
                     </div>
                     <div class="modal-footer d-flex flex-column align-items-stretch border-top-0 pt-0 pb-4 px-4">
-                        <div class="form-check mb-3 mx-auto">
-                            <input class="form-check-input" type="checkbox" value="" id="agreeTerms"
-                                style="width: 1.25rem; height: 1.25rem; cursor: pointer; border-color: #adb5bd;">
-                            <label class="form-check-label ms-2 pt-1 text-dark" for="agreeTerms"
-                                style="cursor: pointer; user-select: none;">
-                                Saya menyetujui syarat dan ketentuan yang berlaku.
-                            </label>
-                        </div>
-                        <button type="button" class="btn fw-bold py-2 shadow-sm text-white" id="confirm-pay-button" disabled
-                            style="background-color: #793a39ff;">
-                            Lanjutkan Pembayaran <i class="bi bi-arrow-right-circle ms-1"></i>
+                        <button type="button" class="btn fw-bold py-2 shadow-sm text-white" id="confirm-pay-button"
+                            style="background-color: #198754;">
+                            <i class="bi bi-check2-circle me-1"></i>Saya menyetujui syarat dan ketentuan yang berlaku - Lanjutkan Pembayaran
+                            <i class="bi bi-arrow-right-circle ms-1"></i>
                         </button>
+                        <p class="small text-secondary text-center mb-0" id="terms-clickwrap-note">
+                            Dengan menekan tombol di atas, Anda menyatakan telah membaca dan menyetujui Syarat dan Ketentuan di atas.
+                        </p>
                     </div>
                 </div>
             </div>
         </div>
-        @endunless
+        @endif
     </main>
 @endsection
 @section('script')
-    @unless ($isFree)
+    @if ($canPay)
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="{{ config('midtrans.snap_url') }}" data-client-key="{{ config('midtrans.client_key') }}"></script>
 
@@ -254,7 +302,8 @@
                 const now = new Date().getTime();
 
                 const distance = countDownTime - now;
-                const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+                // Jam tidak dimodulo hari: jendela bayar 24 jam harus tampil "23j ..", bukan kembali ke 0.
+                const hours = Math.floor(distance / (1000 * 60 * 60));
                 const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
                 const seconds = Math.floor((distance % (1000 * 60)) / 1000);
 
@@ -264,28 +313,28 @@
                 if (distance < 0) {
                     clearInterval(x);
                     document.getElementById("countdown").innerHTML = "Waktu habis";
+                    // Transaksi Midtrans sudah ditutup: tombol bayar tidak boleh bisa dipakai lagi.
+                    document.querySelectorAll('#confirm-pay-button, [data-bs-target="#termsModal"]').forEach(function (b) { b.dataset.waktuHabis = '1'; b.disabled = true; });
                 }
             }, 1000);
 
         }
 
 
-        document.getElementById('agreeTerms').addEventListener('change', function () {
-            var btn = document.getElementById('confirm-pay-button');
-            if (this.checked) {
-                btn.disabled = false;
-                btn.classList.add('btn-success');
-                btn.classList.remove('btn-primary');
-                btn.style.backgroundColor = '#198754';
-            } else {
-                btn.disabled = true;
-                btn.classList.remove('btn-success');
-                btn.classList.add('btn-primary');
-                btn.style.backgroundColor = '#793a39ff';
+        // Tombol konfirmasi dikunci selama popup Snap terbuka (cegah klik ganda), lalu dibuka lagi bila pembayaran
+        // belum selesai (popup ditutup, pending, error) supaya peserta bisa mencoba lagi dari modal yang sama.
+        var sudahBayar = false;
+        function bukaKembaliTombolKonfirmasi() {
+            var tombol = document.getElementById('confirm-pay-button');
+            // Jangan buka lagi bila pembayaran sudah selesai atau hitung mundur sudah habis (data-waktu-habis diset skrip hitung mundur).
+            if (tombol && !sudahBayar && tombol.dataset.waktuHabis !== '1') {
+                tombol.disabled = false;
             }
-        });
+        }
 
         document.getElementById('confirm-pay-button').onclick = function () {
+            this.disabled = true; // cegah klik ganda; dibuka lagi lewat bukaKembaliTombolKonfirmasi()
+
             // Tutup modal
             var termsModalEl = document.getElementById('termsModal');
             if (termsModalEl) {
@@ -293,6 +342,22 @@
                 if (termsModal) {
                     termsModal.hide();
                 }
+            }
+
+            // Skrip Snap gagal dimuat (diblokir peramban/jaringan): beri tahu peserta, jangan biarkan tombol terkunci.
+            if (typeof snap === 'undefined') {
+                bukaKembaliTombolKonfirmasi();
+                Swal.fire({
+                    title: 'Gagal',
+                    text: 'Halaman pembayaran belum termuat. Silahkan muat ulang halaman ini.',
+                    icon: 'error',
+                    confirmButtonText: 'OK',
+                    customClass: {
+                        confirmButton: 'btn btn-danger',
+                    },
+                    buttonsStyling: false,
+                });
+                return;
             }
 
             // SnapToken acquired from previous step
@@ -308,6 +373,7 @@
                     try { window.metaTrack && window.metaTrack(@json($metaPurchase, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)); } catch (e) {}
                     @endif
                     // Pembayaran sudah selesai: matikan tombol bayar supaya tidak dibayar/dihitung dua kali.
+                    sudahBayar = true;
                     try {
                         document.querySelectorAll('#confirm-pay-button, [data-bs-target="#termsModal"]').forEach(function (b) { b.disabled = true; });
                     } catch (e) {}
@@ -364,7 +430,7 @@
                         },
                         buttonsStyling: false,
                     });
-
+                    bukaKembaliTombolKonfirmasi();
 
 
                 },
@@ -382,11 +448,14 @@
                         },
                         buttonsStyling: false,
                     });
-
-
+                    bukaKembaliTombolKonfirmasi();
+                },
+                // Popup ditutup peserta sebelum pembayaran selesai
+                onClose: function () {
+                    bukaKembaliTombolKonfirmasi();
                 }
             });
         };
     </script>
-    @endunless
+    @endif
 @endsection

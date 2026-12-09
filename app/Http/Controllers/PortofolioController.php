@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Portofolio;
 use App\Support\ImageOptimizer;
 use App\Support\DataTableOrder;
+use App\Support\PesanFormAdmin;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 
@@ -61,13 +62,14 @@ class PortofolioController extends Controller
         $date = str_replace([' ', '-', ':'], '', date('Y-m-d', time()));
 // dd($request->all());
         $validatedData = $request->validate([
-            'title' => 'required',
+            'title' => 'required|string|max:255',
             'content' => 'required',
             'image' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048',
             'meta_title' => 'nullable|string|max:60',
             'meta_description' => 'nullable|string|max:160',
             'image_alt' => 'nullable|string|max:255',
-        ]);
+            'created_at' => 'nullable|date',
+        ], PesanFormAdmin::gambar() + ['created_at.date' => 'Tanggal tidak valid.']);
 
         if ($request->hasFile('image')) {
             $file = $request->file('image');
@@ -84,7 +86,9 @@ class PortofolioController extends Controller
             'meta_title' => $validatedData['meta_title'] ?? null,
             'meta_description' => $validatedData['meta_description'] ?? null,
             'image_alt' => $validatedData['image_alt'] ?? null,
-            'created_at'=> $request['created_at'],
+            // Tanpa tanggal: pakai waktu sekarang. created_at NULL membuat portofolio tampil paling bawah
+            // dan tanggalnya berubah mengikuti hari ini di halaman publik (R11).
+            'created_at'=> $validatedData['created_at'] ?? now(),
         ]);
 
         return redirect()->route('admin.portofolio.index')->with('success', 'Portofolio berhasil ditambahkan');
@@ -115,13 +119,14 @@ class PortofolioController extends Controller
     {
         $date = str_replace([' ', '-', ':'], '', date('Y-m-d', time()));
         $validatedData = $request->validate([
-            'title' => 'required',
+            'title' => 'required|string|max:255',
             'content' => 'required',
             'image' => 'image|mimes:jpeg,png,jpg,gif|max:2048',
             'meta_title' => 'nullable|string|max:60',
             'meta_description' => 'nullable|string|max:160',
             'image_alt' => 'nullable|string|max:255',
-        ]);
+            'created_at' => 'nullable|date',
+        ], PesanFormAdmin::gambar() + ['created_at.date' => 'Tanggal tidak valid.']);
 
         if ($request->hasFile('image')) {
             $image = $request->file('image');
@@ -140,8 +145,9 @@ class PortofolioController extends Controller
         }
 
         $portofolio->slug = null;
+        // Tanggal dikosongkan: pertahankan tanggal yang ada (atau sekarang bila datanya lama dan NULL), jangan NULL.
+        $validatedData['created_at'] = $validatedData['created_at'] ?? $portofolio->created_at ?? now();
         $portofolio->update($validatedData);
-        $portofolio->update(['created_at'=>$request['created_at']]);
         return redirect()->route('admin.portofolio.index')->with('success', 'Portofolio berhasil diperbarui');
     }
 

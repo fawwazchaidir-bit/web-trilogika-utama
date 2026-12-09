@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AuditsChanges;
 use App\Casts\KurikulumJson;
 use App\Models\Concerns\TracksSlugHistory;
 use App\Support\HtmlSanitizer;
@@ -14,7 +15,13 @@ use Cviebrock\EloquentSluggable\Sluggable;
 
 class Program extends Model
 {
-    use HasFactory, Sluggable, SoftDeletes, TracksSlugHistory;
+    use HasFactory, Sluggable, SoftDeletes, TracksSlugHistory, AuditsChanges;
+
+    /** Atribut yang dicatat ke log aktivitas (lihat AuditsChanges). */
+    protected function auditAttributes(): array
+    {
+        return ['title', 'slug', 'harga', 'harga_dp', 'status', 'category_id'];
+    }
 
     protected $fillable = [
         'title',
@@ -47,6 +54,38 @@ class Program extends Model
         'content_images' => 'array',
         'kurikulum' => KurikulumJson::class,
     ];
+
+    protected static function booted(): void
+    {
+        // T2: link adalah kunci URL pendaftaran (/daftar/{link}); program tanpa link membuat halaman publik error 500.
+        // Sluggable mengisi slug pada event saving yang terdaftar lebih dulu (saat boot trait), jadi slug sudah ada di sini.
+        // Berlaku untuk semua jalur simpan lewat model: form admin, webhook LMS, seeder, command.
+        static::saving(function (Program $program) {
+            if (blank($program->link) && filled($program->slug)) {
+                $program->link = $program->linkUnikDariSlug();
+            }
+        });
+    }
+
+    /**
+     * Link dari slug. Kolom link unik (termasuk program terhapus), jadi bila slug ini sudah dipakai
+     * sebagai link program lain ditambah akhiran -2, -3, dst. (pola yang sama dengan webhook LMS).
+     */
+    private function linkUnikDariSlug(): string
+    {
+        $dasar = mb_substr((string) $this->slug, 0, 240);
+        $calon = $dasar;
+        $urut = 2;
+
+        while (static::withTrashed()
+            ->where('link', $calon)
+            ->when($this->exists, fn ($q) => $q->whereKeyNot($this->getKey()))
+            ->exists()) {
+            $calon = $dasar.'-'.$urut++;
+        }
+
+        return $calon;
+    }
 
     public function schedules()
     {
@@ -96,6 +135,9 @@ class Program extends Model
         return [
             'slug' => [
                 'source' => 'title',
+                // Kolom slug unique mencakup baris yang sudah dihapus lunak: tanpa ini judul yang sama dengan
+                // program terhapus menghasilkan slug kembar dan simpan gagal 500 (S11).
+                'includeTrashed' => true,
             ],
         ];
     }

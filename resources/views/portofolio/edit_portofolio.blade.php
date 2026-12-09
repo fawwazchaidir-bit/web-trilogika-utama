@@ -24,7 +24,7 @@
                     <div class="col-md-6 col-sm-12">
                         <div class="form-group">
                             <label for="basicInput">Title</label>
-                            <input type="text" value="{{$portofolio->title}}" name="title" class="form-control">
+                            <input type="text" value="{{ old('title', $portofolio->title) }}" name="title" class="form-control">
                         </div>
                     </div>
                     <div class="col-md-3 col-sm-6">
@@ -37,14 +37,14 @@
                     <div class="col-md-3 col-sm-6">
                         <div class="form-group">
                             <label for="basicInput">Image</label>
-                            <input type="datetime-local" name="created_at" value="{{ $portofolio->created_at }}" class="form-control">
+                            <input type="datetime-local" name="created_at" value="{{ old('created_at', $portofolio->created_at) }}" class="form-control">
                         </div>
                     </div>
                     <div class="col-12">
                         <div class="col-12">
                             <div class="form-group">
                                 <label for="basicInput">Content</label>
-                                <textarea name="content" id="summernote">{!!$portofolio->content!!}</textarea>
+                                <textarea name="content" id="summernote">{{ \App\Support\HtmlSanitizer::untukForm('content', $portofolio->content) }}</textarea>
                             </div>
                         </div>
                     </div>

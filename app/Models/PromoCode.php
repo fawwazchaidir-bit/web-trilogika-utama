@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AuditsChanges;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use App\Models\Concerns\ReservesUsageQuota;
 use Illuminate\Database\Eloquent\Model;
@@ -9,7 +10,13 @@ use Carbon\Carbon;
 
 class PromoCode extends Model
 {
-    use HasFactory, ReservesUsageQuota;
+    use HasFactory, ReservesUsageQuota, AuditsChanges;
+
+    /** Atribut yang dicatat ke log aktivitas (lihat AuditsChanges). */
+    protected function auditAttributes(): array
+    {
+        return ['code', 'name', 'value', 'is_percentage', 'is_active', 'expired_at', 'max_usage'];
+    }
 
     protected $fillable = [
         'code',
@@ -62,7 +69,8 @@ class PromoCode extends Model
     public function calculateDiscount($price)
     {
         if ($this->is_percentage) {
-            return ceil($price * ($this->value / 100));
+            // Persen di atas 100 (data lama) tidak boleh menghasilkan diskon/cashback melebihi harga
+            return min(ceil($price * ($this->value / 100)), $price);
         }
         return min($this->value, $price); // Tidak boleh lebih dari harga
     }

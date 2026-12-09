@@ -94,8 +94,8 @@ class SertifikatPublicController extends Controller
             'data' => [
                 'no_sertifikat' => $sertifikat->no_sertifikat,
                 'nama_peserta' => $sertifikat->peserta->nama,
-                'program' => $sertifikat->program->nama,
-                'schema' => $sertifikat->schema->nama,
+                'program' => $sertifikat->program?->title,
+                'schema' => $sertifikat->schema?->judul,
                 'tanggal_terbit' => $sertifikat->tanggal_terbit->format('d F Y'),
             ]
         ]);

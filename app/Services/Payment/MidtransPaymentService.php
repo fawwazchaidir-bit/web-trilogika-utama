@@ -105,20 +105,37 @@ class MidtransPaymentService
      * Mengembalikan null jika transaksi belum ada di Midtrans (HTTP 404),
      * yaitu ketika user belum memilih metode pembayaran di popup Snap.
      *
-     * @throws \Throwable untuk error jaringan/otentikasi (agar bisa di-retry)
+     * "Belum ada" hanya dikenali dari KODE exception, tidak dari isi pesannya. SDK memberi kode 404
+     * untuk dua bentuk 404 asli (HTTP 404, atau HTTP 200 dengan status_code "404" di body), sedangkan
+     * pesan exception memuat body respons dan pesan curl mentah, yang bisa memuat angka 404 secara
+     * kebetulan (UUID, Ray ID, nomor port, jumlah byte). Pencocokan teks membuat error 401/5xx atau
+     * jaringan gagal terbaca sebagai "belum ada transaksi", padahal hasil ini dipakai sebagai gerbang
+     * aman pembatalan pesanan (DashboardMetrics::tandaiBatalMenggantung).
+     *
+     * Respons HTTP 200 yang bukan JSON objek (body kosong, halaman HTML dari proxy/WAF/pemeliharaan,
+     * JSON null atau skalar) juga dilempar, bukan dikembalikan sebagai null: SDK memanggil json_decode
+     * tanpa JSON_THROW_ON_ERROR sehingga body seperti itu menjadi null, identik dengan "belum ada
+     * transaksi", padahal Midtrans sama sekali tidak menjawab soal transaksi (bisa jadi sudah dibayar).
+     * Prinsipnya: tidak tahu = jangan batalkan. Null hanya boleh berasal dari 404 asli di blok catch.
+     *
+     * @throws \Throwable untuk error jaringan/otentikasi/respons tak terbaca (agar bisa di-retry)
      */
     public function fetchStatus(string $orderId): ?object
     {
         try {
             $response = MidtransTransaction::status($orderId);
         } catch (\Throwable $e) {
-            if ((int) $e->getCode() === 404 || str_contains($e->getMessage(), '404')) {
+            if ((int) $e->getCode() === 404) {
                 return null;
             }
             throw $e;
         }
 
-        return is_array($response) ? (object) $response : $response;
+        if (! is_array($response) && ! is_object($response)) {
+            throw new \UnexpectedValueException('Respons Midtrans bukan JSON objek (tipe: '.get_debug_type($response).')');
+        }
+
+        return (object) $response;
     }
 
     /**
@@ -201,16 +218,24 @@ class MidtransPaymentService
 
     private function markPaid(PesanProgram $order, object $transaction): string
     {
+        $buku = app(PembayaranService::class);
+
         if (in_array($order->status, self::PAID_STATUSES, true)) {
-            return self::RESULT_ALREADY_PAID;
+            // Pengulangan biasa (webhook ganda, halaman sukses dibuka lagi) aman diabaikan. Tetapi bila pesanan sudah
+            // dilunasi lewat jalur lain (mis. admin mencatat tunai) dan uang Midtrans ini belum punya tempat di buku
+            // pembayaran, uang itu tidak boleh hilang diam-diam: dilaporkan supaya admin memutuskan (kelebihan bayar).
+            if ($buku->midtransSudahDibukukan($order, $transaction)) {
+                return self::RESULT_ALREADY_PAID;
+            }
+
+            $buku->laporkanMidtransPerluDitinjau($order, $transaction, PembayaranService::SEBAB_SUDAH_LUNAS_TANPA_CATATAN);
+
+            return self::RESULT_NEEDS_REVIEW;
         }
 
         if (! in_array($order->status, self::PENDING_STATUSES, true)) {
             // Contoh: pesanan sudah di-cancel admin tetapi uang ternyata masuk.
-            Log::warning('Midtrans: pembayaran masuk untuk pesanan non-pending, perlu dicek admin', [
-                'order_id' => $order->order_id,
-                'status' => $order->status,
-            ]);
+            $buku->laporkanMidtransPerluDitinjau($order, $transaction, PembayaranService::SEBAB_PESANAN_TIDAK_MENUNGGU);
 
             return self::RESULT_NEEDS_REVIEW;
         }
@@ -228,11 +253,28 @@ class MidtransPaymentService
             return self::RESULT_AMOUNT_MISMATCH;
         }
 
-        $order->status = $order->status === self::STATUS_PROCESS_DP
-            ? self::STATUS_PAID_DP
-            : self::STATUS_PAID_FULL;
+        // Nominal sudah cocok (pengecekan di atas tidak diubah). Pembayaran dicatat sebagai baris riwayat di transaksi
+        // apply() yang sama (baris pesanan sudah terkunci di sana; PembayaranService memakai kunci yang sama tanpa
+        // menunggu dirinya sendiri), dan status/paid_at DITURUNKAN dari pembayaran oleh PembayaranService::hitungUlang,
+        // bukan ditulis di sini. Idempoten lewat midtrans_order_id yang unik.
+        $pembayaran = $buku->catatDariMidtrans($order, $transaction);
 
-        $order->paid_at = $this->parseTime($transaction->settlement_time ?? $transaction->transaction_time ?? null);
+        if ($pembayaran?->isVoid()) {
+            // Midtrans mengabarkan uang masuk untuk transaksi yang pembayarannya sudah di-void super-admin: jangan
+            // menghidupkannya lagi diam-diam; status tidak berubah dan perlu ditinjau.
+            $buku->laporkanMidtransPerluDitinjau($order, $transaction, PembayaranService::SEBAB_DI_VOID);
+
+            return self::RESULT_NEEDS_REVIEW;
+        }
+
+        if ($pembayaran !== null && ! $pembayaran->wasRecentlyCreated && ! in_array($order->status, self::PAID_STATUSES, true)) {
+            // Transaksi ini sudah dibukukan sebelumnya dan masih berlaku, tetapi pesanan tidak lunas: seluruh uangnya sudah
+            // dikembalikan (refund penuh). Melapor "paid" di sini menyesatkan (status tidak berubah, dan #50 menyebutnya
+            // jadi lunas); biarkan apa adanya dan minta ditinjau (mis. pesanan dibatalkan lewat tombol Canceled).
+            $buku->laporkanMidtransPerluDitinjau($order, $transaction, PembayaranService::SEBAB_DIKEMBALIKAN);
+
+            return self::RESULT_NEEDS_REVIEW;
+        }
 
         return self::RESULT_PAID;
     }
@@ -283,7 +325,8 @@ class MidtransPaymentService
         $order->syncOriginalAttribute('code_usage_counted_at');
     }
 
-    private function parseTime(?string $value): Carbon
+    /** Waktu transaksi Midtrans (zona Asia/Jakarta) dalam zona aplikasi; sekarang bila kosong atau tak terbaca. */
+    public static function parseTime(?string $value): Carbon
     {
         if (! $value) {
             return now();

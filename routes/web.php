@@ -16,6 +16,8 @@ use App\Http\Controllers\PageController;
 use App\Http\Controllers\PartnerController;
 use App\Http\Controllers\RobotsController;
 use App\Http\Controllers\SitemapController;
+use App\Http\Controllers\Admin\PembayaranPesananController;
+use App\Http\Controllers\Admin\RekonsiliasiPembayaranController;
 use App\Http\Controllers\PesanProgramController;
 use App\Http\Controllers\PesertaController;
 use App\Http\Controllers\PortofolioController;
@@ -34,6 +36,7 @@ use App\Http\Controllers\PromoCodeValidationController;
 use App\Http\Controllers\ReferralCodeController;
 use App\Http\Controllers\PromoCodeController;
 use App\Http\Controllers\CashbackReportController;
+use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\EnrollmentController;
 use App\Http\Controllers\Alumni\AlumniController;
 use App\Http\Controllers\SuratController;
@@ -102,9 +105,9 @@ Route::post('/api/promo-code/validate', PromoCodeValidationController::class)->m
 Route::get('auth/{provider}', [SocialiteController::class, 'redirectToProvider'])->middleware('noindex')->whereIn('provider', ['google']);
 Route::get('auth/{provider}/callback', [SocialiteController::class, 'handleProvideCallback'])->middleware('noindex')->whereIn('provider', ['google']);
 
-Route::get('/dashboard', [DashboardController::class, 'index'])->middleware(['noindex', 'auth', 'verified'])->name('dashboard');
+Route::get('/dashboard', [DashboardController::class, 'index'])->middleware(['noindex', 'auth', 'auth.session', 'verified'])->name('dashboard');
 
-Route::middleware(['noindex', 'auth'])->group(function () {
+Route::middleware(['noindex', 'auth', 'auth.session'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
@@ -135,7 +138,7 @@ Route::middleware(['noindex', 'auth'])->group(function () {
 | Urutan pendaftaran dipertahankan: route statis harus lebih dulu dari
 | resource yang punya segmen {param} di posisi yang sama.
 */
-Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'role:admin|super-admin'])->group(function () {
+Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.session', 'role:admin|super-admin'])->group(function () {
     Route::resource('card', CardController::class);
 
     // FilePond image upload for program content.
@@ -167,6 +170,11 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'role:adm
     Route::post('pesan-program/export-to-peserta/{pesanProgram}', [PesanProgramController::class, 'exportToPeserta'])->name('pesan-program.export-to-peserta');
     Route::post('pesan-program/promote-to-alumni/{pesanProgram}', [PesanProgramController::class, 'promoteToAlumni'])->name('pesan-program.promote-to-alumni');
 
+    // Riwayat pembayaran pesanan (panel "Pembayaran" di detail pesanan). Semua penulisan lewat PembayaranService.
+    // Catat pembayaran dan unduh bukti: admin + super-admin. Void, refund, anggap lunas: grup super-admin di bawah.
+    Route::post('pesan-program/{pesanProgram}/pembayaran', [PembayaranPesananController::class, 'store'])->name('pesan-program.pembayaran.store');
+    Route::get('pesan-program/{pesanProgram}/pembayaran/{pembayaran}/bukti', [PembayaranPesananController::class, 'bukti'])->name('pesan-program.pembayaran.bukti');
+
     // Pendaftaran Webinar (halaman terpisah)
     Route::get('pesan-webinar', [PesanProgramController::class, 'webinarIndex'])->name('pesan-webinar.index');
     Route::post('pesan-webinar/export', [PesanProgramController::class, 'export'])->name('pesan-webinar.export');
@@ -189,6 +197,9 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'role:adm
     Route::resource('unit-kompetensi', UnitKompetensiController::class)->except('index');
 
     Route::get('get-user', [UserController::class, 'getUsers'])->name('user.data');
+    // Reset password oleh admin: super-admin untuk semua akun, admin biasa hanya alumni/guest (UserPolicy@resetPassword).
+    Route::post('user/{user}/send-reset-link', [UserController::class, 'sendResetLink'])->middleware('throttle:10,1,user-reset-link')->name('user.send-reset-link');
+    Route::post('user/{user}/copy-reset-link', [UserController::class, 'copyResetLink'])->middleware('throttle:10,1,user-reset-copy')->name('user.copy-reset-link');
     Route::resource('user', UserController::class);
 
     Route::resource('partner', PartnerController::class)->except(['show']);
@@ -241,12 +252,30 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'role:adm
     Route::get('surat/{id}/preview', [SuratController::class, 'preview'])->name('surat.preview');
     Route::get('surat/{id}/download', [SuratController::class, 'download'])->name('surat.download');
 
-    // Super Admin Only - ACC/Publish Sertifikat, publish surat, kelola role user
+    // Super Admin Only - ACC/Publish Sertifikat, publish surat, kelola role/suspend/undangan user
     Route::middleware('role:super-admin')->group(function () {
+        Route::post('pesan-program/{pesanProgram}/pembayaran/refund', [PembayaranPesananController::class, 'refund'])->name('pesan-program.pembayaran.refund');
+        Route::post('pesan-program/{pesanProgram}/pembayaran/anggap-lunas', [PembayaranPesananController::class, 'anggapLunas'])->name('pesan-program.pembayaran.anggap-lunas');
+        Route::post('pesan-program/{pesanProgram}/pembayaran/{pembayaran}/batalkan', [PembayaranPesananController::class, 'batalkan'])->name('pesan-program.pembayaran.batalkan');
+        // Rekonsiliasi hasil backfill (menu Pembayaran > Perlu Rekonsiliasi): konfirmasi atau koreksi tanggal/nominal
+        Route::get('pembayaran/rekonsiliasi', [RekonsiliasiPembayaranController::class, 'index'])->name('pembayaran.rekonsiliasi.index');
+        Route::post('pembayaran/rekonsiliasi/{pembayaran}/konfirmasi', [RekonsiliasiPembayaranController::class, 'konfirmasi'])->name('pembayaran.rekonsiliasi.konfirmasi');
+        Route::post('pembayaran/rekonsiliasi/{pembayaran}/koreksi', [RekonsiliasiPembayaranController::class, 'koreksi'])->name('pembayaran.rekonsiliasi.koreksi');
+        Route::post('pembayaran/rekonsiliasi/{pembayaran}/bukan-pelunasan', [RekonsiliasiPembayaranController::class, 'bukanPelunasan'])->name('pembayaran.rekonsiliasi.bukan-pelunasan');
         Route::post('esertif/{id}/publish', [ESertifController::class, 'publish'])->name('esertif.publish');
         Route::post('sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
         Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->name('surat.publish');
         Route::patch('user/{id}/update-role', [UserController::class, 'updateRole'])->name('user.update-role');
+        Route::post('user/{user}/suspend', [UserController::class, 'suspend'])->name('user.suspend');
+        Route::post('user/{user}/activate', [UserController::class, 'activate'])->name('user.activate');
+        Route::post('user/{user}/resend-invitation', [UserController::class, 'resendInvitation'])->middleware('throttle:6,1')->name('user.resend-invitation');
+        Route::post('user/{user}/invitation-link', [UserController::class, 'invitationLink'])->middleware('throttle:6,1')->name('user.invitation-link');
+
+        // Log aktivitas (hanya-baca, super-admin)
+        Route::get('activity-log', [ActivityLogController::class, 'index'])->name('activity-log.index');
+
+        // Dashboard: tandai batal massal pesanan menggantung (dicek ke Midtrans dulu)
+        Route::post('dashboard/tandai-batal-menggantung', [DashboardController::class, 'tandaiBatalMenggantung'])->name('dashboard.tandai-batal-menggantung');
     });
 });
 
@@ -293,7 +322,7 @@ if (app()->environment('local')) {
 }
 
 // Alumni Dashboard Routes
-Route::prefix('alumni')->middleware(['noindex', 'auth', 'role:alumni'])->name('alumni.')->group(function () {
+Route::prefix('alumni')->middleware(['noindex', 'auth', 'auth.session', 'role:alumni'])->name('alumni.')->group(function () {
     Route::get('/', [AlumniController::class, 'dashboard'])->name('dashboard');
     Route::get('/settings', [AlumniController::class, 'settings'])->name('settings');
     Route::put('/update-password', [AlumniController::class, 'updatePassword'])->name('update-password');

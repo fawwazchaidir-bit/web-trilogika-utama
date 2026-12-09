@@ -10,8 +10,10 @@ use App\Models\Setting;
 use App\Services\SertifikatService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Spipu\Html2Pdf\Html2Pdf;
 use Yajra\DataTables\Facades\DataTables;
+use App\Support\AuditLog;
 
 class SertifikatKompetensiController extends Controller
 {
@@ -73,6 +75,9 @@ class SertifikatKompetensiController extends Controller
         $validated = $request->validate([
             'peserta_id' => 'required|exists:pesertas,id',
             'program_id' => 'required|exists:programs,id',
+            // Batch opsional, tetapi harus milik program yang dipilih (dan belum dihapus).
+            'program_schedule_id' => ['nullable', Rule::exists('program_schedules', 'id')
+                ->where(fn ($query) => $query->where('program_id', $request->input('program_id'))->whereNull('deleted_at'))],
             'schema_id' => 'required|exists:schemas,id',
             'predikat' => 'required|string',
             'predikat_en' => 'required|string',
@@ -182,6 +187,8 @@ class SertifikatKompetensiController extends Controller
     {
         try {
             $this->sertifikatService->publishSertifikatKompetensi($id);
+            AuditLog::record('sertifikat_dipublish', SertifikatKompetensi::find($id), ['jenis' => 'sertifikat-kompetensi']);
+
             return back()->with('success', 'Sertifikat berhasil di-ACC (Published).');
         } catch (\Exception $e) {
             Log::error('Gagal mempublish sertifikat kompetensi', ['id' => $id, 'exception' => $e]);

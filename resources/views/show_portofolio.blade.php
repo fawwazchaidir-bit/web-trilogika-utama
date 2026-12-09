@@ -61,6 +61,16 @@ App::setLocale('id');
         list-style: none;
     }
 
+    /* judul portofolio: di layar >= md diletakkan di tengah kolom, di HP mengalir biasa */
+    @media (min-width: 768px) {
+        .porto-judul {
+            position: absolute;
+            top: 50%;
+            left: 0;
+            transform: translateY(-50%);
+        }
+    }
+
     /* recent article<1000px */
     @media (max-width: 1000px) {
         #recent-article {
@@ -95,12 +105,10 @@ App::setLocale('id');
                             @endif
                         </div>
                         <div class="col-md-5 position-relative">
-                            <div class="position-absolute top-50 start-0 translate-middle-y d-none d-md-block">
+                            {{-- Satu blok judul untuk semua ukuran layar: <h1> tidak boleh disembunyikan di HP
+                                 (Google menilai versi HP, pembaca layar juga bergantung pada heading ini). --}}
+                            <div class="porto-judul">
                                 <h1 class="h4 fs-2">{{$portofolio->title}}</h1>
-                                <p class="text-secondary ms-2 my-3">By: Admin | {{Carbon\Carbon::parse($portofolio->created_at)->locale('id')->isoFormat('DD MMMM YYYY')}}</p>
-                            </div>
-                            <div class="d-block d-md-none">
-                                <div class="h4 fs-2">{{$portofolio->title}}</div>
                                 <p class="text-secondary ms-2 my-3">By: Admin | {{Carbon\Carbon::parse($portofolio->created_at)->locale('id')->isoFormat('DD MMMM YYYY')}}</p>
                             </div>
                         </div>

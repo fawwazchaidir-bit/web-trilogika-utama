@@ -1,0 +1,13 @@
+{
+    "Hello!": "Halo!",
+    "Whoops!": "Ups!",
+    "Regards": "Salam",
+    "All rights reserved.": "Hak cipta dilindungi.",
+    "If you're having trouble clicking the \":actionText\" button, copy and paste the URL below\ninto your web browser:": "Jika tombol \":actionText\" tidak berfungsi, salin dan tempel URL di bawah ini\nke peramban Anda:",
+    "Email": "Email",
+    "Password": "Password",
+    "Confirm Password": "Konfirmasi Password",
+    "Reset Password": "Simpan Password Baru",
+    "Email Password Reset Link": "Kirim Link Reset Password",
+    "Forgot your password? No problem. Just let us know your email address and we will email you a password reset link that will allow you to choose a new one.": "Lupa password? Tidak masalah. Masukkan alamat email Anda dan kami akan mengirimkan link untuk membuat password baru. Link berlaku 60 menit dan hanya bisa dipakai sekali."
+}

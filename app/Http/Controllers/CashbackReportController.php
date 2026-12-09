@@ -7,6 +7,7 @@ use App\Models\PesanProgram;
 use App\Models\ReferralCode;
 use App\Models\Program;
 use App\Models\User;
+use App\Services\Payment\MidtransPaymentService;
 use App\Support\DataTableOrder;
 use Illuminate\Http\Request;
 use Yajra\DataTables\Facades\DataTables;
@@ -21,12 +22,12 @@ class CashbackReportController extends Controller
         // Get summary statistics
         $totalCashback = PesanProgram::whereNotNull('referral_code_id')
             ->where('cashback_amount', '>', 0)
-            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->whereIn('status', MidtransPaymentService::PAID_STATUSES)
             ->sum('cashback_amount');
 
         $transferredCashback = PesanProgram::whereNotNull('referral_code_id')
             ->where('cashback_amount', '>', 0)
-            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->whereIn('status', MidtransPaymentService::PAID_STATUSES)
             ->where('cashback_transferred', true)
             ->sum('cashback_amount');
 
@@ -34,13 +35,13 @@ class CashbackReportController extends Controller
 
         $totalTransactions = PesanProgram::whereNotNull('referral_code_id')
             ->where('cashback_amount', '>', 0)
-            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->whereIn('status', MidtransPaymentService::PAID_STATUSES)
             ->count();
 
         // Get unique owners count
         $uniqueOwners = ReferralCode::whereHas('pesanPrograms', function ($q) {
             $q->where('cashback_amount', '>', 0)
-              ->whereIn('status', ['paid_full', 'paid_dp']);
+              ->whereIn('status', MidtransPaymentService::PAID_STATUSES);
         })->distinct()->count();
 
         return view('cashback_report.index', compact(
@@ -61,12 +62,12 @@ class CashbackReportController extends Controller
         // select('referral_codes.*'): hanya kolom tabel sendiri (join relasi tidak boleh membawa users.* / hash password)
         $query = ReferralCode::with(['user', 'pesanPrograms' => function ($q) {
             $q->where('cashback_amount', '>', 0)
-              ->whereIn('status', ['paid_full', 'paid_dp']);
+              ->whereIn('status', MidtransPaymentService::PAID_STATUSES);
         }])
         ->select('referral_codes.*')
         ->whereHas('pesanPrograms', function ($q) {
             $q->where('cashback_amount', '>', 0)
-              ->whereIn('status', ['paid_full', 'paid_dp']);
+              ->whereIn('status', MidtransPaymentService::PAID_STATUSES);
         });
 
         return DataTables::eloquent($query)
@@ -141,12 +142,12 @@ class CashbackReportController extends Controller
         // Get summary for this code
         $totalCashback = PesanProgram::where('referral_code_id', $referralCode->id)
             ->where('cashback_amount', '>', 0)
-            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->whereIn('status', MidtransPaymentService::PAID_STATUSES)
             ->sum('cashback_amount');
 
         $transferredCashback = PesanProgram::where('referral_code_id', $referralCode->id)
             ->where('cashback_amount', '>', 0)
-            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->whereIn('status', MidtransPaymentService::PAID_STATUSES)
             ->where('cashback_transferred', true)
             ->sum('cashback_amount');
 
@@ -170,7 +171,7 @@ class CashbackReportController extends Controller
             ->select('pesan_programs.*')
             ->where('pesan_programs.referral_code_id', $referralCode->id)
             ->where('pesan_programs.cashback_amount', '>', 0)
-            ->whereIn('pesan_programs.status', ['paid_full', 'paid_dp']);
+            ->whereIn('pesan_programs.status', MidtransPaymentService::PAID_STATUSES);
 
         return DataTables::eloquent($query)
             ->order(function ($q) {
@@ -253,7 +254,7 @@ class CashbackReportController extends Controller
     {
         $updated = PesanProgram::where('referral_code_id', $referralCode->id)
             ->where('cashback_amount', '>', 0)
-            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->whereIn('status', MidtransPaymentService::PAID_STATUSES)
             ->where('cashback_transferred', false)
             ->update([
                 'cashback_transferred' => true,
@@ -278,11 +279,11 @@ class CashbackReportController extends Controller
 
         // Summary statistics
         $totalCashback = PesanProgram::where('cashback_amount', '>', 0)
-            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->whereIn('status', MidtransPaymentService::PAID_STATUSES)
             ->sum('cashback_amount');
 
         $totalTransactions = PesanProgram::where('cashback_amount', '>', 0)
-            ->whereIn('status', ['paid_full', 'paid_dp'])
+            ->whereIn('status', MidtransPaymentService::PAID_STATUSES)
             ->count();
 
         return view('referral_code.cashback_report', compact('totalCashback', 'totalTransactions'));

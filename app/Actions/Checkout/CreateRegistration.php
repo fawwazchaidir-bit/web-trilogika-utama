@@ -115,13 +115,13 @@ class CreateRegistration
                 }
             }
 
-            $order = $this->saveOrder($data, $schedule->id, $paymentMethod, $quote, $promoCodeId, $referralCodeId);
+            $order = $this->saveOrder($data, $schedule->id, $paymentMethod, $quote, $promoCodeId, $referralCodeId, $program);
 
             return new Registration($order, $program, $schedule, $quote);
         });
     }
 
-    private function saveOrder(array $data, int $scheduleId, string $paymentMethod, PriceQuote $quote, ?int $promoCodeId, ?int $referralCodeId): PesanProgram
+    private function saveOrder(array $data, int $scheduleId, string $paymentMethod, PriceQuote $quote, ?int $promoCodeId, ?int $referralCodeId, Program $program): PesanProgram
     {
         $order = new PesanProgram([
             'nama' => $data['nama'],
@@ -152,6 +152,9 @@ class CreateRegistration
             'referral_code_id' => $referralCodeId,
             'discount_amount' => $quote->discountAmount,
             'cashback_amount' => $quote->cashbackAmount,
+            // Tagihan penuh disimpan SEKALI saat pesanan dibuat, supaya sisa tagihan tidak ikut berubah bila harga program
+            // diedit kemudian (lihat totalTagihan()). `harga` tetap nominal transaksi Midtrans pertama.
+            'total_tagihan' => $this->totalTagihan($quote, $program),
         ]);
 
         // Total Rp0 (promo 100%, promo nominal >= harga, program gratis): langsung lunas, tanpa
@@ -176,5 +179,23 @@ class CreateRegistration
         $order->forceFill(['order_id' => $order->uuid])->save();
 
         return $order;
+    }
+
+    /**
+     * Jumlah yang harus dibayar penuh peserta (tanpa biaya admin):
+     *  - FULL  : harga setelah promo ($quote->harga sudah dipotong applyPromo);
+     *  - DP    : harga program PENUH. Promo/referral tidak berlaku untuk DP (PriceQuote::acceptsCode hanya menerima
+     *            kode untuk FULL), jadi tidak ada potongan yang perlu dikurangkan; $quote->harga di sini hanya nominal DP;
+     *  - gratis: 0 (pesanan langsung lunas tanpa Midtrans dan tanpa baris pembayaran).
+     */
+    private function totalTagihan(PriceQuote $quote, Program $program): int
+    {
+        if ($quote->isFree()) {
+            return 0;
+        }
+
+        $nilai = $quote->status === MidtransPaymentService::STATUS_PROCESS_DP ? $program->harga : $quote->harga;
+
+        return (int) round((float) $nilai);
     }
 }

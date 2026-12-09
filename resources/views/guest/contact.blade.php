@@ -1,12 +1,6 @@
 @extends('layouts.front.main')
-@php
-    // Meta Pixel: Contact event untuk halaman kontak/bantuan
-    $metaPixelEvent = 'Contact';
-    $metaPixelData = [
-        'page_type' => 'contact',
-        'page_title' => 'Kontak Kami',
-    ];
-@endphp
+{{-- Meta Pixel: halaman ini hanya mengirim PageView (otomatis). Event `Contact` dikirim dari JS saat pengunjung
+     menekan "Kirim via WhatsApp", bukan saat halaman dibuka dan bukan `Lead` (Lead khusus pendaftaran program). --}}
 @section('content')
     <main class="main">
         <!-- Page Title -->
@@ -116,6 +110,7 @@
         document.addEventListener('DOMContentLoaded', function () {
             var form = document.getElementById('contactForm');
             if (!form) return;
+            var contactTracked = false;
 
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
@@ -129,9 +124,17 @@
                     + data.get('message');
                 var url = 'https://wa.me/{{ wa_number() }}?text=' + encodeURIComponent(pesan);
 
-                // Lead: dicatat di Meta Pixel (bila aktif) sebelum pindah ke WhatsApp.
-                if (typeof fbq === 'function') {
-                    fbq('track', 'Lead', { content_name: 'Formulir Kontak', content_category: 'contact' });
+                // Contact (niat menghubungi): yang terukur hanya klik tombol, pesan baru terkirim setelah pengunjung
+                // menekan Kirim di WhatsApp. Sengaja bukan `Lead` supaya optimasi iklan tidak belajar dari klik.
+                // Sekali per pemuatan halaman (klik berulang tidak menggandakan), tanpa data pribadi.
+                if (!contactTracked) {
+                    contactTracked = true;
+                    try {
+                        if (typeof fbq === 'function') {
+                            fbq('track', 'Contact', { content_name: 'Formulir Kontak', content_category: 'contact' },
+                                { eventID: 'Contact:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) });
+                        }
+                    } catch (err) {}
                 }
 
                 document.getElementById('contactSentLink').href = url;

@@ -54,28 +54,36 @@ class PesanProgramBugfixTest extends TestCase
     // update(): validasi status
     // ------------------------------------------------------------------
 
+    /**
+     * Kontrak baru (Riwayat Pembayaran): `status` pada form edit adalah PILIHAN TOMBOL (Paid DP, Paid Full, Canceled),
+     * bukan nilai yang ditulis. Paid DP/Paid Full mencatat pembayaran (nominal, tanggal, metode) dan status akhirnya
+     * diturunkan dari total pembayaran. Pesanan uji bernilai Rp1.000.000.
+     *
+     * @return array<string, array{0: string, 1: array<string, mixed>, 2: string}>
+     */
     public static function statusValid(): array
     {
+        $isian = ['dibayar_at' => '2026-12-02', 'metode' => 'tunai'];
+
         return [
-            'menunggu DP' => ['process_dp'],
-            'menunggu pelunasan' => ['process_full'],
-            'lunas DP' => ['paid_dp'],
-            'lunas penuh' => ['paid_full'],
-            'dibatalkan' => ['canceled'],
+            'lunas DP' => ['paid_dp', $isian + ['nominal' => 400000], 'paid_dp'],
+            'lunas penuh' => ['paid_full', $isian + ['nominal' => 1000000], 'paid_full'],
+            'Paid Full dengan nominal sebagian tetap paid_dp' => ['paid_full', $isian + ['nominal' => 400000], 'paid_dp'],
+            'dibatalkan' => ['canceled', [], 'canceled'],
         ];
     }
 
     /** @dataProvider statusValid */
-    public function test_status_nyata_diterima_dan_redirect_ke_index(string $status): void
+    public function test_status_nyata_diterima_dan_redirect_ke_index(string $aksi, array $isian, string $statusAkhir): void
     {
         $order = $this->pesanan();
 
         $this->actingAs($this->admin)
-            ->patch(route('admin.pesan-program.update', $order), ['status' => $status])
+            ->patch(route('admin.pesan-program.update', $order), ['status' => $aksi] + $isian)
             ->assertRedirect(route('admin.pesan-program.index'))
             ->assertSessionHasNoErrors();
 
-        $this->assertSame($status, $order->fresh()->status);
+        $this->assertSame($statusAkhir, $order->fresh()->status);
     }
 
     public static function statusTidakValid(): array
@@ -87,6 +95,11 @@ class PesanProgramBugfixTest extends TestCase
             'nilai midtrans' => ['settlement'],
             'html' => ['<script>alert(1)</script>'],
             'campuran huruf besar' => ['PAID_FULL'],
+            // Status mentah tidak lagi bisa diatur dari form; hanya tiga pilihan tombol yang dikenal.
+            'menunggu DP' => ['process_dp'],
+            'menunggu pelunasan' => ['process_full'],
+            'dp lama' => ['dp'],
+            'full lama' => ['full'],
         ];
     }
 
@@ -121,15 +134,23 @@ class PesanProgramBugfixTest extends TestCase
             'is_active' => true, 'max_usage' => null, 'used_count' => 0, 'created_by' => $this->admin->id,
         ]);
         $order = $this->pesanan(['promo_code_id' => $promo->id]);
+        $isian = ['dibayar_at' => '2026-12-02', 'metode' => 'tunai'];
 
-        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'paid_full'])
+        // Pesanan baru lunas (di sini lewat DP lalu pelunasan): kuota dihitung satu kali
+        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'paid_dp', 'nominal' => 400000] + $isian)
             ->assertRedirect(route('admin.pesan-program.index'));
         $this->assertSame(1, $promo->fresh()->used_count);
 
-        // Admin mengubah-ubah lagi: kuota tidak boleh bertambah dua kali
-        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'paid_dp']);
+        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'paid_full', 'nominal' => 600000] + $isian)
+            ->assertRedirect(route('admin.pesan-program.index'));
+        $this->assertSame('paid_full', $order->fresh()->status);
+        $this->assertSame(1, $promo->fresh()->used_count);
+
+        // Admin mengubah-ubah lagi: kuota tidak boleh bertambah dua kali (Paid DP/Paid Full lagi sudah ditolak karena lunas)
+        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'paid_dp', 'nominal' => 400000] + $isian);
         $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'canceled']);
-        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'paid_full']);
+        $this->actingAs($this->admin)->patch(route('admin.pesan-program.update', $order), ['status' => 'paid_full', 'nominal' => 600000] + $isian);
+        $this->assertSame('canceled', $order->fresh()->status);
         $this->assertSame(1, $promo->fresh()->used_count);
     }
 

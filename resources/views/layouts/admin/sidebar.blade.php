@@ -247,6 +247,29 @@
                     </ul>
                 </li>
 
+                {{-- Pembayaran (Group): rekonsiliasi hasil backfill, hanya super-admin. Badge = jumlah baris yang menunggu. --}}
+                <li class="sidebar-item has-sub {{ $sidebarActive['pembayaran'] ? 'active open' : '' }}">
+                    <a href="#" class='sidebar-link {{ $sidebarActive['pembayaran'] ? 'active' : '' }}'>
+                        <i class="bi bi-cash-stack"></i>
+                        <span>Pembayaran</span>
+                        @if ($jumlahPerluRekonsiliasi > 0)
+                            <span class="badge bg-danger ms-2" data-badge-rekonsiliasi="grup">{{ $jumlahPerluRekonsiliasi }}</span>
+                        @endif
+                    </a>
+                    <ul class="submenu" style="{{ $sidebarActive['pembayaran'] ? 'display:block;' : '' }}">
+                        <li class="submenu-item {{ request()->is('admin/pembayaran/rekonsiliasi*') ? 'active' : '' }}">
+                            {{-- Ruang teks submenu hanya 140 px (padding 2rem kiri dan kanan): "Perlu Rekonsiliasi" plus badge tidak muat dan badge
+                                 turun ke baris kedua. Tautan ini tidak boleh melipat (text-nowrap) dan padding kanannya dilonggarkan; tautan lain tidak berubah. --}}
+                            <a href="{{ route('admin.pembayaran.rekonsiliasi.index') }}" class="text-nowrap pe-2">
+                                Perlu Rekonsiliasi
+                                @if ($jumlahPerluRekonsiliasi > 0)
+                                    <span class="badge bg-danger ms-1" data-badge-rekonsiliasi="menu">{{ $jumlahPerluRekonsiliasi }}</span>
+                                @endif
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+
                 {{-- Pages Feature (submenu) --}}
 
                 <li class="sidebar-item  has-sub {{ $sidebarActive['pagesSuperadmin'] ? 'active open' : '' }}">
@@ -358,6 +381,9 @@
                         </li>
                         <li class="submenu-item {{ request()->is('admin/data-sertifikasi*') ? 'active' : '' }}">
                             <a href="{{ route('admin.data-sertifikasi.index') }}">Sertifikasi</a>
+                        </li>
+                        <li class="submenu-item {{ request()->is('admin/activity-log*') ? 'active' : '' }}">
+                            <a href="{{ route('admin.activity-log.index') }}">Log Aktivitas</a>
                         </li>
                     </ul>
                 </li>

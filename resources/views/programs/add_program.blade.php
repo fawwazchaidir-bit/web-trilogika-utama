@@ -39,6 +39,13 @@
     </style>
 @endsection
 @section('content')
+    @php
+        // Hanya path berkas hasil unggahan FilePond (program-content/...) yang dipulihkan dari old input.
+        $gambarKontenLama = collect((array) old('content_images', []))
+            ->filter(fn ($path) => is_string($path) && str_starts_with($path, 'program-content/') && ! str_contains($path, '..'))
+            ->values()
+            ->all();
+    @endphp
     <section class="section">
 
         <div class="container-fluid">
@@ -56,7 +63,7 @@
                                     <div class="col-12">
                                         <div class="form-section">
                                             <label class="form-label">Title</label>
-                                            <input type="text" name="title" class="form-control">
+                                            <input type="text" name="title" class="form-control" value="{{ old('title') }}">
                                         </div>
                                     </div>
 
@@ -65,11 +72,11 @@
                                             <label class="form-label">Status</label>
                                             <div class="d-flex gap-2">
                                                 <input type="radio" class="btn-check" name="status" id="status-active"
-                                                    value="active" checked>
+                                                    value="active" {{ old('status', 'active') === 'active' ? 'checked' : '' }}>
                                                 <label class="btn btn-outline-success" for="status-active">Active</label>
 
                                                 <input type="radio" class="btn-check" name="status" id="status-inactive"
-                                                    value="inactive">
+                                                    value="inactive" {{ old('status') === 'inactive' ? 'checked' : '' }}>
                                                 <label class="btn btn-outline-secondary"
                                                     for="status-inactive">Inactive</label>
                                             </div>
@@ -80,9 +87,9 @@
                                         <div class="form-section">
                                             <label class="form-label">Tipe Pelaksanaan</label>
                                             <select name="tipe_pelaksanaan" class="form-select">
-                                                <option value="online">Full Online</option>
-                                                <option value="offline">Full Offline</option>
-                                                <option value="hybrid">Hybrid (Online & Offline)</option>
+                                                <option value="online" {{ old('tipe_pelaksanaan', 'online') === 'online' ? 'selected' : '' }}>Full Online</option>
+                                                <option value="offline" {{ old('tipe_pelaksanaan') === 'offline' ? 'selected' : '' }}>Full Offline</option>
+                                                <option value="hybrid" {{ old('tipe_pelaksanaan') === 'hybrid' ? 'selected' : '' }}>Hybrid (Online & Offline)</option>
                                             </select>
                                         </div>
                                     </div>
@@ -95,7 +102,7 @@
                                                 @foreach($categories as $parent)
                                                     <optgroup label="{{ $parent->name }}">
                                                         @foreach($parent->children as $child)
-                                                            <option value="{{ $child->id }}">{{ $child->name }}</option>
+                                                            <option value="{{ $child->id }}" {{ (string) old('category_id') === (string) $child->id ? 'selected' : '' }}>{{ $child->name }}</option>
                                                         @endforeach
                                                     </optgroup>
                                                 @endforeach
@@ -109,7 +116,7 @@
                                             <select name="schema_id" class="form-select">
                                                 <option value="">Pilih skema (opsional)</option>
                                                 @foreach(($schemas ?? []) as $schema)
-                                                    <option value="{{ $schema->id }}">{{ $schema->nomor }} -
+                                                    <option value="{{ $schema->id }}" {{ (string) old('schema_id') === (string) $schema->id ? 'selected' : '' }}>{{ $schema->nomor }} -
                                                         {{ $schema->judul }}</option>
                                                 @endforeach
                                             </select>
@@ -121,21 +128,21 @@
                                     <div class="col-md-6">
                                         <div class="form-section">
                                             <label class="form-label">Pendaftaran Mulai</label>
-                                            <input type="date" name="start_date" class="form-control">
+                                            <input type="date" name="start_date" class="form-control" value="{{ old('start_date') }}">
                                         </div>
                                     </div>
 
                                     <div class="col-md-6">
                                         <div class="form-section">
                                             <label class="form-label">Pendaftaran Selesai</label>
-                                            <input type="date" name="end_date" class="form-control">
+                                            <input type="date" name="end_date" class="form-control" value="{{ old('end_date') }}">
                                         </div>
                                     </div>
 
                                     <div class="col-12">
                                         <div class="form-section">
                                             <label class="form-label">Harga</label>
-                                            <input type="text" name="harga" class="form-control">
+                                            <input type="text" name="harga" class="form-control" value="{{ old('harga') }}">
                                             <small class="text-muted d-block mt-1">Isi 0 untuk program gratis: pendaftar langsung terdaftar tanpa pembayaran.</small>
                                         </div>
                                     </div>
@@ -143,7 +150,7 @@
                                     <div class="col-12">
                                         <div class="form-section">
                                             <label class="form-label" for="basicInput">Harga DP</label>
-                                            <input type="text" name="harga_dp" class="form-control">
+                                            <input type="text" name="harga_dp" class="form-control" value="{{ old('harga_dp') }}">
                                         </div>
                                     </div>
 
@@ -172,6 +179,7 @@
                                         <div class="form-section">
                                             <label class="form-label">Content (Deskripsi Program)</label>
                                             <div id="editor"></div>
+                                            <input type="hidden" id="content-old" value="{{ \App\Support\HtmlSanitizer::untukForm('content') }}">
                                             <textarea name="content" id="quill-content" hidden></textarea>
                                             <small class="text-muted">Tulis deskripsi program. Untuk gambar, gunakan input
                                                 "Gambar Konten Program" di atas.</small>
@@ -181,7 +189,7 @@
                                     <div class="col-12">
                                         <div class="form-section">
                                             <label class="form-label" for="basicInput">Link</label>
-                                            <input type="text" name="link" class="form-control">
+                                            <input type="text" name="link" class="form-control" value="{{ old('link') }}">
                                         </div>
                                     </div>
 
@@ -192,7 +200,7 @@
                                         <div class="form-section">
                                             <label class="form-label" for="meta_pixel_id">Meta Pixel ID</label>
                                             <input type="text" name="meta_pixel_id" id="meta_pixel_id" class="form-control"
-                                                placeholder="Masukkan Pixel ID (opsional)">
+                                                value="{{ old('meta_pixel_id') }}" placeholder="Masukkan Pixel ID (opsional)">
                                             <small class="text-muted">Pixel ID khusus untuk tracking campaign program
                                                 ini</small>
                                         </div>
@@ -205,7 +213,7 @@
                                             <select name="lms_course_id" id="lms_course_id" class="form-select">
                                                 <option value="">-- Tidak terhubung ke LMS --</option>
                                                 @forelse($lmsCourses ?? [] as $course)
-                                                    <option value="{{ $course['id'] }}">{{ $course['title'] }} (ID:
+                                                    <option value="{{ $course['id'] }}" {{ (string) old('lms_course_id') === (string) $course['id'] ? 'selected' : '' }}>{{ $course['title'] }} (ID:
                                                         {{ $course['id'] }})</option>
                                                 @empty
                                                     <option value="" disabled>Tidak dapat mengambil data dari LMS</option>
@@ -297,6 +305,12 @@
             }
         });
 
+        // Isian terakhir bila form kembali karena validasi gagal (sudah dibersihkan di server)
+        var oldContent = document.getElementById('content-old').value;
+        if (oldContent) {
+            quill.root.innerHTML = oldContent;
+        }
+
         // Block paste image - only allow text paste
         document.querySelector('#editor').addEventListener('paste', function (e) {
             var items = (e.clipboardData || e.originalEvent.clipboardData).items;
@@ -312,9 +326,28 @@
         // Setup FilePond
         FilePond.registerPlugin(FilePondPluginImagePreview);
 
+        // Gambar konten yang sudah terunggah sebelum form kembali karena validasi gagal
+        var existingImages = @json($gambarKontenLama);
+        var existingFiles = existingImages.map(function (path) {
+            return {
+                source: path,
+                options: {
+                    type: 'local',
+                    file: {
+                        name: path.split('/').pop(),
+                        size: 0
+                    },
+                    metadata: {
+                        poster: '{{ asset("storage") }}/' + path
+                    }
+                }
+            };
+        });
+
         var pond = FilePond.create(document.querySelector('#content-images'), {
             allowMultiple: true,
             maxFiles: 10,
+            files: existingFiles,
             name: 'content_images', // This sets the field name for upload
             server: {
                 process: {
@@ -330,6 +363,14 @@
                     headers: {
                         'X-CSRF-TOKEN': '{{ csrf_token() }}'
                     }
+                },
+                load: (source, load, error, progress, abort, headers) => {
+                    // Muat gambar yang sudah terunggah untuk pratinjau
+                    var url = '{{ asset("storage") }}/' + source;
+                    fetch(url)
+                        .then(response => response.blob())
+                        .then(load)
+                        .catch(error);
                 }
             },
             labelIdle: 'Drag & Drop gambar atau <span class="filepond--label-action">Browse</span>',
@@ -349,8 +390,11 @@
             // Get FilePond uploaded file paths
             var files = pond.getFiles();
             var uploadedPaths = files
-                .filter(file => file.serverId && file.serverId.includes('program-content/'))
-                .map(file => file.serverId);
+                .filter(file => {
+                    var path = file.serverId || file.source;
+                    return path && path.includes('program-content/');
+                })
+                .map(file => file.serverId || file.source);
 
             // Deduplicate paths using Set
             var uniquePaths = [...new Set(uploadedPaths)];

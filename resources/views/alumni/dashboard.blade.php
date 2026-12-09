@@ -192,7 +192,7 @@
                                     <td><span class="text-success fw-bold">Rp
                                             {{ number_format($tx->cashback_amount, 0, ',', '.') }}</span></td>
                                     <td>
-                                        @if($tx->status == 'paid_full')
+                                        @if(in_array($tx->status, ['paid_full', 'full'], true))
                                             <span class="badge bg-success">Lunas</span>
                                         @else
                                             <span class="badge bg-info">DP</span>

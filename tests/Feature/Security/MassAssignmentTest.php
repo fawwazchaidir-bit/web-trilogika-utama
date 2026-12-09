@@ -425,7 +425,11 @@ class MassAssignmentTest extends TestCase
         $order = $this->pesanan();
 
         $this->actingAs($this->admin())
-            ->put(route('admin.pesan-program.update', $order->id), ['status' => 'paid_full'])
+            // Kontrak Riwayat Pembayaran: Paid Full mencatat pembayaran (nominal, tanggal bayar, metode wajib); status
+            // paid_full diturunkan dari total pembayaran yang menutup tagihan Rp1.000.000.
+            ->put(route('admin.pesan-program.update', $order->id), [
+                'status' => 'paid_full', 'nominal' => 1000000, 'dibayar_at' => '2026-12-02', 'metode' => 'tunai',
+            ])
             ->assertRedirect(route('admin.pesan-program.index'));
 
         $this->assertSame('paid_full', $order->fresh()->status);
@@ -467,8 +471,12 @@ class MassAssignmentTest extends TestCase
 
     public function test_lead_fb_tersimpan_dan_admin_bisa_toggle_status(): void
     {
+        // fbads_id harus iklan yang ada (R16: exists:fb_ads,id).
+        $iklan = \App\Models\FbAds::create([
+            'title' => 'Iklan Uji', 'price' => 1000, 'image' => 'x.jpg', 'pixels' => '123', 'link' => 'iklan-uji',
+        ]);
         $this->postJson(route('meta.store'), [
-            'phone' => '+628123456789', 'fbads_id' => 1, 'name' => 'Lead Uji',
+            'phone' => '+628123456789', 'fbads_id' => $iklan->id, 'name' => 'Lead Uji',
             'institution' => 'PT Uji', 'status' => 'check',
         ])->assertOk()->assertJson(['success' => true]);
 
