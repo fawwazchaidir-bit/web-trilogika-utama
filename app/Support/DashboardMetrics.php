@@ -4,12 +4,14 @@ namespace App\Support;
 
 use App\Models\ESertif;
 use App\Models\FbMessage;
+use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Models\ProgramSchedule;
 use App\Models\SertifikatKompetensi;
 use App\Models\User;
 use App\Services\Payment\MidtransPaymentService;
+use App\Services\Payment\PanelPembayaran;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -28,7 +30,9 @@ use Midtrans\Config as MidtransConfig;
  *
  * | Istilah              | Definisi                                                          |
  * |----------------------|-------------------------------------------------------------------|
- * | Lunas                | status di PAID_STATUSES dan payment_type bukan 'free'             |
+ * | Lunas                | status di PAID_STATUSES dan payment_type bukan 'free'; jumlah     |
+ * |                      | pesanan menurut status dan paid_at (pembayaran pertama), BUKAN    |
+ * |                      | menurut uang yang diterima                                        |
  * | Gratis               | payment_type = 'free' (dihitung terpisah, bukan Lunas/omzet)      |
  * | Menunggu bayar aktif | status di PENDING_STATUSES, dibuat dalam jendela sinkron (72 jam) |
  * | Menggantung          | status di PENDING_STATUSES, dibuat lebih lama dari jendela itu,   |
@@ -36,8 +40,20 @@ use Midtrans\Config as MidtransConfig;
  * | Perlu dicek          | seperti Menggantung, tetapi midtrans_status settlement/capture    |
  * |                      | (uang masuk, status belum lunas mis. nominal tidak cocok)         |
  * | Batal                | status = canceled                                                 |
- * | Omzet                | SUM(harga) pesanan Lunas menurut paid_at (tanpa admin_fee)        |
+ * | Omzet                | basis KAS: SUM(nilai bersih) baris pembayaran_pesanan yang        |
+ * |                      | berlaku (tidak di-void) menurut dibayar_at; refund bernilai       |
+ * |                      | negatif di bulan refund; admin_fee tidak masuk. Tidak memandang   |
+ * |                      | status pesanan: uang yang sudah diterima tetap terhitung sampai   |
+ * |                      | dikembalikan (refund) atau dibatalkan (void)                      |
+ * | Piutang DP           | SUM(total_tagihan - total_dibayar) pesanan paid_dp yang masih     |
+ * |                      | punya sisa, tanpa canceled dan soft-deleted (angka nyata, bukan   |
+ * |                      | estimasi). Definisi tunggal: PesanProgram::scopeAdaSisaTagihan,   |
+ * |                      | sama dengan filter "Ada sisa tagihan" di daftar pendaftar         |
  * | Periode              | bulan berjalan WIB (default) dengan pembanding MTD bulan lalu     |
+ *
+ * Pesanan lama yang belum di-backfill (total_tagihan NULL, antara migrate dan pembayaran:backfill) tidak punya baris
+ * pembayaran: uangnya belum masuk omzet (dilaporkan sebagai tanpa_pembayaran), dan sisa piutangnya dihitung dari rencana
+ * TagihanResolver yang sama dengan backfill (belum_dimigrasi), jadi tidak ada angka yang salah dan tidak ada error.
  *
  * Semua agregasi dikerjakan database (SUM/COUNT/GROUP BY) dan memakai SQL yang jalan di
  * MySQL (produksi) maupun SQLite (test): tanpa DATE_FORMAT/GREATEST, tanggal lewat bound parameter.
@@ -57,7 +73,7 @@ class DashboardMetrics
     /** Lama cache hasil hitungan (menit), supaya dashboard tetap cepat di shared hosting. */
     public const CACHE_MENIT = 5;
 
-    /** Pesanan DP yang sudah dibayar (termasuk nilai lama 'dp'): sisa pelunasannya diestimasi. */
+    /** Pesanan DP yang sudah dibayar (termasuk nilai lama 'dp'): menunggu pelunasan. */
     public const DP_STATUSES = [MidtransPaymentService::STATUS_PAID_DP, 'dp'];
 
     /** Jadwal yang dianggap "berjalan": pendaftaran dibuka maupun sudah ditutup. */
@@ -92,7 +108,8 @@ class DashboardMetrics
     /** Jumlah maksimal id/order_id dalam satu entri jejak audit; jumlah total tetap dicatat utuh. */
     public const BATAS_ID_LOG = 500;
 
-    private const CACHE_PREFIX = 'dashboard:v2:';
+    // v3: bentuk hasil berubah (omzet dari pembayaran, piutang_dp menggantikan sisa_dp); kunci lama kedaluwarsa sendiri.
+    private const CACHE_PREFIX = 'dashboard:v3:';
 
     // ------------------------------------------------------------------
     // Periode
@@ -501,9 +518,10 @@ class DashboardMetrics
     /**
      * Seluruh angka dashboard. Hasil berbeda per peran: bagian 'omzet' (omzet dan rata-rata
      * transaksi) hanya dihitung dan disimpan untuk super-admin, sehingga admin biasa tidak
-     * pernah menerima datanya, juga lewat cache (kunci cache dipisah per peran). Estimasi
-     * sisa pelunasan DP ('sisa_dp') ikut dihitung untuk kedua peran (E.3).
-     * Berisi skalar/array saja (aman untuk cache).
+     * pernah menerima datanya, juga lewat cache (kunci cache dipisah per peran). Piutang DP
+     * ('piutang_dp') ikut dihitung untuk kedua peran; 'batal_berbayar' memuat nominal hanya untuk super-admin.
+     * Berisi skalar/array saja (aman untuk cache). Cache dilupakan PembayaranService setiap pembayaran
+     * ditulis (lihat lupakanCache), jadi angka kas tidak menunggu TTL.
      *
      * @return array<string, mixed>
      */
@@ -550,7 +568,8 @@ class DashboardMetrics
             'menggantung' => self::menggantung()->count(),
             'perlu_dicek' => self::perluDicek()->count(),
             'batal' => self::batal()->whereBetween('created_at', $paidAt)->count(),
-            'sisa_dp' => self::sisaPelunasanDp(),
+            'piutang_dp' => self::piutangDp(),
+            'batal_berbayar' => self::batalBerbayar($superAdmin),
             'grafik' => self::grafik($r),
             'program_favorit' => self::programFavorit($superAdmin),
             'fb_ads' => self::fbAdsLead(),
@@ -559,52 +578,143 @@ class DashboardMetrics
         ];
 
         if ($superAdmin) {
-            $data['omzet'] = self::omzet($r, $data['lunas']['jumlah']);
+            $data['omzet'] = self::omzet($r);
         }
 
         return $data;
     }
 
     /**
-     * Omzet = SUM(harga) pesanan Lunas menurut paid_at. admin_fee tidak ikut (biaya Midtrans
-     * yang dibebankan ke pembeli). Plus rata-rata dan pembanding. Hanya untuk super-admin.
+     * Omzet = uang yang benar-benar diterima (basis kas): SUM(nilai bersih) baris pembayaran yang berlaku menurut
+     * dibayar_at. Refund bernilai negatif pada tanggal refund (bukan tanggal pembayaran aslinya), baris yang di-void
+     * tidak dihitung, admin_fee tidak ikut (biaya Midtrans yang dibebankan ke pembeli). Plus rata-rata, pembanding, dan
+     * rincian per hari/bulan untuk grafik. Hanya untuk super-admin.
+     *
+     * Rata-rata nilai transaksi = omzet / jumlah pembayaran masuk (refund tidak menambah jumlah), karena satu pesanan
+     * bisa punya beberapa pembayaran (DP lalu pelunasan) dan "Lunas" dihitung dari status, bukan dari uang.
      *
      * @return array<string, mixed>
      */
-    private static function omzet(array $r, int $jumlahLunas): array
+    private static function omzet(array $r): array
     {
-        $sekarang = (float) self::lunas()->whereBetween('paid_at', [$r['start'], $r['end']])->sum('harga');
-        $sebelumnya = (float) self::lunas()->whereBetween('paid_at', [$r['prev_start'], $r['prev_end']])->sum('harga');
+        $sekarang = self::sumOmzet($r['start'], $r['end']);
+        $sebelumnya = self::sumOmzet($r['prev_start'], $r['prev_end']);
+        $jumlahPembayaran = self::pembayaranBerlaku()
+            ->where('jenis', '!=', PembayaranPesanan::JENIS_REFUND)
+            ->whereBetween('dibayar_at', [$r['start'], $r['end']])
+            ->count();
 
         return [
             'total' => $sekarang,
             'sebelumnya' => $sebelumnya,
             'persen' => $sebelumnya > 0 ? round(($sekarang - $sebelumnya) / $sebelumnya * 100, 1) : null,
-            'rata_rata' => $jumlahLunas > 0 ? $sekarang / $jumlahLunas : 0.0,
-            // Lunas tanpa paid_at tidak bisa masuk omzet; dimunculkan agar selisihnya terlihat.
-            'tanpa_paid_at' => self::lunas()->whereNull('paid_at')->count(),
+            'rata_rata' => $jumlahPembayaran > 0 ? $sekarang / $jumlahPembayaran : 0.0,
+            // Pesanan lunas yang uangnya belum tercatat sebagai pembayaran (data lama sebelum backfill): tidak bisa masuk
+            // omzet; dimunculkan agar selisihnya terlihat.
+            'tanpa_pembayaran' => self::lunasTanpaPembayaran()->count(),
+            'grafik' => self::grafikOmzet($r),
+        ];
+    }
+
+    /** Pembayaran yang berlaku (belum di-void): satu-satunya dasar omzet. */
+    public static function pembayaranBerlaku(): Builder
+    {
+        return PembayaranPesanan::query()->berlaku();
+    }
+
+    /**
+     * Pesanan lunas (bukan gratis, tagihan lebih dari Rp0) yang tidak punya satu pun baris pembayaran berlaku. Normalnya
+     * hanya pesanan lama sebelum pembayaran:backfill dijalankan; pesanan lunas tanpa nominal (tagihan Rp0) dikecualikan
+     * karena tidak ada uang yang bisa dicatat. Untuk pesanan yang total_tagihan-nya masih NULL, nominal pertama (harga)
+     * yang menentukan.
+     */
+    public static function lunasTanpaPembayaran(): Builder
+    {
+        return self::lunas()
+            ->where(function ($q) {
+                $q->where('total_tagihan', '>', 0)
+                    ->orWhere(function ($q2) {
+                        $q2->whereNull('total_tagihan')->where('harga', '>', 0);
+                    });
+            })
+            ->whereDoesntHave('pembayaran', fn ($q) => $q->berlaku());
+    }
+
+    /**
+     * SUM nilai bersih pembayaran berlaku pada rentang waktu bayar. Dikelompokkan menurut jam dinding yang tersimpan
+     * (zona aplikasi, WIB), sama seperti paid_at di kode lama; rentang memakai Carbon zona aplikasi juga.
+     * CAST AS SIGNED di PembayaranPesanan::SQL_NILAI_BERSIH wajib agar MySQL tidak menolak nilai negatif dari kolom UNSIGNED.
+     */
+    private static function sumOmzet(CarbonInterface $dari, CarbonInterface $sampai): float
+    {
+        $baris = self::pembayaranBerlaku()
+            ->whereBetween('dibayar_at', [$dari, $sampai])
+            ->selectRaw('COALESCE(SUM('.PembayaranPesanan::SQL_NILAI_BERSIH.'), 0) as omzet')
+            ->toBase()
+            ->first();
+
+        return (float) $baris->omzet;
+    }
+
+    /**
+     * Piutang DP = sisa tagihan nyata (total_tagihan - total_dibayar) pesanan paid_dp yang masih punya sisa, tanpa
+     * canceled dan soft-deleted (menggantikan estimasi harga program - diskon - DP di #50). Definisi tunggal ada di
+     * PesanProgram::scopeAdaSisaTagihan, sama dengan filter "Ada sisa tagihan" di daftar pendaftar yang dituju kartu,
+     * sehingga jumlah di kartu = jumlah baris di daftar.
+     *
+     * Pesanan lama yang total_tagihan-nya masih NULL (belum di-backfill) ikut dihitung dengan rencana TagihanResolver
+     * yang sama dengan backfill (PanelPembayaran::angkaDaftar), dan jumlahnya dilaporkan di belum_dimigrasi supaya UI
+     * dapat menyebutnya. Kelompok ini hanya ada di jendela antara migrate dan backfill, jadi dikerjakan per potongan.
+     *
+     * @return array{jumlah: int, nominal: float, belum_dimigrasi: int}
+     */
+    private static function piutangDp(): array
+    {
+        $pasti = PesanProgram::query()
+            ->adaSisaTagihan()
+            ->whereNotNull('total_tagihan')
+            ->selectRaw('COUNT(*) as jumlah, COALESCE(SUM(CAST(pesan_programs.total_tagihan AS SIGNED) - CAST(pesan_programs.total_dibayar AS SIGNED)), 0) as nominal')
+            ->toBase()
+            ->first();
+
+        $lama = PesanProgram::query()->adaSisaTagihan()->whereNull('total_tagihan');
+        $jumlahLama = (clone $lama)->count();
+        $nominalLama = 0;
+
+        if ($jumlahLama > 0) {
+            $lama->with('program:id,harga')->chunkById(500, function ($baris) use (&$nominalLama) {
+                foreach ($baris as $pesanan) {
+                    $nominalLama += PanelPembayaran::angkaDaftar($pesanan)['sisa'];
+                }
+            });
+        }
+
+        return [
+            'jumlah' => (int) $pasti->jumlah + $jumlahLama,
+            'nominal' => (float) $pasti->nominal + $nominalLama,
+            'belum_dimigrasi' => $jumlahLama,
         ];
     }
 
     /**
-     * Estimasi sisa pelunasan DP = harga program - diskon - nominal DP, untuk pesanan yang masih
-     * berstatus DP lunas (belum diubah ke lunas penuh). Posisi saat ini, bukan per periode.
-     * Hanya perkiraan: harga program bisa berubah setelah pesanan dibuat.
+     * Pesanan batal yang masih tercatat menerima uang (total_dibayar > 0, belum direfund). Uangnya tetap masuk omzet kas
+     * sampai super-admin mencatat refund, jadi dimunculkan sebagai peringatan. Nominal hanya untuk super-admin.
      *
-     * @return array{jumlah: int, nominal: float}
+     * @return array{jumlah: int, nominal?: float}
      */
-    private static function sisaPelunasanDp(): array
+    private static function batalBerbayar(bool $superAdmin): array
     {
-        $sisa = 'programs.harga - COALESCE(pesan_programs.discount_amount, 0) - pesan_programs.harga';
+        $query = PesanProgram::query()
+            ->where('status', MidtransPaymentService::STATUS_CANCELED)
+            ->where('total_dibayar', '>', 0);
 
-        $row = PesanProgram::query()
-            ->join('programs', 'programs.id', '=', 'pesan_programs.id_program')
-            ->whereIn('pesan_programs.status', self::DP_STATUSES)
-            ->selectRaw("COUNT(*) as jumlah, COALESCE(SUM(CASE WHEN ({$sisa}) > 0 THEN ({$sisa}) ELSE 0 END), 0) as nominal")
-            ->toBase()
-            ->first();
+        if (! $superAdmin) {
+            return ['jumlah' => $query->count()];
+        }
 
-        return ['jumlah' => (int) $row->jumlah, 'nominal' => (float) $row->nominal];
+        $baris = $query->selectRaw('COUNT(*) as jumlah, COALESCE(SUM(total_dibayar), 0) as nominal')->toBase()->first();
+
+        return ['jumlah' => (int) $baris->jumlah, 'nominal' => (float) $baris->nominal];
     }
 
     /**
@@ -636,6 +746,42 @@ class DashboardMetrics
             ->groupBy('tgl')
             ->pluck('jml', 'tgl');
 
+        [$kunci, $perBulan] = self::kunciGrafik($r);
+
+        return [
+            'labels' => array_values($kunci),
+            'masuk' => self::isiGrafik($masuk, $kunci, $perBulan),
+            'lunas' => self::isiGrafik($lunas, $kunci, $perBulan),
+        ];
+    }
+
+    /**
+     * Omzet per hari (per bulan untuk "Tahun ini"), kunci dan label sama dengan garis pendaftaran. Jumlah seluruh
+     * nilainya = omzet periode (rentang dan sumber yang sama).
+     *
+     * @return array{labels: list<string>, nilai: list<float>}
+     */
+    private static function grafikOmzet(array $r): array
+    {
+        $perHari = self::pembayaranBerlaku()
+            ->selectRaw('DATE(dibayar_at) as tgl, SUM('.PembayaranPesanan::SQL_NILAI_BERSIH.') as nilai')
+            ->whereBetween('dibayar_at', [$r['start'], $r['end']])
+            ->groupBy('tgl')
+            ->toBase()
+            ->pluck('nilai', 'tgl');
+
+        [$kunci, $perBulan] = self::kunciGrafik($r);
+
+        return ['labels' => array_values($kunci), 'nilai' => self::isiGrafik($perHari, $kunci, $perBulan, true)];
+    }
+
+    /**
+     * Kunci sumbu-x grafik (Y-m-d per hari atau Y-m per bulan) beserta labelnya.
+     *
+     * @return array{0: array<string, string>, 1: bool} [kunci => label, apakah per bulan]
+     */
+    private static function kunciGrafik(array $r): array
+    {
         $perBulan = $r['bucket'] === 'bulan';
         $kunci = [];
 
@@ -649,30 +795,36 @@ class DashboardMetrics
             }
         }
 
-        $isi = function (Collection $perHari) use ($kunci, $perBulan): array {
-            $hasil = array_fill_keys(array_keys($kunci), 0);
-
-            foreach ($perHari as $tgl => $jumlah) {
-                $k = $perBulan ? substr((string) $tgl, 0, 7) : (string) $tgl;
-                if (array_key_exists($k, $hasil)) {
-                    $hasil[$k] += (int) $jumlah;
-                }
-            }
-
-            return array_values($hasil);
-        };
-
-        return [
-            'labels' => array_values($kunci),
-            'masuk' => $isi($masuk),
-            'lunas' => $isi($lunas),
-        ];
+        return [$kunci, $perBulan];
     }
 
     /**
-     * Program paling diminati: pesanan Lunas 90 hari terakhir menurut paid_at.
-     * Super-admin: diurutkan dan diukur menurut omzet. Admin biasa: menurut jumlah transaksi
-     * saja (nominal tidak diambil). Program terhapus diberi label "(Program terhapus)".
+     * Petakan hasil GROUP BY tanggal ke kunci grafik (bulan = 7 karakter pertama), nol untuk yang kosong.
+     *
+     * @param  array<string, string>  $kunci
+     * @return list<int|float>
+     */
+    private static function isiGrafik(Collection $perHari, array $kunci, bool $perBulan, bool $desimal = false): array
+    {
+        $hasil = array_fill_keys(array_keys($kunci), $desimal ? 0.0 : 0);
+
+        foreach ($perHari as $tgl => $jumlah) {
+            $k = $perBulan ? substr((string) $tgl, 0, 7) : (string) $tgl;
+            if (array_key_exists($k, $hasil)) {
+                $hasil[$k] += $desimal ? (float) $jumlah : (int) $jumlah;
+            }
+        }
+
+        return array_values($hasil);
+    }
+
+    /**
+     * Program paling diminati 90 hari terakhir.
+     *  - Admin biasa: urut jumlah pesanan Lunas menurut paid_at (nominal tidak diambil).
+     *  - Super-admin: urut OMZET PER PROGRAM = uang yang diterima (pembayaran berlaku menurut dibayar_at, refund
+     *    negatif), sumber yang sama dengan kartu omzet. 'transaksi' tetap jumlah pesanan Lunas menurut status dan
+     *    paid_at (sama untuk kedua peran), jadi satu program bisa punya omzet dari pelunasan tanpa transaksi baru.
+     * Program terhapus diberi label "(Program terhapus)".
      *
      * @return list<array{label: string, transaksi: int, omzet?: float}>
      */
@@ -680,19 +832,42 @@ class DashboardMetrics
     {
         $mulai = now()->subDays(self::HARI_PROGRAM_FAVORIT);
 
-        $query = self::lunas()
-            ->whereNotNull('id_program')
-            ->where('paid_at', '>=', $mulai)
-            ->groupBy('id_program');
-
         if ($superAdmin) {
-            $query->selectRaw('id_program, COUNT(*) as transaksi, COALESCE(SUM(harga), 0) as omzet')
-                ->orderByDesc('omzet');
-        } else {
-            $query->selectRaw('id_program, COUNT(*) as transaksi');
-        }
+            $baris = self::pembayaranBerlaku()
+                ->join('pesan_programs', 'pesan_programs.id', '=', 'pembayaran_pesanan.pesan_program_id')
+                ->whereNotNull('pesan_programs.id_program')
+                ->where('pembayaran_pesanan.dibayar_at', '>=', $mulai)
+                ->groupBy('pesan_programs.id_program')
+                ->selectRaw('pesan_programs.id_program as id_program, COALESCE(SUM('.PembayaranPesanan::SQL_NILAI_BERSIH.'), 0) as omzet')
+                // Program yang uangnya sudah dikembalikan seluruhnya (omzet 0 atau negatif) bukan "favorit"
+                ->having('omzet', '>', 0)
+                ->orderByDesc('omzet')
+                ->orderBy('pesan_programs.id_program')
+                ->limit(5)
+                ->toBase()
+                ->get();
 
-        $baris = $query->orderByDesc('transaksi')->orderBy('id_program')->limit(5)->toBase()->get();
+            $transaksi = self::lunas()
+                ->whereIn('id_program', $baris->pluck('id_program'))
+                ->where('paid_at', '>=', $mulai)
+                ->selectRaw('id_program, COUNT(*) as jml')
+                ->groupBy('id_program')
+                ->toBase()
+                ->pluck('jml', 'id_program');
+
+            $baris->each(fn ($b) => $b->transaksi = (int) ($transaksi[$b->id_program] ?? 0));
+        } else {
+            $baris = self::lunas()
+                ->whereNotNull('id_program')
+                ->where('paid_at', '>=', $mulai)
+                ->groupBy('id_program')
+                ->selectRaw('id_program, COUNT(*) as transaksi')
+                ->orderByDesc('transaksi')
+                ->orderBy('id_program')
+                ->limit(5)
+                ->toBase()
+                ->get();
+        }
 
         $program = Program::withTrashed()
             ->whereIn('id', $baris->pluck('id_program'))

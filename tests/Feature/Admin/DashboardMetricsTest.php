@@ -4,6 +4,7 @@ use App\Models\DataSertifikasi;
 use App\Models\ESertif;
 use App\Models\FbAds;
 use App\Models\FbMessage;
+use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\Peserta;
 use App\Models\Program;
@@ -66,7 +67,35 @@ function dbmPesanan(array $atribut = []): PesanProgram
         $atribut['paid_at'] = now();
     }
 
-    return PesanProgram::unguarded(fn () => PesanProgram::create($atribut));
+    $pesanan = PesanProgram::unguarded(fn () => PesanProgram::create($atribut));
+
+    // Riwayat Pembayaran: omzet dihitung dari baris pembayaran, bukan dari kolom harga/paid_at. Pesanan lunas buatan
+    // helper ini diberi satu baris pembayaran senilai `harga` pada tanggal paid_at (bentuk pesanan baru/hasil backfill),
+    // dan total_tagihan/total_dibayar yang cocok, supaya assertion lama (omzet = SUM harga pesanan lunas) tetap bermakna.
+    // Sengaja bukan lewat resolver backfill: pesanan `harga` < harga program berstatus paid_full akan dibaca sebagai
+    // "dulu DP lalu diubah Full" (dua baris), padahal tes lama memakai harga bebas. $atribut['total_tagihan'] yang diisi
+    // eksplisit menimpa tagihan bawaan (mis. DP yang sisanya sudah dipotong).
+    $lunas = in_array($atribut['status'], ['paid_full', 'paid_dp', 'full', 'dp'], true)
+        && ($atribut['payment_type'] ?? null) !== 'free'
+        && (int) $atribut['harga'] > 0;
+
+    if ($lunas) {
+        $dp = in_array($atribut['status'], ['paid_dp', 'dp'], true);
+        $hargaProgram = (int) Program::withTrashed()->whereKey($atribut['id_program'])->value('harga');
+
+        PembayaranPesanan::factory()->{$dp ? 'dp' : 'penuh'}((int) $atribut['harga'])->migrasi()->create([
+            'pesan_program_id' => $pesanan->id,
+            'admin_fee' => (int) $atribut['admin_fee'],
+            'dibayar_at' => $atribut['paid_at'] ?? $atribut['created_at'],
+        ]);
+
+        DB::table('pesan_programs')->where('id', $pesanan->id)->update([
+            'total_tagihan' => $atribut['total_tagihan'] ?? ($dp ? max($hargaProgram, (int) $atribut['harga']) : (int) $atribut['harga']),
+            'total_dibayar' => (int) $atribut['harga'],
+        ]);
+    }
+
+    return $pesanan->fresh();
 }
 
 function dbmDashboard(User $user, array $query = [])
@@ -119,7 +148,7 @@ test('D1: pesanan canceled dan process lebih dari 72 jam tidak masuk Menunggu ba
         ->assertSee('Menggantung (&gt; 72 jam): 2', false);
 });
 
-test('D3: omzet memakai paid_at, dibuat bulan lalu lunas bulan ini masuk omzet bulan ini', function () {
+test('D3: omzet menurut tanggal bayar, dibuat bulan lalu lunas bulan ini masuk omzet bulan ini', function () {
     // Dibuat 20 Nov, lunas 3 Des: omzet Desember
     dbmPesanan(['harga' => 1000000, 'created_at' => '2026-11-20 09:00:00', 'paid_at' => '2026-12-03 09:00:00']);
     // Dibuat 2 Des, lunas 25 Nov: bukan omzet Desember (dan di luar MTD pembanding 1-15 Nov)
@@ -150,9 +179,9 @@ test('D3: omzet tidak menyertakan admin_fee', function () {
         ->assertDontSee('1.504.440', false);
 });
 
-test('D3: admin biasa tidak melihat kartu omzet dan rata-rata, tetapi melihat estimasi sisa pelunasan DP', function () {
+test('D3: admin biasa tidak melihat kartu omzet dan rata-rata, tetapi melihat Piutang DP', function () {
     dbmPesanan(['harga' => 1234567]);
-    // DP Rp500.000 dari program Rp3.000.000: estimasi sisa Rp2.500.000
+    // DP Rp500.000 dari tagihan Rp3.000.000: piutang (sisa tagihan nyata) Rp2.500.000
     dbmPesanan(['harga' => 500000, 'status' => 'paid_dp']);
 
     $response = dbmDashboard($this->adminBiasa)->assertOk();
@@ -165,28 +194,27 @@ test('D3: admin biasa tidak melihat kartu omzet dan rata-rata, tetapi melihat es
     $response->assertSee('Transaksi lunas bulan ini', false);
     expect($response->viewData('metrik'))->not->toHaveKey('omzet');
 
-    // E.3: kartu estimasi sisa pelunasan DP (berlabel Estimasi) tampil juga untuk admin biasa
-    $response->assertSee('Sisa pelunasan DP', false)
-        ->assertSee('Estimasi', false)
+    // Kartu Piutang DP (sisa tagihan nyata, menggantikan estimasi #50) tampil juga untuk admin biasa
+    $response->assertSee('Piutang DP', false)
+        ->assertDontSee('Estimasi', false)
         ->assertSee('Rp 2.500.000', false)
-        ->assertSee('dari 1 pesanan DP lunas', false);
-    expect($response->viewData('metrik')['sisa_dp'])->toBe(['jumlah' => 1, 'nominal' => 2500000.0]);
+        ->assertSee('dari 1 pesanan DP', false);
+    expect($response->viewData('metrik')['piutang_dp'])->toBe(['jumlah' => 1, 'nominal' => 2500000.0, 'belum_dimigrasi' => 0]);
 
     // Super-admin melihat semuanya
     $super = dbmDashboard($this->superAdmin)->assertOk();
     $super->assertSee('Omzet bulan ini', false)
         ->assertSee('Rata-rata nilai transaksi', false)
-        ->assertSee('Sisa pelunasan DP', false)
-        ->assertSee('Estimasi', false)
+        ->assertSee('Piutang DP', false)
         ->assertSee('Rp 1.734.567', false)
         ->assertSee('Rp 867.284', false)
         ->assertSee('Rp 2.500.000', false);
-    expect($super->viewData('metrik')['sisa_dp'])->toBe(['jumlah' => 1, 'nominal' => 2500000.0]);
+    expect($super->viewData('metrik')['piutang_dp'])->toBe(['jumlah' => 1, 'nominal' => 2500000.0, 'belum_dimigrasi' => 0]);
 });
 
 test('D3: cache dipisah per peran, omzet super-admin tidak bocor ke admin biasa lewat cache', function () {
     dbmPesanan(['harga' => 2468000]);
-    dbmPesanan(['harga' => 500000, 'status' => 'paid_dp']); // sisa DP 3.000.000 - 500.000 = 2.500.000
+    dbmPesanan(['harga' => 500000, 'status' => 'paid_dp']); // piutang DP 3.000.000 - 500.000 = 2.500.000
 
     // Super-admin membuka lebih dulu sehingga hasilnya masuk cache
     dbmDashboard($this->superAdmin)->assertOk()->assertSee('Rp 2.968.000', false);
@@ -194,8 +222,8 @@ test('D3: cache dipisah per peran, omzet super-admin tidak bocor ke admin biasa 
     $admin = dbmDashboard($this->adminBiasa)->assertOk();
     $admin->assertDontSee('2.468.000', false)->assertDontSee('2.968.000', false)->assertDontSee('Omzet', false);
     expect($admin->viewData('metrik'))->not->toHaveKey('omzet');
-    // Kartu estimasi DP tetap ada untuk admin, tetapi tidak membawa data omzet
-    $admin->assertSee('Rp 2.500.000', false)->assertSee('Estimasi', false);
+    // Kartu Piutang DP tetap ada untuk admin, tetapi tidak membawa data omzet
+    $admin->assertSee('Rp 2.500.000', false)->assertSee('Piutang DP', false);
 
     // Sebaliknya: admin membuka lebih dulu, super-admin tetap mendapat omzet (kunci cache terpisah)
     Cache::flush();
@@ -227,15 +255,24 @@ test('E.4: angka dashboard sama dengan query SQL manual pada data seed satu bula
     foreach ($seed as $baris) {
         dbmPesanan($baris);
     }
-    dbmPesanan(['harga' => 5000000, 'paid_at' => '2026-12-04 10:00:00'])->delete(); // soft delete: tidak dihitung
+    dbmPesanan(['harga' => 5000000, 'paid_at' => '2026-12-04 10:00:00'])->delete(); // soft delete: bukan Lunas, tetapi uangnya tetap omzet kas
 
-    // Query SQL manual (bentuk yang sama dengan panduan validasi CEO, plus soft delete)
+    // Query SQL manual. "Lunas" (jumlah pesanan) tetap menurut status dan paid_at, tanpa pesanan terhapus.
     $manual = DB::selectOne(
-        "SELECT COUNT(*) AS transaksi, SUM(harga) AS omzet FROM pesan_programs
+        "SELECT COUNT(*) AS transaksi FROM pesan_programs
          WHERE status IN ('paid_full','paid_dp','full','dp')
            AND (payment_type IS NULL OR payment_type <> 'free')
            AND paid_at >= ? AND paid_at <= ?
            AND deleted_at IS NULL",
+        ['2026-12-01 00:00:00', '2026-12-15 10:00:00']
+    );
+    // Omzet = uang diterima: pembayaran yang berlaku menurut tanggal bayar (refund negatif). Tidak memandang status
+    // pesanan, jadi pembayaran pesanan yang di-soft-delete (5.000.000, 4 Des) tetap terhitung sampai di-void/refund.
+    $kas = DB::selectOne(
+        "SELECT COUNT(*) AS pembayaran,
+                SUM(CASE WHEN jenis = 'refund' THEN -nominal ELSE nominal END) AS omzet
+         FROM pembayaran_pesanan
+         WHERE dibatalkan_at IS NULL AND dibayar_at >= ? AND dibayar_at <= ?",
         ['2026-12-01 00:00:00', '2026-12-15 10:00:00']
     );
 
@@ -243,13 +280,13 @@ test('E.4: angka dashboard sama dengan query SQL manual pada data seed satu bula
     $metrik = $response->viewData('metrik');
 
     expect($manual->transaksi)->toBe(5)
-        ->and((float) $manual->omzet)->toBe(5650000.0)
+        ->and((float) $kas->omzet)->toBe(10650000.0)
         ->and($metrik['lunas']['jumlah'])->toBe((int) $manual->transaksi)
-        ->and($metrik['omzet']['total'])->toBe((float) $manual->omzet)
-        ->and($metrik['omzet']['rata_rata'])->toBe(5650000.0 / 5);
+        ->and($metrik['omzet']['total'])->toBe((float) $kas->omzet)
+        ->and($metrik['omzet']['rata_rata'])->toBe(10650000.0 / (int) $kas->pembayaran);
 
     // Angka yang sama tampil di HTML
-    $response->assertSee('Rp 5.650.000', false)->assertSee('Rp 1.130.000', false);
+    $response->assertSee('Rp 10.650.000', false)->assertSee('Rp 1.775.000', false);
 });
 
 // ---------------------------------------------------------------------
@@ -391,18 +428,18 @@ test('D1: dialog Tandai batal tidak memuat angka dari cache, jumlah pasti dilapo
 // D3: kartu, rata-rata, estimasi sisa pelunasan DP
 // ---------------------------------------------------------------------
 
-test('D3: rata-rata nilai transaksi dan estimasi sisa pelunasan DP', function () {
+test('D3: rata-rata nilai transaksi dan piutang DP', function () {
     $program = dbmProgram('Program DP', 3000000);
 
     dbmPesanan(['id_program' => $program->id, 'harga' => 1000000]);
     dbmPesanan(['id_program' => $program->id, 'harga' => 2000000]);
-    // DP lunas: sisa 3.000.000 - 1.000.000 = 2.000.000
+    // DP lunas: sisa tagihan 3.000.000 - 1.000.000 = 2.000.000
     dbmPesanan(['id_program' => $program->id, 'harga' => 1000000, 'status' => 'paid_dp']);
-    // DP dengan diskon 200.000: sisa 3.000.000 - 200.000 - 1.000.000 = 1.800.000
-    dbmPesanan(['id_program' => $program->id, 'harga' => 1000000, 'status' => 'paid_dp', 'discount_amount' => 200000]);
+    // DP yang tagihannya sudah dipotong 200.000 (anggap lunas sebagian): sisa 2.800.000 - 1.000.000 = 1.800.000
+    dbmPesanan(['id_program' => $program->id, 'harga' => 1000000, 'status' => 'paid_dp', 'discount_amount' => 200000, 'total_tagihan' => 2800000]);
     // Nilai lama 'dp' ikut dihitung
     dbmPesanan(['id_program' => $program->id, 'harga' => 500000, 'status' => 'dp']);
-    // Nominal DP melebihi harga program (data aneh): sisa tidak boleh negatif
+    // Nominal DP sudah menutup tagihan (data aneh): sisa 0 = bukan piutang, tidak dihitung dan tidak ada di filter Ada sisa tagihan
     dbmPesanan(['id_program' => $program->id, 'harga' => 3500000, 'status' => 'paid_dp']);
     // Bukan DP lunas: tidak ikut
     dbmPesanan(['id_program' => $program->id, 'harga' => 1000000, 'status' => 'process_dp']);
@@ -415,9 +452,9 @@ test('D3: rata-rata nilai transaksi dan estimasi sisa pelunasan DP', function ()
     expect($response->viewData('metrik')['lunas']['jumlah'])->toBe(7)
         ->and($omzet['total'])->toBe(10000000.0)
         ->and(round($omzet['rata_rata']))->toBe(round(10000000 / 7))
-        ->and($response->viewData('metrik')['sisa_dp'])->toBe(['jumlah' => 4, 'nominal' => 2000000.0 + 1800000.0 + 2500000.0 + 0.0]);
+        ->and($response->viewData('metrik')['piutang_dp'])->toBe(['jumlah' => 3, 'nominal' => 2000000.0 + 1800000.0 + 2500000.0, 'belum_dimigrasi' => 0]);
 
-    $response->assertSee('Estimasi', false)->assertSee('Rp 6.300.000', false);
+    $response->assertSee('Piutang DP', false)->assertSee('Rp 6.300.000', false);
 });
 
 // ---------------------------------------------------------------------
