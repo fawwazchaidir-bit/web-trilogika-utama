@@ -75,8 +75,10 @@
                                 </td>
                                 <td class="{{ $coret }}">{{ $metode ?: '-' }}</td>
                                 <td class="{{ $coret }}">{{ $labelSumber[$baris->sumber] ?? $baris->sumber }}</td>
-                                <td class="{{ $coret }}">{{ $baris->no_kwitansi ?: '-' }}</td>
-                                <td class="{{ $coret }}">{{ $baris->pencatat?->name ?? '-' }}</td>
+                                {{-- Kwitansi, nama pencatat, catatan, dan alasan batal adalah isian bebas: tanpa text-break, satu kata tanpa spasi
+                                     (240 karakter) melebarkan tabel hingga tombol Batalkan terdorong keluar dari bidang gulir --}}
+                                <td class="text-break {{ $coret }}">{{ $baris->no_kwitansi ?: '-' }}</td>
+                                <td class="text-break {{ $coret }}">{{ $baris->pencatat?->name ?? '-' }}</td>
                                 <td>
                                     @if ($baris->bukti_bayar)
                                         <a href="{{ route('admin.pesan-program.pembayaran.bukti', [$pesanProgram, $baris]) }}" target="_blank" rel="noopener">Lihat</a>
@@ -95,11 +97,11 @@
                                 </td>
                             </tr>
                             @if ($baris->catatan && ! $void)
-                                <tr><td colspan="9" class="small text-muted border-0 pt-0">Catatan: {{ $baris->catatan }}</td></tr>
+                                <tr><td colspan="9" class="small text-muted text-break border-0 pt-0">Catatan: {{ $baris->catatan }}</td></tr>
                             @endif
                             @if ($void)
                                 <tr data-void-info="{{ $baris->id }}">
-                                    <td colspan="9" class="small text-danger border-0 pt-0">
+                                    <td colspan="9" class="small text-danger text-break border-0 pt-0">
                                         Dibatalkan {{ $baris->dibatalkan_at?->translatedFormat('d M Y H:i') }}
                                         oleh {{ $baris->pembatal?->name ?? '-' }}.
                                         Alasan: {{ $baris->alasan_batal }}

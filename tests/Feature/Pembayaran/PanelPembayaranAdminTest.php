@@ -95,6 +95,34 @@ it('tanggal, nominal, dan header Dicatat oleh tidak pecah baris, dan tombol Bata
         ->and($html)->not->toContain('table table-sm align-middle" data-riwayat-pembayaran');
 });
 
+it('isian pengguna tanpa spasi (kwitansi, catatan, alasan batal, nama pencatat) boleh dipatahkan di mana saja, supaya tabel tidak melebar dan tombol Batalkan tetap terlihat', function () {
+    // Terukur lewat Playwright: catatan 240 karakter tanpa spasi melebarkan tabel menjadi 3364 px pada kartu 868 px
+    // sehingga tombol Batalkan terdorong keluar dari bidang gulir pada semua lebar layar.
+    $panjang = str_repeat('K', 240);
+    $pencatat = User::factory()->create(['name' => str_repeat('N', 80)]);
+    $pencatat->assignRole('admin');
+
+    $pesanan = F::pesanan('DP');
+    $dp = F::layanan()->catat($pesanan, F::data(['no_kwitansi' => str_repeat('W', 100), 'catatan' => $panjang, 'dibayar_at' => '2026-11-20']), $pencatat);
+    $void = F::layanan()->catat($pesanan->fresh(), F::data(['jenis' => 'pelunasan', 'nominal' => 100000, 'dibayar_at' => '2026-12-01']), $pencatat);
+    F::layanan()->batalkan($void, str_repeat('B', 240), $this->superAdmin);
+
+    $html = panelBuka($this, $this->superAdmin, $pesanan->fresh());
+    preg_match('/<tr data-pembayaran-id="'.$dp->id.'".*?<\/tr>/s', $html, $baris);
+    preg_match_all('/<td class="([^"]*)"/', $baris[0] ?? '', $sel);
+    preg_match('/<tr><td colspan="9" class="([^"]*)">Catatan:/', $html, $catatan);
+    preg_match('/<tr data-void-info="'.$void->id.'">\s*<td colspan="9" class="([^"]*)"/', $html, $infoVoid);
+
+    expect($sel[1][5] ?? '')->toContain('text-break')   // kwitansi
+        ->and($sel[1][6] ?? '')->toContain('text-break') // dicatat oleh
+        ->and($catatan[1] ?? '')->toContain('text-break')
+        ->and($infoVoid[1] ?? '')->toContain('text-break')
+        // Kolom yang tidak boleh melipat tetap tidak melipat: tombol Batalkan, tanggal, nominal
+        ->and($sel[1][0] ?? '')->toContain('text-nowrap')
+        ->and($sel[1][2] ?? '')->toContain('text-nowrap')
+        ->and(end($sel[1]))->toContain('text-nowrap');
+});
+
 it('sisa tagihan berwarna hijau dan riwayat lengkap saat sudah lunas', function () {
     [$pesanan] = panelPesananLunas($this);
 
