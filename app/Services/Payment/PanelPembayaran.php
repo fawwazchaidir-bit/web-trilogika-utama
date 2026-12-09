@@ -192,4 +192,20 @@ final class PanelPembayaran
 
         return 'Pesanan ini sudah menerima '.Rupiah::format($totalDibayar).'. Bila uang dikembalikan, super-admin mencatat refund.';
     }
+
+    /**
+     * Peringatan sebelum pesanan yang sudah menerima uang dihapus (soft delete). Omzet basis kas menghitung baris
+     * pembayaran yang berlaku apa pun status pesanannya, jadi menghapus pesanan TIDAK mengeluarkan uangnya dari omzet; dan
+     * sesudah dihapus, pembayaran baru (termasuk refund) ditolak. Refund harus dicatat lebih dulu.
+     */
+    public static function teksPeringatanHapus(int $totalDibayar): ?string
+    {
+        if ($totalDibayar <= 0) {
+            return null;
+        }
+
+        return 'Pesanan ini sudah menerima '.Rupiah::format($totalDibayar).'. Uang itu tetap terhitung di omzet walau pesanannya '
+            .'dihapus, dan sesudah dihapus refund tidak bisa dicatat lagi. Bila uangnya akan dikembalikan, catat refund '
+            .'(super-admin) sebelum menghapus.';
+    }
 }

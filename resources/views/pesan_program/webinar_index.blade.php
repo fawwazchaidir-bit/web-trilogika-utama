@@ -294,7 +294,11 @@
         });
 
         function deletePost(postId) {
-            if (confirm('Apakah Anda yakin ingin menghapus posting ini?')) {
+            // Pesanan yang sudah menerima uang membawa peringatan di tombolnya (data-peringatan-hapus).
+            var tombol = document.querySelector('[data-hapus-id="' + postId + '"]');
+            var peringatan = tombol ? tombol.getAttribute('data-peringatan-hapus') : null;
+            var pesan = 'Apakah Anda yakin ingin menghapus posting ini?' + (peringatan ? '\n\n' + peringatan : '');
+            if (confirm(pesan)) {
                 fetch('/admin/pesan-program/' + postId, {
                     method: 'DELETE',
                     headers: {

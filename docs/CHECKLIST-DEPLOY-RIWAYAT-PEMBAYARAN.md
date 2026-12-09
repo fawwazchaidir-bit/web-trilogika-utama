@@ -192,6 +192,11 @@ Baris yang sudah di-void tidak ikut daftar maupun badge menu.
 - Nominal pembayaran manual **boleh diubah** admin (diskon kesepakatan); sisa tetap tercatat dan status tetap `paid_dp` sampai lunas. Nominal
   yang melebihi sisa ditolak. Menutup sisa sebagai potongan ("Anggap lunas") hanya super-admin dengan alasan.
 - Pesanan yang sudah punya pembayaran **tidak bisa dihapus permanen**; soft delete super-admin tetap bisa dan pembayarannya tetap terhitung.
+  **Menghapus tidak mengeluarkan uang dari omzet** (omzet basis kas tidak memandang status maupun penghapusan pesanan), dan sesudah dihapus
+  refund tidak bisa dicatat lagi (pembayaran pada pesanan terhapus ditolak). Karena itu tombol hapus di daftar pesanan yang sudah menerima
+  uang menampilkan peringatan di dialog konfirmasi (juga lewat pesan sesudah hapus): **catat refund dulu, baru hapus**. Pesanan terhapus yang
+  masih berduit tidak punya kartu peringatan di dasbor (hanya yang Canceled); bila CEO menginginkan omzet tidak menghitung pesanan terhapus,
+  itu keputusan kebijakan terpisah, bukan bagian dari fitur ini.
 - Refund sebagian pada pesanan lunas menurunkan `total_dibayar` di bawah tagihan, sehingga status turun ke `paid_dp` dan pesanan masuk
   Piutang DP. Itu perilaku yang disengaja (status diturunkan dari pembayaran), tetapi **sisa itu bukan piutang sungguhan bila refund-nya
   potongan harga** (peserta tidak berutang lagi). Karena itu form refund pada pesanan lunas menampilkan peringatan, pesan sesudah refund

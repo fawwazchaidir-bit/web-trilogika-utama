@@ -105,6 +105,72 @@ it('super-admin soft delete lewat HTTP berhasil: pesanan hilang dari daftar, pem
         ->and($terhapus->total_dibayar)->toBe(500000);
 });
 
+it('menghapus pesanan yang sudah menerima uang memberi peringatan: uang tetap terhitung di omzet, refund dicatat sebelum dihapus', function () {
+    $pesanan = F::pesanan('DP');
+    F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-12-02']), $this->admin);
+
+    $this->actingAs($this->superAdmin)->delete(route('admin.pesan-program.destroy', $pesanan))
+        ->assertRedirect(route('admin.pesan-program.index'))
+        ->assertSessionHas('success', 'Program berhasil di hapus')
+        ->assertSessionHas('peringatan', fn ($teks) => str_contains($teks, 'Rp 500.000')
+            && str_contains($teks, 'omzet')
+            && str_contains($teks, 'refund'));
+
+    // Dan benar: uang itu memang masih terhitung di omzet sesudah pesanan dihapus (peringatannya tidak mengada-ada)
+    $omzet = (float) PembayaranPesanan::query()->berlaku()->selectRaw('COALESCE(SUM('.PembayaranPesanan::SQL_NILAI_BERSIH.'), 0) as o')->toBase()->value('o');
+    expect($omzet)->toBe(500000.0);
+});
+
+it('menghapus pesanan tanpa uang masuk tidak memberi peringatan', function () {
+    $kosong = F::pesanan('FULL');
+    $dikembalikan = F::pesanan('DP');
+    $baris = F::layanan()->catat($dikembalikan, F::data(['dibayar_at' => '2026-12-02']), $this->admin);
+    F::layanan()->batalkan($baris, 'Salah input', $this->superAdmin);
+
+    foreach ([$kosong, $dikembalikan] as $pesanan) {
+        $this->actingAs($this->superAdmin)->delete(route('admin.pesan-program.destroy', $pesanan))
+            ->assertRedirect(route('admin.pesan-program.index'))
+            ->assertSessionHas('success', 'Program berhasil di hapus')
+            ->assertSessionMissing('peringatan');
+    }
+});
+
+it('tombol hapus di daftar pesanan berduit membawa peringatan untuk dikonfirmasi, pesanan tanpa uang tidak', function () {
+    $berduit = F::pesanan('DP', ['nama' => 'Peserta Berduit']);
+    F::layanan()->catat($berduit, F::data(['dibayar_at' => '2026-12-02']), $this->admin);
+    F::pesanan('FULL', ['nama' => 'Peserta Kosong']);
+
+    $param = [
+        'draw' => 1, 'start' => 0, 'length' => 100,
+        'search' => ['value' => '', 'regex' => 'false'],
+        'columns' => array_map(fn ($d) => [
+            'data' => $d, 'name' => '', 'searchable' => 'false', 'orderable' => 'false',
+            'search' => ['value' => '', 'regex' => 'false'],
+        ], ['DT_RowIndex', 'nama', 'created_at', 'program.title', 'status', 'pembayaran', 'action']),
+        'order' => [['column' => 2, 'dir' => 'desc']],
+    ];
+    $respons = $this->actingAs($this->superAdmin)
+        ->withHeaders(['X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json'])
+        ->get(route('admin.pesan-program.index').'?'.http_build_query($param))
+        ->assertOk();
+    $baris = collect($respons->json('data'))->keyBy('nama');
+
+    $aksiBerduit = $baris['Peserta Berduit']['action'];
+    expect($aksiBerduit)->toContain('deletePost('.$berduit->id.')')
+        ->and($aksiBerduit)->toContain('data-peringatan-hapus="')
+        ->and($aksiBerduit)->toContain('Rp 500.000')
+        ->and($aksiBerduit)->toContain('omzet');
+
+    $aksiKosong = $baris['Peserta Kosong']['action'];
+    expect($aksiKosong)->toContain('deletePost(')->and($aksiKosong)->not->toContain('data-peringatan-hapus');
+});
+
+it('konfirmasi hapus di halaman daftar PBK dan webinar menampilkan peringatan dari tombolnya', function (string $rute) {
+    $html = $this->actingAs($this->superAdmin)->get(route($rute))->assertOk()->getContent();
+
+    expect($html)->toContain('data-peringatan-hapus')->and($html)->toContain('function deletePost');
+})->with(['admin.pesan-program.index', 'admin.pesan-webinar.index']);
+
 it('admin biasa tidak bisa menghapus pesanan (ditolak dengan pesan), pesanan dan pembayaran utuh', function () {
     $pesanan = F::pesanan('DP');
     F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-11-20']), $this->admin);

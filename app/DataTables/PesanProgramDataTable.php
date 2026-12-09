@@ -166,7 +166,10 @@ class PesanProgramDataTable
 
                 // Tombol delete hanya untuk super-admin
                 if (auth()->user()->hasRole('super-admin')) {
-                    $button .= '<a href="#" class="btn icon btn-danger" onclick="deletePost('.$row->id.')"><i class="bi bi-trash"></i></a>';
+                    // Pesanan yang sudah menerima uang: peringatan (uang tetap di omzet, refund dulu) ikut ke dialog konfirmasi.
+                    $peringatanHapus = PanelPembayaran::teksPeringatanHapus((int) $row->total_dibayar);
+                    $atributPeringatan = $peringatanHapus === null ? '' : ' data-peringatan-hapus="'.e($peringatanHapus).'"';
+                    $button .= '<a href="#" class="btn icon btn-danger" data-hapus-id="'.$row->id.'"'.$atributPeringatan.' onclick="deletePost('.$row->id.')"><i class="bi bi-trash"></i></a>';
                 }
 
                 $button .= '<a href="#" class="btn icon btn-info export-to-peserta" data-id="'.$row->id.'" title="Export to Peserta"><i class="bi bi-person-plus"></i></a>';

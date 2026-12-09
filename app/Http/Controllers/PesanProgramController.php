@@ -209,8 +209,12 @@ class PesanProgramController extends Controller
                 ->with('error', 'Anda tidak memiliki izin untuk menghapus data pendaftaran.');
         }
 
+        $peringatan = PanelPembayaran::teksPeringatanHapus((int) $pesanProgram->total_dibayar);
+
         $pesanProgram->delete();
-        return redirect()->route('admin.pesan-program.index')->with('success', 'Program berhasil di hapus');
+        $redirect = redirect()->route('admin.pesan-program.index')->with('success', 'Program berhasil di hapus');
+
+        return $peringatan === null ? $redirect : $redirect->with('peringatan', $peringatan);
     }
 
     public function export(Request $request)
