@@ -165,6 +165,32 @@ it('menolak tanggal bayar di masa depan dan tanggal yang tidak valid', function 
         ->and(PembayaranPesanan::query()->count())->toBe(0);
 });
 
+it('menolak tanggal bayar sebelum batas bawah (tahun 2000), apa pun bentuk masukannya, sebelum menyentuh database', function (mixed $tanggal) {
+    // MySQL/MariaDB strict menolak datetime di bawah tahun 1000 dengan error SQL (500 di halaman); tanggal setua apa pun
+    // sebelum usaha ini ada juga hanya merusak grafik omzet. Penolakan harus berupa PembayaranDitolak di field dibayar_at.
+    $pesanan = F::pesanan();
+
+    $e = F::tolak(fn () => F::layanan()->catat($pesanan, F::data(['jenis' => 'penuh', 'nominal' => 1000, 'dibayar_at' => $tanggal]), $this->admin));
+
+    expect($e->field)->toBe('dibayar_at')
+        ->and($e->getMessage())->toBe('Tanggal bayar tidak boleh sebelum 1 Januari 2000.')
+        ->and(PembayaranPesanan::query()->count())->toBe(0);
+})->with([
+    'string tahun 1' => ['0001-01-01'],
+    'string tahun 1899' => ['1899-12-31'],
+    'string batas tepat sebelum' => ['1999-12-31'],
+    'string dengan jam' => ['1999-12-31 23:59:59'],
+    'objek tanggal' => [fn () => Carbon::parse('1900-01-01')],
+]);
+
+it('menerima tanggal bayar tepat pada batas bawah (1 Januari 2000)', function () {
+    $pesanan = F::pesanan();
+
+    $baris = F::layanan()->catat($pesanan, F::data(['jenis' => 'penuh', 'nominal' => 1000, 'dibayar_at' => '2000-01-01']), $this->admin);
+
+    expect($baris->dibayar_at->format('Y-m-d'))->toBe('2000-01-01');
+});
+
 it('membaca tanggal tanpa jam sebagai tengah hari dan membatasi hari ini sampai sekarang', function () {
     $pesanan = F::pesanan('DP');
     F::layanan()->catat($pesanan, F::data(['dibayar_at' => '2026-11-20']), $this->admin);

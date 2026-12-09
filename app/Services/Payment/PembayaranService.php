@@ -40,7 +40,8 @@ use Throwable;
  *  - jenis        : dp | pelunasan | penuh | refund (wajib)
  *  - nominal      : rupiah bulat > 0, tanpa biaya admin (wajib)
  *  - dibayar_at   : Carbon/DateTime/string; "Y-m-d" saja = jam 12:00 (tidak bergeser hari di laporan), hari ini
- *                   dibatasi sampai sekarang; kosong = sekarang. Tidak boleh di masa depan.
+ *                   dibatasi sampai sekarang; kosong = sekarang. Tidak boleh di masa depan dan tidak boleh sebelum
+ *                   TANGGAL_TERAWAL (1 Januari 2000).
  *  - metode       : tunai | transfer_langsung | edc | lainnya (wajib untuk sumber manual)
  *  - sumber       : hanya 'manual' (bawaan); Midtrans dan migrasi punya jalur sendiri
  *  - no_kwitansi  : opsional, maks 100 karakter
@@ -86,6 +87,13 @@ class PembayaranService
 
     /** Batas ukuran bukti bayar (KB), sama dengan aturan form: max:2048. */
     public const MAKS_BUKTI_KB = 2048;
+
+    /**
+     * Tanggal bayar terawal yang diterima (tanggal, bukan jam). Bukan aturan bisnis yang rumit: tahun di bawah 1000
+     * ditolak MySQL/MariaDB strict dengan error SQL (halaman 500 untuk admin yang salah ketik tahun di kolom tanggal,
+     * mis. "0026"), dan tanggal sejauh itu hanya merusak grafik omzet dan ekspor. Dipakai juga oleh Form Request.
+     */
+    public const TANGGAL_TERAWAL = '2000-01-01';
 
     /** Folder bukti bayar di disk 'local' (private; tidak bisa diakses lewat URL publik). */
     public const FOLDER_BUKTI = 'bukti-bayar';
@@ -922,7 +930,7 @@ class PembayaranService
     }
 
     /**
-     * Tanggal bayar yang tidak boleh di masa depan. "Y-m-d" tanpa jam dibaca sebagai jam 12:00 (zona aplikasi) supaya
+     * Tanggal bayar yang tidak boleh di masa depan maupun sebelum TANGGAL_TERAWAL. "Y-m-d" tanpa jam dibaca sebagai jam 12:00 (zona aplikasi) supaya
      * tidak bergeser hari di laporan; bila itu hari ini dan jam 12:00 belum tiba, dibatasi sampai sekarang.
      */
     private function waktuBayar(mixed $nilai): Carbon
@@ -959,7 +967,14 @@ class PembayaranService
             throw PembayaranDitolak::tanggalMasaDepan();
         }
 
-        return $waktu->setTimezone(config('app.timezone'));
+        $waktu = $waktu->setTimezone(config('app.timezone'));
+
+        // Diperiksa di sini (bukan dibiarkan sampai INSERT) supaya penolakannya berupa pesan di field, bukan error SQL.
+        if ($waktu->lt(Carbon::parse(self::TANGGAL_TERAWAL, config('app.timezone')))) {
+            throw PembayaranDitolak::tanggalTerlaluLama();
+        }
+
+        return $waktu;
     }
 
     /** Waktu settlement Midtrans (Asia/Jakarta), tidak pernah melewati sekarang (jam Midtrans bisa sedikit berbeda). */

@@ -73,6 +73,14 @@ class PembayaranDitolak extends RuntimeException
         return new self('Tanggal bayar tidak boleh di masa depan.', 'dibayar_at');
     }
 
+    /** Dipakai juga oleh Form Request supaya pesan di form dan di service tidak berbeda. */
+    public const PESAN_TANGGAL_TERLALU_LAMA = 'Tanggal bayar tidak boleh sebelum 1 Januari 2000.';
+
+    public static function tanggalTerlaluLama(): self
+    {
+        return new self(self::PESAN_TANGGAL_TERLALU_LAMA, 'dibayar_at');
+    }
+
     public static function tanggalTidakValid(): self
     {
         return new self('Tanggal bayar tidak valid.', 'dibayar_at');

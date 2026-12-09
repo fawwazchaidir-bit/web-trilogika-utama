@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Pembayaran;
 
+use App\Exceptions\PembayaranDitolak;
 use App\Models\PembayaranPesanan;
 use App\Services\Payment\PembayaranService;
 use Illuminate\Foundation\Http\FormRequest;
@@ -54,7 +55,7 @@ abstract class PembayaranFormRequest extends FormRequest
     {
         $aturan = [
             'nominal' => [$nominalWajib ? 'required' : 'nullable', 'integer', 'min:1', 'max:999999999999'],
-            'dibayar_at' => [$tanggalWajib ? 'required' : 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'dibayar_at' => [$tanggalWajib ? 'required' : 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.PembayaranService::TANGGAL_TERAWAL, 'before_or_equal:today'],
             'metode' => [$metodeWajib ? 'required' : 'nullable', 'string', Rule::in(PembayaranPesanan::METODE_MANUAL)],
             'no_kwitansi' => ['nullable', 'string', 'max:100'],
             'catatan' => ['nullable', 'string', 'max:2000'],
@@ -78,6 +79,7 @@ abstract class PembayaranFormRequest extends FormRequest
             'dibayar_at.required' => 'Tanggal bayar wajib diisi.',
             'dibayar_at.date_format' => 'Tanggal bayar tidak valid.',
             'dibayar_at.before_or_equal' => 'Tanggal bayar tidak boleh di masa depan.',
+            'dibayar_at.after_or_equal' => PembayaranDitolak::PESAN_TANGGAL_TERLALU_LAMA,
             'metode.required' => 'Metode pembayaran wajib dipilih.',
             'metode.in' => 'Metode pembayaran tidak valid (tunai, transfer langsung, EDC, atau lainnya).',
             'no_kwitansi.max' => 'Nomor kwitansi maksimal 100 karakter.',

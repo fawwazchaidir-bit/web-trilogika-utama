@@ -358,6 +358,8 @@ it('validasi koreksi: alasan wajib, nominal, dan tanggal dengan pesan bahasa Ind
     'tanggal kosong' => [['dibayar_at' => ''], 'dibayar_at', 'Tanggal bayar wajib diisi.'],
     'tanggal masa depan' => [['dibayar_at' => '2026-12-16'], 'dibayar_at', 'Tanggal bayar tidak boleh di masa depan.'],
     'tanggal bukan tanggal' => [['dibayar_at' => 'kemarin'], 'dibayar_at', 'Tanggal bayar tidak valid.'],
+    'tanggal tahun 1' => [['dibayar_at' => '0001-01-01'], 'dibayar_at', 'Tanggal bayar tidak boleh sebelum 1 Januari 2000.'],
+    'tanggal sebelum tahun 2000' => [['dibayar_at' => '1999-12-31'], 'dibayar_at', 'Tanggal bayar tidak boleh sebelum 1 Januari 2000.'],
 ]);
 
 it('aturan bisnis service tetap berlaku: nominal yang membuat total melebihi tagihan ditolak', function () {
