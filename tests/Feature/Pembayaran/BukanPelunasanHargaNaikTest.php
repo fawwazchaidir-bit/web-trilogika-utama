@@ -553,3 +553,109 @@ it('refund yang pas sebesar sisa uang (bersih nol) masih boleh: buku dan total d
         ->and(bnpNilaiBersihBuku($pesanan))->toBe(0)
         ->and((int) $pesanan->total_dibayar)->toBe(bnpNilaiBersihBuku($pesanan));
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Isian lama dibuka kembali hanya pada form yang barusan dikirim (form "Ubah tanggal/nominal" dan "Bukan pelunasan"
+// memakai nama isian "alasan" yang sama dan satu baris)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Potongan HTML satu form pada kartu baris: 'data-form-koreksi' atau 'data-form-bukan-pelunasan'. */
+function bnpForm(string $html, string $atribut, int $id): string
+{
+    preg_match('/'.preg_quote($atribut, '/').'="'.$id.'".*?<\/form>/s', $html, $m);
+
+    return $m[0] ?? '';
+}
+
+/** @return array{nominal: string, dibayar_at: string, alasan: string} isi form "Ubah tanggal/nominal" seperti tampil di halaman */
+function bnpIsiKoreksi(string $form, int $id): array
+{
+    preg_match('/id="koreksi-'.$id.'-nominal"[^>]*value="([^"]*)"/s', $form, $nominal);
+    preg_match('/id="koreksi-'.$id.'-dibayar-at"[^>]*value="([^"]*)"/s', $form, $tanggal);
+    preg_match('/<textarea[^>]*id="koreksi-'.$id.'-alasan"[^>]*>(.*?)<\/textarea>/s', $form, $alasan);
+
+    return ['nominal' => $nominal[1] ?? '(tidak ada)', 'dibayar_at' => $tanggal[1] ?? '(tidak ada)', 'alasan' => $alasan[1] ?? '(tidak ada)'];
+}
+
+function bnpIsiBukan(string $form, int $id): string
+{
+    preg_match('/<textarea[^>]*id="bukan-pelunasan-'.$id.'-alasan"[^>]*>(.*?)<\/textarea>/s', $form, $alasan);
+
+    return $alasan[1] ?? '(tidak ada)';
+}
+
+it('Bukan pelunasan ditolak service: form Bukan pelunasan terbuka dengan alasan lama, form Ubah tetap berisi nominal, tanggal asli baris dan alasan kosong', function () {
+    [$pesanan, , $pelunasan] = bnpPesananHargaNaik(['harga' => 500000, 'email' => 'isian-bukan-service@example.test']);
+    F::layanan()->catatRefund($pesanan, 1000000, 'Peserta mundur', $this->superAdmin, ['dibayar_at' => '2026-12-01']);
+    $this->actingAs($this->superAdmin);
+    $indeks = route('admin.pembayaran.rekonsiliasi.index');
+
+    // Ditolak aturan bisnis (refund melebihi sisa uang), bukan validasi isian
+    $html = $this->followingRedirects()->from($indeks)
+        ->post(route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $pelunasan), [
+            '_baris' => $pelunasan->id, '_aksi' => 'bukan-pelunasan', 'alasan' => 'Alasan lama bukan pelunasan',
+        ])
+        ->assertOk()->getContent();
+
+    $asli = $pelunasan->fresh();
+    $koreksi = bnpIsiKoreksi(bnpForm($html, 'data-form-koreksi', $pelunasan->id), $pelunasan->id);
+
+    expect($html)->toContain('refund yang sudah tercatat melebihi uang yang akan tersisa')
+        ->and(bnpIsiBukan(bnpForm($html, 'data-form-bukan-pelunasan', $pelunasan->id), $pelunasan->id))->toBe('Alasan lama bukan pelunasan')
+        ->and($html)->toMatch('/class="collapse show" id="bukan-pelunasan-'.$pelunasan->id.'"/')
+        // Form Ubah: nilai asli baris, alasan kosong, tidak ikut terbuka
+        ->and($koreksi)->toBe([
+            'nominal' => (string) (int) $asli->nominal,
+            'dibayar_at' => $asli->dibayar_at->format('Y-m-d'),
+            'alasan' => '',
+        ])
+        ->and(bnpForm($html, 'data-form-koreksi', $pelunasan->id))->not->toContain('Alasan lama bukan pelunasan')
+        ->and($html)->not->toMatch('/class="collapse show" id="koreksi-'.$pelunasan->id.'"/')
+        ->and($html)->toMatch('/data-bs-target="#koreksi-'.$pelunasan->id.'"\s+aria-expanded="false"/')
+        ->and($html)->toMatch('/data-bs-target="#bukan-pelunasan-'.$pelunasan->id.'"\s+aria-expanded="true"/');
+});
+
+it('Bukan pelunasan ditolak validasi: alasan lama kembali di form Bukan pelunasan, form Ubah tidak ikut terisi alasan itu', function () {
+    [, , $pelunasan] = bnpPesananHargaNaik(['email' => 'isian-bukan-validasi@example.test']);
+    $this->actingAs($this->superAdmin);
+    $indeks = route('admin.pembayaran.rekonsiliasi.index');
+    $terlaluPanjang = str_repeat('a', 501);
+
+    $html = $this->followingRedirects()->from($indeks)
+        ->post(route('admin.pembayaran.rekonsiliasi.bukan-pelunasan', $pelunasan), [
+            '_baris' => $pelunasan->id, '_aksi' => 'bukan-pelunasan', 'alasan' => $terlaluPanjang,
+        ])
+        ->assertOk()->getContent();
+
+    $asli = $pelunasan->fresh();
+    $koreksi = bnpIsiKoreksi(bnpForm($html, 'data-form-koreksi', $pelunasan->id), $pelunasan->id);
+
+    expect(bnpIsiBukan(bnpForm($html, 'data-form-bukan-pelunasan', $pelunasan->id), $pelunasan->id))->toBe($terlaluPanjang)
+        ->and($koreksi['nominal'])->toBe((string) (int) $asli->nominal)
+        ->and($koreksi['dibayar_at'])->toBe($asli->dibayar_at->format('Y-m-d'))
+        ->and($koreksi['alasan'])->toBe('')
+        // Pesan "Alasan maksimal" milik form Bukan pelunasan, tidak muncul di form Ubah
+        ->and(bnpForm($html, 'data-form-koreksi', $pelunasan->id))->not->toContain('Alasan maksimal 500 karakter.');
+});
+
+it('Ubah tanggal/nominal ditolak: form Ubah memuat isian lama, form Bukan pelunasan tetap kosong dan tertutup', function () {
+    [, , $pelunasan] = bnpPesananHargaNaik(['email' => 'isian-ubah@example.test']);
+    $this->actingAs($this->superAdmin);
+    $indeks = route('admin.pembayaran.rekonsiliasi.index');
+
+    // Nominal 1.600.000 melebihi tagihan 1.500.000: ditolak service, isian dikembalikan
+    $html = $this->followingRedirects()->from($indeks)
+        ->post(route('admin.pembayaran.rekonsiliasi.koreksi', $pelunasan), [
+            '_baris' => $pelunasan->id, 'nominal' => 1600000, 'dibayar_at' => '2026-11-21', 'alasan' => 'Alasan lama ubah',
+        ])
+        ->assertOk()->getContent();
+
+    expect(bnpIsiKoreksi(bnpForm($html, 'data-form-koreksi', $pelunasan->id), $pelunasan->id))->toBe([
+        'nominal' => '1600000', 'dibayar_at' => '2026-11-21', 'alasan' => 'Alasan lama ubah',
+    ])
+        ->and($html)->toMatch('/class="collapse show" id="koreksi-'.$pelunasan->id.'"/')
+        ->and(bnpIsiBukan(bnpForm($html, 'data-form-bukan-pelunasan', $pelunasan->id), $pelunasan->id))->toBe('')
+        ->and($html)->not->toMatch('/class="collapse show" id="bukan-pelunasan-'.$pelunasan->id.'"/')
+        ->and($html)->toMatch('/data-bs-target="#koreksi-'.$pelunasan->id.'"\s+aria-expanded="true"/')
+        ->and($html)->toMatch('/data-bs-target="#bukan-pelunasan-'.$pelunasan->id.'"\s+aria-expanded="false"/');
+});

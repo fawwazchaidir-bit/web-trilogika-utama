@@ -53,7 +53,10 @@
                                     $idRingkas = mb_strlen($idLengkap) > 12 ? mb_substr($idLengkap, 0, 8).'…' : $idLengkap;
                                     // Baris yang barusan gagal divalidasi dibuka lagi dengan isian dan pesan kesalahannya
                                     $buka = (string) old('_baris') === (string) $baris->id;
-                                    // Dua form per baris memakai nama isian "alasan" yang sama; _aksi menentukan form mana yang dibuka
+                                    // Dua form per baris memakai nama isian "alasan" yang sama; _aksi menentukan form mana yang dibuka dan hanya
+                                    // form itu yang memakai isian lama (old). Form yang lain tetap memakai nilai bawaan baris (nominal dan tanggal
+                                    // asli, alasan kosong), kalau tidak, penolakan "Bukan pelunasan" membuka form Ubah dengan nominal dan tanggal
+                                    // kosong dan alasan milik aksi lain.
                                     $bukanPelunasan = $baris->isPelunasanBackfill();
                                     $bukaBukan = $buka && old('_aksi') === 'bukan-pelunasan';
                                     $bukaKoreksi = $buka && ! $bukaBukan;
@@ -127,7 +130,7 @@
                                                 <button type="submit" class="btn btn-success btn-sm">Konfirmasi</button>
                                             </form>
                                             <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse"
-                                                data-bs-target="#{{ $awalan }}" aria-expanded="{{ $buka ? 'true' : 'false' }}"
+                                                data-bs-target="#{{ $awalan }}" aria-expanded="{{ $bukaKoreksi ? 'true' : 'false' }}"
                                                 aria-controls="{{ $awalan }}">
                                                 Ubah tanggal/nominal
                                             </button>
@@ -154,21 +157,21 @@
                                                         <label for="{{ $awalan }}-nominal" class="form-label">Nominal (Rp) <span class="text-danger">*</span></label>
                                                         <input type="text" inputmode="numeric" autocomplete="off" name="nominal" id="{{ $awalan }}-nominal"
                                                             class="form-control @if ($galat('nominal')) is-invalid @endif"
-                                                            value="{{ $buka ? old('nominal') : $baris->nominal }}">
+                                                            value="{{ $bukaKoreksi ? old('nominal') : $baris->nominal }}">
                                                         @if ($galat('nominal'))<div class="invalid-feedback">{{ $galat('nominal') }}</div>@endif
                                                     </div>
                                                     <div class="col-12 col-md-4">
                                                         <label for="{{ $awalan }}-dibayar-at" class="form-label">Tanggal bayar <span class="text-danger">*</span></label>
                                                         <input type="date" name="dibayar_at" id="{{ $awalan }}-dibayar-at" max="{{ $hariIni }}"
                                                             class="form-control @if ($galat('dibayar_at')) is-invalid @endif"
-                                                            value="{{ $buka ? old('dibayar_at') : $baris->dibayar_at?->format('Y-m-d') }}">
+                                                            value="{{ $bukaKoreksi ? old('dibayar_at') : $baris->dibayar_at?->format('Y-m-d') }}">
                                                         @if ($galat('dibayar_at'))<div class="invalid-feedback">{{ $galat('dibayar_at') }}</div>@endif
                                                     </div>
                                                     <div class="col-12 col-md-4">
                                                         <label for="{{ $awalan }}-alasan" class="form-label">Alasan <span class="text-danger">*</span></label>
                                                         <textarea name="alasan" id="{{ $awalan }}-alasan" rows="2" maxlength="500" required
                                                             class="form-control @if ($galat('alasan')) is-invalid @endif"
-                                                            placeholder="mis. sesuai kwitansi atau rekening koran">{{ $buka ? old('alasan') : '' }}</textarea>
+                                                            placeholder="mis. sesuai kwitansi atau rekening koran">{{ $bukaKoreksi ? old('alasan') : '' }}</textarea>
                                                         @if ($galat('alasan'))<div class="invalid-feedback">{{ $galat('alasan') }}</div>@endif
                                                     </div>
                                                 </div>
