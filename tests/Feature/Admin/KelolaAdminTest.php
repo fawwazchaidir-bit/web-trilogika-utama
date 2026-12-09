@@ -433,6 +433,31 @@ test('admin biasa tidak bisa suspend, mengaktifkan, mengubah role, atau menghapu
     expect($target->isSuspended())->toBeFalse()->and($target->hasRole('alumni'))->toBeTrue();
 });
 
+test('admin biasa tidak bisa menghapus akun admin lain maupun super-admin (keputusan pemilik): 403 dan akun utuh', function () {
+    $adminLain = userDenganRole('admin', 'Admin Lain');
+    Activity::query()->delete();
+
+    // Admin biasa -> admin biasa lain, lewat JSON dan lewat form biasa.
+    $this->actingAs($this->admin)->deleteJson(route('admin.user.destroy', $adminLain))->assertForbidden();
+    $this->actingAs($this->admin)->from('/admin/user')->delete(route('admin.user.destroy', $adminLain))->assertForbidden();
+
+    // Admin biasa -> super-admin.
+    $this->actingAs($this->admin)->deleteJson(route('admin.user.destroy', $this->super))->assertForbidden();
+
+    // Admin biasa -> dirinya sendiri.
+    $this->actingAs($this->admin)->deleteJson(route('admin.user.destroy', $this->admin))->assertForbidden();
+
+    expect(User::find($adminLain->id))->not->toBeNull()
+        ->and($adminLain->fresh()->hasRole('admin'))->toBeTrue()
+        ->and(User::find($this->super->id))->not->toBeNull()
+        ->and(User::find($this->admin->id))->not->toBeNull()
+        ->and(Activity::where('event', 'user_dihapus')->count())->toBe(0);
+
+    // Pembanding: super-admin tetap boleh menghapus akun admin yang bersih.
+    $this->actingAs($this->super)->deleteJson(route('admin.user.destroy', $adminLain))->assertOk();
+    expect(User::find($adminLain->id))->toBeNull();
+});
+
 // ---- suspend -----------------------------------------------------------------------------------------------
 
 test('suspend memblokir login, mencatat log, dan pesan salah-password tidak membocorkan status', function () {
