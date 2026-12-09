@@ -130,6 +130,10 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
                 <div class="modal-body">
+                    {{-- Kunci tanpa isian sendiri: salinan di luar modal tertutup latar gelap saat modal ini dibuka ulang --}}
+                    @if (old('_form') === 'catat')
+                        @include('pesan_program.partials.error-pembayaran', ['kunci' => ['pesanan', 'pembayaran', 'sumber'], 'dalamModal' => true])
+                    @endif
                     @if ($panel->adaPembayaran)
                         <input type="hidden" name="jenis" value="pelunasan">
                         @error('jenis')<div class="alert alert-danger py-2">{{ $message }}</div>@enderror
@@ -177,6 +181,10 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
                 <div class="modal-body">
+                    {{-- Kunci tanpa isian sendiri: salinan di luar modal tertutup latar gelap saat modal ini dibuka ulang --}}
+                    @if (old('_form') === 'anggap_lunas')
+                        @include('pesan_program.partials.error-pembayaran', ['kunci' => ['pesanan', 'pembayaran', 'sumber'], 'dalamModal' => true])
+                    @endif
                     <p>Sisa <strong>{{ $rp($panel->sisa()) }}</strong> dijadikan potongan harga: total tagihan turun, diskon bertambah,
                         dan pesanan dinyatakan lunas. Tindakan ini dicatat di log aktivitas.</p>
                     <label for="anggap-alasan" class="form-label">Alasan <span class="text-danger">*</span></label>
@@ -206,6 +214,10 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
                 <div class="modal-body">
+                    {{-- Kunci tanpa isian sendiri: salinan di luar modal tertutup latar gelap saat modal ini dibuka ulang --}}
+                    @if (old('_form') === 'refund')
+                        @include('pesan_program.partials.error-pembayaran', ['kunci' => ['pesanan', 'pembayaran', 'sumber'], 'dalamModal' => true])
+                    @endif
                     <p>Uang dikembalikan ke peserta. Refund mengurangi total dibayar dan omzet pada tanggal refund.
                         Maksimal <strong>{{ $rp($panel->totalDibayar) }}</strong> (total yang sudah dibayar).</p>
                     @if ($panel->sisa() <= 0)

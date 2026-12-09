@@ -17,7 +17,9 @@
 @section('content')
     <h1>Detail Order</h1>
     @include('pesan_program.partials.flash-pembayaran', ['denganSukses' => true])
-    {{-- Penolakan bisnis yang tidak punya kolom isian sendiri (modal batalkan tidak bisa dibuka ulang, jadi alasannya ikut) --}}
+    {{-- Penolakan bisnis yang tidak punya kolom isian sendiri (modal batalkan tidak bisa dibuka ulang, jadi alasannya ikut).
+         Modal catat/anggap lunas/refund yang dibuka ulang menutupi blok ini dengan latar gelapnya, jadi modal itu memuat salinan
+         pesan yang sama di dalamnya (panel-pembayaran); blok ini tetap perlu untuk kiriman tanpa modal dan saat modal ditutup. --}}
     @include('pesan_program.partials.error-pembayaran', ['kunci' => array_merge(['pesanan', 'pembayaran', 'sumber'], old('_form') === 'batalkan' ? ['alasan'] : [])])
     <table class="table">
         <tr>
