@@ -9,6 +9,7 @@ use App\Http\Requests\StoreRegistrationRequest;
 use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Services\Payment\MidtransPaymentService;
+use App\Services\Payment\PanelPembayaran;
 
 class CheckoutController extends Controller
 {
@@ -102,7 +103,13 @@ class CheckoutController extends Controller
         $metaCheckout = MetaPixelHelper::initiateCheckout($pesanProgram, $program);
         $metaPurchase = MetaPixelHelper::purchase($pesanProgram, $program);
 
-        return view('guest.payment', compact(['pesanProgram', 'program', 'metaCheckout', 'metaPurchase']));
+        // Pesanan yang baru membayar DP: halaman menampilkan DP yang diterima dan sisa pelunasan. Hanya angka pesanan INI
+        // yang dikirim ke view (tanpa riwayat, kwitansi, atau nama pencatat).
+        $ringkasDp = in_array($pesanProgram->status, [MidtransPaymentService::STATUS_PAID_DP, 'dp'], true)
+            ? PanelPembayaran::untuk($pesanProgram)
+            : null;
+
+        return view('guest.payment', compact(['pesanProgram', 'program', 'metaCheckout', 'metaPurchase', 'ringkasDp']));
     }
 
     /**

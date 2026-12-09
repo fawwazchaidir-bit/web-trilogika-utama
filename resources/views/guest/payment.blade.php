@@ -120,9 +120,28 @@
                                         <p class="mb-0">Pendaftaran Anda gratis dan sudah lunas, tidak ada pembayaran yang perlu dilakukan. Silakan hubungi admin untuk informasi selanjutnya.</p>
                                     </div>
                                 @elseif ($isPaid)
+                                    @php
+                                        // Sisa pelunasan: dari ringkasan pembayaran pesanan ini (dikirim controller untuk paid_dp). Tanpa sisa
+                                        // (data lama yang sudah lunas) halaman memakai teks lama.
+                                        $sisaPelunasan = $isPaidDp && $ringkasDp ? $ringkasDp->sisa() : 0;
+                                    @endphp
                                     <div class="mx-5 mt-3 text-center text-light">
                                         <h5 class="text-light fw-bold"><i class="bi bi-check-circle-fill me-2"></i>{{ $isPaidDp ? 'DP sudah diterima' : 'Pembayaran lunas' }}</h5>
-                                        <p class="mb-0">{{ $isPaidDp ? 'Terima kasih, pembayaran DP Anda sudah kami terima.' : 'Terima kasih, pembayaran Anda sudah kami terima.' }} Tidak ada pembayaran yang perlu dilakukan. Silakan cek email Anda atau hubungi admin untuk informasi selanjutnya.</p>
+                                        @if ($sisaPelunasan > 0)
+                                            <p class="mb-2" data-sisa-pelunasan>
+                                                {{ $ringkasDp->jumlahPembayaranMasuk > 1 ? 'Pembayaran' : 'DP' }}
+                                                {{ \App\Support\Rupiah::format($ringkasDp->totalDibayar) }} sudah diterima.
+                                                Sisa pelunasan <strong>{{ \App\Support\Rupiah::format($sisaPelunasan) }}</strong>.
+                                                Silakan hubungi admin untuk pelunasan.
+                                            </p>
+                                            {{-- Nomor admin satu sumber (config/contact.php lewat wa_url()), tidak ditulis di view --}}
+                                            <a href="{{ wa_url('Halo, saya ingin melunasi pembayaran program '.$program->title.' atas nama '.$pesanProgram->nama.'. Sisa pelunasan '.\App\Support\Rupiah::format($sisaPelunasan).'.') }}"
+                                                target="_blank" rel="noopener" class="btn btn-light text-red fw-bold w-100 mt-2">
+                                                <i class="bi bi-whatsapp me-1"></i> Hubungi admin via WhatsApp
+                                            </a>
+                                        @else
+                                            <p class="mb-0">{{ $isPaidDp ? 'Terima kasih, pembayaran DP Anda sudah kami terima.' : 'Terima kasih, pembayaran Anda sudah kami terima.' }} Tidak ada pembayaran yang perlu dilakukan. Silakan cek email Anda atau hubungi admin untuk informasi selanjutnya.</p>
+                                        @endif
                                     </div>
                                 @elseif (! $canPay)
                                     <div class="mx-5 mt-3 text-center text-light">
