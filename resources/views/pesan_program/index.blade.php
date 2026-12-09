@@ -59,21 +59,24 @@
                     </div>
                 </div>
                 <div class="card-body">
-                    <table id="tbl_list" class="table table-striped" cellspacing="0" width="100%">
-                        <thead>
-                            <tr>
-                                <th>No</th>
-                                <th>Nama</th>
-                                <th>Tanggal</th>
-                                <th>Program</th>
-                                <th>Dibayar / Tagihan</th>
-                                <th>Status</th>
-                                <th>Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                        </tbody>
-                    </table>
+                    {{-- Kolom Dibayar / Tagihan melebarkan tabel: tanpa pembungkus ini tombol Aksi keluar dari kartu dan halaman bergulir menyamping --}}
+                    <div class="table-responsive">
+                        <table id="tbl_list" class="table table-striped" cellspacing="0" width="100%">
+                            <thead>
+                                <tr>
+                                    <th>No</th>
+                                    <th>Nama</th>
+                                    <th>Tanggal</th>
+                                    <th>Program</th>
+                                    <th>Dibayar / Tagihan</th>
+                                    <th>Status</th>
+                                    <th>Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>

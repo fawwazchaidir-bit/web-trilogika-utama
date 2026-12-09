@@ -308,6 +308,13 @@ it('halaman daftar memuat kolom Dibayar / Tagihan dan kotak centang Ada sisa tag
         ->and($html)->not->toContain('id="filter-ada-sisa" value="1" checked');
 })->with(['admin.pesan-program.index', 'admin.pesan-webinar.index']);
 
+it('tabel daftar dibungkus .table-responsive supaya kolom Dibayar / Tagihan tidak melebarkan halaman (tombol Aksi keluar dari kartu)', function (string $rute) {
+    $html = $this->actingAs($this->admin)->get(route($rute))->assertOk()->getContent();
+
+    // Diukur di peramban (Playwright, 1280 dan 390 px): tanpa pembungkus, scrollWidth halaman 1360 dan 1060 px.
+    expect($html)->toMatch('/<div class="table-responsive">\s*<table id="tbl_list"/');
+})->with(['admin.pesan-program.index', 'admin.pesan-webinar.index']);
+
 it('tautan ?ada_sisa=1 (dari dasbor) membuat kotak centang langsung tercentang', function (string $rute) {
     $html = $this->actingAs($this->admin)->get(route($rute, ['ada_sisa' => 1]))->assertOk()->getContent();
 
