@@ -120,6 +120,12 @@ class PembayaranService
     /** Folder bukti bayar di disk 'local' (private; tidak bisa diakses lewat URL publik). */
     public const FOLDER_BUKTI = 'bukti-bayar';
 
+    /**
+     * Kedalaman pemanggilan method tulis service ini. Lebih dari 0 berarti penulisan model pesanan yang sedang terjadi
+     * datang lewat pintu yang sah; PesanProgramObserver memakainya untuk mengenali penulis liar (sedangDiPintu()).
+     */
+    private static int $kedalamanPintu = 0;
+
     private const ATRIBUT_MILIK_SERVICE = [
         'status', 'paid_at', 'lunas_at', 'total_tagihan', 'total_dibayar', 'discount_amount', 'code_usage_counted_at', 'updated_at',
     ];
@@ -1198,15 +1204,30 @@ class PembayaranService
      */
     private function transaksi(Closure $kerjakan): mixed
     {
-        return DB::transaction(function () use ($kerjakan) {
-            $hasil = $kerjakan();
+        self::$kedalamanPintu++;
 
-            // Setelah commit TERLUAR (bukan sebelumnya): pembaca lain tidak boleh mengisi ulang cache dengan angka lama
-            // di antara penghapusan cache dan commit. Kegagalan cache tidak boleh membatalkan pembayaran yang sudah tercatat.
-            DB::afterCommit(fn () => AuditLog::tahanGagal(fn () => DashboardMetrics::lupakanCache(), 'lupakan cache dashboard setelah pembayaran'));
+        try {
+            return DB::transaction(function () use ($kerjakan) {
+                $hasil = $kerjakan();
 
-            return $hasil;
-        });
+                // Setelah commit TERLUAR (bukan sebelumnya): pembaca lain tidak boleh mengisi ulang cache dengan angka lama
+                // di antara penghapusan cache dan commit. Kegagalan cache tidak boleh membatalkan pembayaran yang sudah tercatat.
+                DB::afterCommit(fn () => AuditLog::tahanGagal(fn () => DashboardMetrics::lupakanCache(), 'lupakan cache dashboard setelah pembayaran'));
+
+                return $hasil;
+            });
+        } finally {
+            self::$kedalamanPintu--;
+        }
+    }
+
+    /**
+     * Apakah kode yang sedang berjalan ada di dalam salah satu method tulis service ini? Dipakai PesanProgramObserver untuk
+     * membedakan penulisan ringkasan pembayaran yang sah (lewat pintu) dari penulis liar.
+     */
+    public static function sedangDiPintu(): bool
+    {
+        return self::$kedalamanPintu > 0;
     }
 
     /** Ambil ulang baris pesanan (termasuk yang di-soft-delete) sambil mengunci; query pertama di dalam transaksi. */
