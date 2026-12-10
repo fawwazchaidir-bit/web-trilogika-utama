@@ -169,7 +169,7 @@ Format laporan:
 - **Ubah:**
   - Jangan pernah membaca `data.credentials`.
   - Pakai `data.is_new_user`. Bila `true`, tampilkan "Akun LMS baru dibuat; tautan atur password dikirim ke email peserta". Bila `false`, tampilkan "Peserta sudah punya akun LMS dan sudah didaftarkan ke kursus".
-  - Blok kredensial dan teks "Copy Semua" yang memuat password dihapus. "Copy Semua" cukup berisi URL login (T-2) + email.
+  - Blok kredensial dan teks "Copy Semua" yang memuat password dihapus. "Copy Semua" cukup berisi URL login (T-2) + email. *(Hasil akhir: tombol "Copy Semua" tidak ada lagi; diganti kartu alamat login + tombol "Copy Pesan untuk Peserta" per baris, berisi URL login `/login` dan email, tanpa password.)*
 - **Kerjakan di atas #39** (atau setelah #39 merge), karena #39 menyentuh `EnrollmentController` yang sama (`AuditLog`).
 - **Bersihkan salinan lama di server** (sekali, setelah deploy):
   - Sesi: `grep -l 'credentials' storage/framework/sessions/* | xargs -r rm`. Hanya admin yang sesinya berisi kredensial yang perlu login ulang.
