@@ -317,6 +317,17 @@ test('D1: tandai batal massal ditolak untuk tamu dan user tanpa peran admin', fu
     $this->actingAs($biasa)->post(route('admin.dashboard.tandai-batal-menggantung'))->assertForbidden();
 });
 
+test('D1: konfirmasi Tandai batal massal tetap berupa satu literal JS utuh berisi jam aktif (setelah dipindah ke @js)', function () {
+    dbmPesanan(['status' => 'process_full', 'created_at' => now()->subDays(10)]);
+
+    $html = dbmDashboard($this->superAdmin)->getContent();
+    $jam = DashboardMetrics::jamAktif();
+
+    // Keluaran sama dengan sebelum @js (jam aktif bilangan bulat), jadi tes ini menjaga agar perubahan tidak merusak
+    // tombolnya; larangan menyisipkan {{ }} mentah ke string confirm dijaga tes repo-wide di EnrollmentLmsAmanTest.
+    expect($html)->toMatch('/onsubmit="return confirm\(\'Tandai batal semua pesanan menggantung \(belum dibayar lebih dari '.$jam.' jam dan [^"]*data pesanan tidak dihapus\.\'\);"/');
+});
+
 test('D1: super-admin menandai batal hanya pesanan menggantung', function () {
     $menggantung1 = dbmPesanan(['status' => 'process_full', 'created_at' => now()->subHours(73)]);
     $menggantung2 = dbmPesanan(['status' => 'process_dp', 'created_at' => now()->subYear()]);

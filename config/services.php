@@ -39,17 +39,20 @@ return [
     ],
 
     /*
-    | API key yang wajib dikirim sistem APL & LMS di header X-API-Key saat
-    | memanggil /api/peserta/* dan /api/lms/*. Tidak ada nilai default:
-    | jika kosong, semua request ditolak (lihat ValidateApiKey).
+    | API key yang wajib dikirim di header X-API-Key. Satu kunci per klien
+    | (lihat ValidateApiKey), tanpa nilai default: bila kosong, ditolak.
+    | - apl.api_key           : aplikasi LSP, hanya /api/peserta/*
+    | - lms.incoming_api_key  : LMS, hanya /api/lms/*
     */
     'apl' => [
-        'api_key' => env('PESERTA_API_KEY'),
+        'api_key' => env('APL_API_KEY'),
     ],
 
     /*
     | Integrasi LMS.
     | - url / api_key   : dipakai web utama saat memanggil API LMS.
+    | - login_url       : alamat halaman login peserta LMS (opsional). Kosong =
+    |                     {asal LMS_API_URL}/login, lihat LmsService::loginUrl().
     | - webhook_secret  : kunci HMAC-SHA256 untuk memverifikasi webhook
     |                     yang dikirim LMS ke /api/webhooks/lms/course-update.
     | - webhook_tolerance: selisih maksimum (detik) X-LMS-Timestamp vs jam
@@ -58,6 +61,8 @@ return [
     'lms' => [
         'url' => env('LMS_API_URL'),
         'api_key' => env('LMS_API_KEY'),
+        'login_url' => env('LMS_LOGIN_URL'),
+        'incoming_api_key' => env('PESERTA_API_KEY'),
         'webhook_secret' => env('LMS_WEBHOOK_SECRET'),
         'webhook_tolerance' => (int) env('LMS_WEBHOOK_TOLERANCE', 300),
     ],

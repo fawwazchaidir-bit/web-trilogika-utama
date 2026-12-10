@@ -8,12 +8,10 @@
       wrapperClass kelas untuk pembungkus (taruh margin/lebar di sini, mis. "mt-1 w-3/4"), bukan di input,
                    supaya tombol mata tetap sejajar dengan kotak input.
 
-      secret       HANYA untuk layar kredensial sekali-tampil yang password-nya dibuat sistem lain (kredensial LMS):
-                   nilai dirender sebagai value input TERSAMAR yang read-only, tidak pernah sebagai teks polos.
-                   Dipakai terbatas: tes arsitektur (LayarPasswordTeksTest) hanya mengizinkan view yang di-whitelist.
-
     Atribut lain (id, name, class, autocomplete, required, ...) diteruskan ke <input>.
-    Tanpa `secret`, nilai password TIDAK PERNAH dirender balik ke HTML (atribut value dibuang, walau dikirim pemanggil).
+    Nilai password TIDAK PERNAH dirender balik ke HTML: atribut `value` dibuang, walau dikirim pemanggil, dan tidak
+    ada prop untuk menampilkan nilai (bekas prop `secret` untuk kredensial LMS sudah dihapus; tidak ada layar yang
+    boleh menampilkan password, dijaga LayarPasswordTeksTest). Atribut `secret` pun dibuang supaya tidak jatuh ke HTML.
 
     Tata letak memakai inline style agar tidak bergantung pada build Tailwind (warna tombol ada di <style>,
     supaya :hover dan mode gelap bisa bekerja). Skrip dimuat sekali per halaman (blok once di bawah) dan memakai
@@ -22,7 +20,7 @@
     Aksesibilitas: label tombol TETAP ("Tampilkan password"); status dibawa oleh aria-pressed. Fokus tidak
     dipindah saat tombol ditekan lewat keyboard.
 --}}
-@props(['variant' => 'tailwind', 'wrapperClass' => '', 'secret' => null])
+@props(['variant' => 'tailwind', 'wrapperClass' => ''])
 
 @php
     $isBootstrap = $variant === 'bootstrap';
@@ -36,8 +34,7 @@
 @endphp
 
 <div data-password-field data-variant="{{ $isBootstrap ? 'bootstrap' : 'tailwind' }}" class="{{ $wrapperClass }}" style="position:relative;">
-    <input type="password" {!! $attributes->except(['type', 'value'])->merge(['class' => $defaultClass, 'style' => $inputStyle]) !!}
-        @if ($secret !== null) value="{{ $secret }}" readonly @endif>
+    <input type="password" {!! $attributes->except(['type', 'value', 'secret'])->merge(['class' => $defaultClass, 'style' => $inputStyle]) !!}>
     <button type="button" data-password-toggle
         @if ($inputId !== '') aria-controls="{{ $inputId }}" @endif
         aria-pressed="false"

@@ -4,7 +4,6 @@ namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
 use App\Models\Peserta;
-use App\Models\Program;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -12,31 +11,39 @@ use Illuminate\Support\Facades\Validator;
 class PesertaController extends Controller
 {
     /**
-     * Receive peserta data from APL (revive-apl branch)
+     * Field yang boleh ditulis aplikasi LSP (sumber kebenaran data APL). Status dan program_id
+     * milik web utama: tidak diterima dari LSP dan tidak pernah ditimpa.
+     * Kontrak bersama: tests/Fixtures/apl-peserta-CONTOH.json (file yang sama ada di repo LSP).
+     */
+    private const FIELD_LSP = [
+        'nama', 'nik', 'email', 'telepon', 'tanggal_lahir', 'tempat_lahir', 'jenis_kelamin',
+        'warga_negara', 'pendidikan', 'alamat', 'kode_pos', 'nama_sekolah', 'kode_skema',
+    ];
+
+    /**
+     * Receive peserta data from APL (aplikasi LSP)
      * POST /api/peserta/from-apl
-     * 
-     * This endpoint accepts data from the APL system and creates/updates peserta records.
      */
     public function storeFromApl(Request $request)
     {
         try {
-            // Validate incoming data
+            // Batas panjang mengikuti kolom dan sama dengan pengirim di LSP.
             $validator = Validator::make($request->all(), [
                 'user_id' => 'required|integer',
                 'nama' => 'required|string|max:255',
-                'nik' => 'nullable|string|max:20',
-                'email' => 'nullable|email',
-                'telepon' => 'nullable|string|max:20',
+                'nik' => 'nullable|string|max:255',
+                'email' => 'nullable|email|max:255',
+                'telepon' => 'nullable|string|max:255',
                 'tanggal_lahir' => 'nullable|date',
                 'tempat_lahir' => 'nullable|string|max:255',
                 'jenis_kelamin' => 'nullable|in:L,P',
                 'warga_negara' => 'nullable|string|max:255',
                 'pendidikan' => 'nullable|string|max:255',
-                'alamat' => 'required|string',
-                'kode_pos' => 'nullable|string|max:10',
+                'alamat' => 'required|string|max:255',
+                'kode_pos' => 'nullable|string|max:255',
                 'nama_sekolah' => 'nullable|string|max:255',
-                'program_id' => 'nullable|exists:programs,id',
-                'schema_id' => 'nullable|integer',
+                'kode_skema' => 'nullable|string|max:255',
+                'nama_skema' => 'nullable|string|max:255',
             ]);
 
             // T3: peserta dicari hanya dari kunci yang terisi, jadi salah satunya wajib ada.
@@ -72,67 +79,32 @@ class PesertaController extends Controller
 
             $peserta = $cocokNik ?? $cocokEmail;
 
+            // Isian kosong tidak menghapus data yang sudah ada di web utama.
+            $data = collect($validator->validated())
+                ->only(self::FIELD_LSP)
+                ->filter(fn ($nilai) => $nilai !== null && $nilai !== '')
+                ->all();
+
             if ($peserta) {
-                // Update existing peserta
-                $peserta->update([
-                    'nama' => $request->nama,
-                    'nik' => $request->nik ?? $peserta->nik,
-                    'email' => $request->email ?? $peserta->email,
-                    'telepon' => $request->telepon,
-                    'tanggal_lahir' => $request->tanggal_lahir,
-                    'tempat_lahir' => $request->tempat_lahir,
-                    'jenis_kelamin' => $request->jenis_kelamin,
-                    'warga_negara' => $request->warga_negara,
-                    'pendidikan' => $request->pendidikan,
-                    'alamat' => $request->alamat,
-                    'kode_pos' => $request->kode_pos,
-                    'nama_sekolah' => $request->nama_sekolah,
-                    'program_id' => $request->program_id,
-                    'status' => 'active',
-                ]);
+                $peserta->update($data);
 
                 Log::info('Peserta updated from APL', [
                     'peserta_id' => $peserta->id,
                     'user_id' => $request->user_id
                 ]);
 
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Peserta berhasil diupdate',
-                    'peserta_id' => $peserta->id,
-                    'data' => $peserta
-                ], 200);
+                return $this->jawabPeserta($peserta, 'Peserta berhasil diupdate');
             }
 
             // Create new peserta
-            $peserta = Peserta::create([
-                'nama' => $request->nama,
-                'nik' => $request->nik,
-                'email' => $request->email,
-                'telepon' => $request->telepon,
-                'tanggal_lahir' => $request->tanggal_lahir,
-                'tempat_lahir' => $request->tempat_lahir,
-                'jenis_kelamin' => $request->jenis_kelamin,
-                'warga_negara' => $request->warga_negara,
-                'pendidikan' => $request->pendidikan,
-                'alamat' => $request->alamat,
-                'kode_pos' => $request->kode_pos,
-                'nama_sekolah' => $request->nama_sekolah,
-                'program_id' => $request->program_id,
-                'status' => 'active',
-            ]);
+            $peserta = Peserta::create($data + ['status' => 'active']);
 
             Log::info('Peserta created from APL', [
                 'peserta_id' => $peserta->id,
                 'user_id' => $request->user_id
             ]);
 
-            return response()->json([
-                'success' => true,
-                'message' => 'Peserta berhasil dibuat',
-                'peserta_id' => $peserta->id,
-                'data' => $peserta
-            ], 201);
+            return $this->jawabPeserta($peserta, 'Peserta berhasil dibuat', 201);
 
         } catch (\Exception $e) {
             Log::error('Error storing peserta from APL', [
@@ -148,7 +120,7 @@ class PesertaController extends Controller
     }
 
     /**
-     * Get peserta data by email (for verification)
+     * Cek keberadaan peserta berdasarkan email.
      * GET /api/peserta/check-email
      */
     public function checkByEmail(Request $request)
@@ -157,27 +129,11 @@ class PesertaController extends Controller
             'email' => 'required|email'
         ]);
 
-        $peserta = Peserta::where('email', $request->email)->first();
-
-        if (!$peserta) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Peserta tidak ditemukan',
-                'exists' => false
-            ], 404);
-        }
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Peserta ditemukan',
-            'exists' => true,
-            'peserta_id' => $peserta->id,
-            'data' => $peserta
-        ], 200);
+        return $this->jawabCek(Peserta::where('email', $request->email)->first());
     }
 
     /**
-     * Get peserta data by NIK (for verification)
+     * Cek keberadaan peserta berdasarkan NIK.
      * GET /api/peserta/check-nik
      */
     public function checkByNik(Request $request)
@@ -186,9 +142,12 @@ class PesertaController extends Controller
             'nik' => 'required|string'
         ]);
 
-        $peserta = Peserta::where('nik', $request->nik)->first();
+        return $this->jawabCek(Peserta::where('nik', $request->nik)->first());
+    }
 
-        if (!$peserta) {
+    private function jawabCek(?Peserta $peserta)
+    {
+        if (! $peserta) {
             return response()->json([
                 'success' => false,
                 'message' => 'Peserta tidak ditemukan',
@@ -196,12 +155,18 @@ class PesertaController extends Controller
             ], 404);
         }
 
+        return $this->jawabPeserta($peserta, 'Peserta ditemukan');
+    }
+
+    /** Respons sengaja tanpa data pribadi: cukup identitas, keberadaan, dan status. */
+    private function jawabPeserta(Peserta $peserta, string $pesan, int $kode = 200)
+    {
         return response()->json([
             'success' => true,
-            'message' => 'Peserta ditemukan',
+            'message' => $pesan,
             'exists' => true,
             'peserta_id' => $peserta->id,
-            'data' => $peserta
-        ], 200);
+            'status' => $peserta->status,
+        ], $kode);
     }
 }

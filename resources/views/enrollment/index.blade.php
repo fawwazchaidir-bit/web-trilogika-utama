@@ -14,74 +14,28 @@
             </div>
         @endif
 
-        @if (session('credentials'))
-            {{--
-                Kredensial LMS: password dibuat/dikelola sistem LMS dan harus sampai ke peserta, jadi tetap tampil,
-                tetapi TERSAMAR secara bawaan (tombol mata untuk melihat) dan tidak pernah sebagai teks polos.
-                Flash sesi: hanya hidup untuk SATU permintaan ini; muat ulang halaman = hilang.
-            --}}
-            <style>
-                /* Isian password berada di pembungkus komponen, bukan anak langsung input-group: ratakan sudut & lebarnya */
-                .cred-secret { flex: 1 1 auto; width: 1%; min-width: 0; }
-                .cred-secret input { border-radius: 0; }
-            </style>
-            <div class="alert alert-info" role="alert">
-                <h5 class="alert-heading"><i class="bi bi-key-fill me-2"></i>Kredensial User Baru</h5>
-                <p class="mb-2">Silakan berikan informasi login berikut kepada user. Password tersamar; klik ikon mata untuk melihatnya, atau gunakan Copy.</p>
-                <div class="row g-2">
-                    <div class="col-md-6">
-                        <div class="input-group">
-                            <span class="input-group-text"><i class="bi bi-envelope"></i></span>
-                            <input type="text" class="form-control" id="cred-email" value="{{ data_get(session('credentials'), 'email') }}" readonly>
-                            <button class="btn btn-outline-primary" type="button" onclick="copyToClipboard('cred-email', this)">
-                                <i class="bi bi-clipboard"></i> Copy
-                            </button>
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <div class="input-group">
-                            <span class="input-group-text"><i class="bi bi-lock"></i></span>
-                            <x-password-input variant="bootstrap" wrapper-class="cred-secret" id="cred-password"
-                                :secret="(string) data_get(session('credentials'), 'password')" autocomplete="off" />
-                            <button class="btn btn-outline-primary" type="button" onclick="copyToClipboard('cred-password', this)">
-                                <i class="bi bi-clipboard"></i> Copy
-                            </button>
-                        </div>
-                    </div>
+        @if ($lmsLoginUrl)
+            {{-- Alamat login LMS untuk peserta. Password tidak pernah ditampilkan di sini: LMS mengirim sendiri email "Atur password". --}}
+            <div class="alert alert-light-info d-flex flex-wrap align-items-center justify-content-between gap-2" role="note">
+                <div>
+                    <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>
+                    Alamat login LMS untuk peserta: <code>{{ $lmsLoginUrl }}</code>
                 </div>
-                <hr>
-                <button class="btn btn-sm btn-primary" type="button" onclick="copyAllCredentials()">
-                    <i class="bi bi-clipboard-check me-1"></i> Copy Semua
+                {{-- aria-label memuat teks yang tampak ("Copy") dan menyebut apa yang disalin; hasilnya diumumkan lewat #salin-status. --}}
+                <button type="button" class="btn btn-sm btn-outline-primary" data-salin="{{ $lmsLoginUrl }}" aria-label="Copy alamat login LMS">
+                    <i class="bi bi-clipboard" aria-hidden="true"></i> <span data-salin-label>Copy</span>
                 </button>
             </div>
-
-            <script>
-                function copyToClipboard(elementId, btn) {
-                    const input = document.getElementById(elementId);
-                    navigator.clipboard.writeText(input.value).then(() => {
-                        btn.innerHTML = '<i class="bi bi-check-lg"></i> Copied!';
-                        btn.classList.remove('btn-outline-primary');
-                        btn.classList.add('btn-success');
-                        setTimeout(() => {
-                            btn.innerHTML = '<i class="bi bi-clipboard"></i> Copy';
-                            btn.classList.remove('btn-success');
-                            btn.classList.add('btn-outline-primary');
-                        }, 2000);
-                    });
-                }
-
-                // Hanya menyalin ke clipboard atas permintaan admin; teksnya tidak pernah ditampilkan di layar.
-                function copyAllCredentials() {
-                    const email = document.getElementById('cred-email').value;
-                    const sandi = document.getElementById('cred-password').value;
-                    const loginUrl = @js($lmsLoginUrl);
-                    const text = 'Email: ' + email + '\nPassword: ' + sandi + (loginUrl ? '\n\nSilakan login di: ' + loginUrl : '');
-                    navigator.clipboard.writeText(text).then(() => {
-                        alert('Kredensial berhasil dicopy!');
-                    });
-                }
-            </script>
         @endif
+
+        {{-- Pembaca layar: hasil salin ("Tersalin!" atau "Gagal menyalin") diumumkan di sini; label tombol saja tidak diumumkan. --}}
+        <div id="salin-status" class="visually-hidden" role="status" aria-live="polite"></div>
+
+        {{-- Tempat teks tampil bila peramban menolak menyalin otomatis (mis. halaman bukan HTTPS): pilih lalu salin manual. --}}
+        <div id="salin-manual" class="mb-3" hidden>
+            <label for="salin-manual-teks" class="form-label small text-muted">Peramban tidak mengizinkan salin otomatis. Teks sudah terpilih, tekan Ctrl+C untuk menyalin.</label>
+            <textarea id="salin-manual-teks" class="form-control" rows="5" readonly></textarea>
+        </div>
 
         @if (session('error'))
             <div class="alert alert-danger alert-dismissible fade show" role="alert">
@@ -120,23 +74,30 @@
                                 @endif
                             </td>
                             <td>
-                                @if (!$payment->lms_enrolled_at)
-                                    <form action="{{ route('admin.enrollment.store') }}" method="POST" class="d-inline">
-                                        @csrf
-                                        <input type="hidden" name="payment_id" value="{{ $payment->id }}">
-                                        <button type="submit" class="btn btn-sm btn-primary" onclick="return confirm('Enroll {{ $payment->nama }} ke LMS?')">
-                                            <i class="bi bi-person-plus-fill me-1"></i> Enroll
+                                <div class="d-flex flex-wrap gap-1">
+                                    @if (!$payment->lms_enrolled_at)
+                                        <form action="{{ route('admin.enrollment.store') }}" method="POST" class="d-inline">
+                                            @csrf
+                                            <input type="hidden" name="payment_id" value="{{ $payment->id }}">
+                                            <button type="submit" class="btn btn-sm btn-primary" onclick="return confirm(@js('Enroll '.$payment->nama.' ke LMS?'))">
+                                                <i class="bi bi-person-plus-fill me-1"></i> Enroll
+                                            </button>
+                                        </form>
+                                    @else
+                                        <form action="{{ route('admin.enrollment.reset-password') }}" method="POST" class="d-inline">
+                                            @csrf
+                                            <input type="hidden" name="email" value="{{ $payment->email }}">
+                                            <button type="submit" class="btn btn-sm btn-warning" onclick="return confirm(@js('Reset password untuk '.$payment->email.'?'))">
+                                                <i class="bi bi-key-fill me-1"></i> Reset Password
+                                            </button>
+                                        </form>
+                                        {{-- Pesan siap kirim ke peserta, TANPA password; dibangun di server, nilainya di-escape sebagai atribut data. --}}
+                                        <button type="button" class="btn btn-sm btn-outline-primary"
+                                            data-salin="{{ \App\Services\LmsService::pesanUntukPeserta((string) $payment->nama, (string) $payment->email, $lmsLoginUrl) }}">
+                                            <i class="bi bi-clipboard" aria-hidden="true"></i> <span data-salin-label>Copy Pesan untuk Peserta</span>
                                         </button>
-                                    </form>
-                                @else
-                                    <form action="{{ route('admin.enrollment.reset-password') }}" method="POST" class="d-inline">
-                                        @csrf
-                                        <input type="hidden" name="email" value="{{ $payment->email }}">
-                                        <button type="submit" class="btn btn-sm btn-warning" onclick="return confirm('Reset password untuk {{ $payment->email }}?')">
-                                            <i class="bi bi-key-fill me-1"></i> Reset Password
-                                        </button>
-                                    </form>
-                                @endif
+                                    @endif
+                                </div>
                             </td>
                         </tr>
                     @empty
@@ -156,4 +117,74 @@
         </div>
     </div>
 </div>
+@endsection
+
+@section('script')
+    {{-- Satu penangan klik untuk semua tombol [data-salin]. Teks yang disalin dibaca dari atribut data yang sudah di-escape Blade, tidak pernah disisipkan ke string JS. --}}
+    <script>
+        (function () {
+            var kotakManual = document.getElementById('salin-manual');
+            var teksManual = document.getElementById('salin-manual-teks');
+            var statusSalin = document.getElementById('salin-status');
+
+            // Cadangan untuk peramban/konteks tanpa navigator.clipboard (mis. halaman bukan HTTPS): textarea sementara + execCommand.
+            function salinLewatTextarea(teks) {
+                var t = document.createElement('textarea');
+                t.value = teks;
+                t.setAttribute('readonly', '');
+                t.style.position = 'fixed';
+                t.style.top = '0';
+                t.style.left = '0';
+                t.style.opacity = '0';
+                document.body.appendChild(t);
+                t.select();
+                t.setSelectionRange(0, teks.length);
+                var ok = false;
+                try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+                document.body.removeChild(t);
+                return ok;
+            }
+
+            function salin(teks) {
+                if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+                    return navigator.clipboard.writeText(teks).then(function () { return true; }, function () { return salinLewatTextarea(teks); });
+                }
+                return Promise.resolve(salinLewatTextarea(teks));
+            }
+
+            function umpanBalik(tombol, ok) {
+                var label = tombol.querySelector('[data-salin-label]');
+                if (!label) { return; }
+                if (tombol.dataset.labelAwal === undefined) { tombol.dataset.labelAwal = label.textContent; }
+                label.textContent = ok ? 'Tersalin!' : 'Gagal menyalin';
+                if (statusSalin) { statusSalin.textContent = label.textContent; }
+                tombol.classList.toggle('btn-success', ok);
+                tombol.classList.toggle('btn-danger', !ok);
+                setTimeout(function () {
+                    label.textContent = tombol.dataset.labelAwal;
+                    // Dikosongkan supaya hasil salin berikutnya dengan teks sama tetap diumumkan.
+                    if (statusSalin) { statusSalin.textContent = ''; }
+                    tombol.classList.remove('btn-success', 'btn-danger');
+                }, 2000);
+            }
+
+            document.addEventListener('click', function (e) {
+                var tombol = e.target.closest('[data-salin]');
+                if (!tombol) { return; }
+                e.preventDefault();
+                var teks = tombol.getAttribute('data-salin');
+                salin(teks).then(function (ok) {
+                    umpanBalik(tombol, ok);
+                    if (!ok && kotakManual && teksManual) {
+                        teksManual.value = teks;
+                        kotakManual.hidden = false;
+                        teksManual.focus();
+                        teksManual.select();
+                    } else if (ok && kotakManual) {
+                        kotakManual.hidden = true;
+                    }
+                });
+            });
+        })();
+    </script>
 @endsection
