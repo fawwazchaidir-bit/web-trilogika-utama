@@ -628,3 +628,66 @@
 
     </main>
 @endsection
+
+@section('script')
+    <script>
+        // Tombol "Pilih Jadwal & Daftar" dan menu Informasi/Kurikulum/Jadwal menggulir ke section di halaman ini.
+        // Gambar konten memakai loading="lazy" tanpa ukuran, jadi baru dimuat saat halaman sedang menggulir dan
+        // mendorong section tujuan ke bawah (jadwal tidak tercapai). Solusinya: muat semua gambar di atas tujuan
+        // lebih dulu, gulir, lalu luruskan lagi posisi setiap kali ada gambar yang selesai dimuat.
+        (function () {
+            var BATAS_MS = 8000;
+
+            function gulirKe(target, perilaku) {
+                target.scrollIntoView({ behavior: perilaku, block: 'start' });
+            }
+
+            function gambarTertunda(target) {
+                return Array.prototype.filter.call(document.querySelectorAll('main img'), function (img) {
+                    // Hanya gambar yang posisinya di atas tujuan yang bisa menggeser tujuan.
+                    var sebelumTujuan = img.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING;
+                    return sebelumTujuan && !img.complete;
+                });
+            }
+
+            function menujuSection(target) {
+                var tertunda = gambarTertunda(target);
+                tertunda.forEach(function (img) { img.loading = 'eager'; });
+
+                gulirKe(target, 'smooth');
+                if (tertunda.length === 0) return;
+
+                var dibatalkan = false;
+                var batalkan = function () { dibatalkan = true; lepas(); };
+                var acara = ['wheel', 'touchstart', 'keydown', 'mousedown'];
+                function lepas() {
+                    acara.forEach(function (nama) { window.removeEventListener(nama, batalkan); });
+                }
+                // Pengunjung menggulir sendiri: jangan dipaksa kembali ke tujuan.
+                acara.forEach(function (nama) { window.addEventListener(nama, batalkan, { passive: true, once: true }); });
+                setTimeout(lepas, BATAS_MS);
+
+                var mulai = Date.now();
+                tertunda.forEach(function (img) {
+                    var luruskan = function () {
+                        if (!dibatalkan && Date.now() - mulai < BATAS_MS) gulirKe(target, 'auto');
+                    };
+                    img.addEventListener('load', luruskan, { once: true });
+                    img.addEventListener('error', luruskan, { once: true });
+                });
+            }
+
+            document.addEventListener('click', function (e) {
+                var tautan = e.target.closest('a[href^="#"]');
+                if (!tautan) return;
+                var id = tautan.getAttribute('href').slice(1);
+                var target = id ? document.getElementById(id) : null;
+                if (!target || !target.closest('main')) return;
+
+                e.preventDefault();
+                if (history.pushState) history.pushState(null, '', '#' + id);
+                menujuSection(target);
+            });
+        })();
+    </script>
+@endsection
