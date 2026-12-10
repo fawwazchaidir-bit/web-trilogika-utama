@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Cache;
  * POST /api/lms/certificates.
  */
 beforeEach(function () {
-    config(['services.apl.api_key' => 'kunci-lms-uji']);
+    config(['services.lms.incoming_api_key' => 'kunci-lms-uji']);
 
     // Gambar QR memerlukan ekstensi imagick yang tidak ada di lingkungan tes; yang diuji di sini
     // adalah alur API, jadi pembuatan file QR diganti path tiruan.
