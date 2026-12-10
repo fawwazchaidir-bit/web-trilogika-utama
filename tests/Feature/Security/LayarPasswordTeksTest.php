@@ -207,17 +207,71 @@ test('tidak ada controller yang membalas JSON berisi kunci password atau menempe
     expect($pelanggar)->toBe([]);
 });
 
-test('komponen password-input: nilai hanya dirender lewat prop secret, tetap tersamar dan read-only', function () {
-    $html = Blade::render('<x-password-input variant="bootstrap" id="cred" :secret="$s" autocomplete="off" />', ['s' => 'Rahasia-Lms-1']);
+test('komponen password-input: nilai password tidak pernah dirender ke HTML, apa pun atribut yang dikirim', function () {
+    // Tidak ada prop untuk menampilkan nilai: value dan secret (bekas prop kredensial LMS) dibuang, tidak jatuh ke atribut.
+    $html = Blade::render('<x-password-input variant="bootstrap" id="cred" value="Bocor-1" :secret="$s" autocomplete="off" />', ['s' => 'Rahasia-Lms-1']);
 
     expect($html)->toMatch('/<input type="password"[^>]*id="cred"/')
-        ->and($html)->toMatch('/<input[^>]*value="Rahasia-Lms-1"/')
-        ->and($html)->toMatch('/<input[^>]*\breadonly\b/')
         ->and($html)->toContain('data-password-toggle')
+        ->and($html)->not->toContain('Bocor-1')
+        ->and($html)->not->toContain('Rahasia-Lms-1')
+        ->and($html)->not->toContain('value=')
+        ->and($html)->not->toContain('secret=')
+        ->and($html)->not->toMatch('/<input[^>]*\breadonly\b/')
         ->and($html)->not->toContain('type="text"');
 
-    // Tanpa secret: tidak ada atribut value sama sekali (perilaku lama tetap)
+    // Tanpa atribut itu pun tidak ada atribut value sama sekali (perilaku lama tetap)
     expect(Blade::render('<x-password-input id="p" name="p" value="Bocor" />'))->not->toContain('value=');
+});
+
+/**
+ * Pola yang menangkap pemakaian sesi/flash berkunci "credentials" (bekas kunci flash kredensial LMS): session('credentials'),
+ * session(['credentials' => ...]), session()->get|flash|put|has|pull('credentials'), Session::flash('credentials', ...),
+ * ->with('credentials', ...) dan ->with(['credentials' => ...]). Tidak menyentuh $event->credentials milik Laravel.
+ */
+const POLA_SESI_KREDENSIAL = '/(?:\bsession\s*\(|\bSession::\w+\s*\(|\bsession\s*\(\s*\)\s*->\s*\w+\s*\(|->\s*(?:with|flash)\s*\()\s*\[?\s*[\'"]credentials[\'"]/i';
+
+test('pola penjaga sesi credentials menangkap bentuk berbahaya dan tidak menangkap pemakaian sah', function (string $cuplikan, bool $cocok) {
+    expect(preg_match(POLA_SESI_KREDENSIAL, $cuplikan))->toBe($cocok ? 1 : 0);
+})->with([
+    'view: data_get(session) di <code>' => ["<code>{{ data_get(session('credentials'), 'password') }}</code>", true],
+    'view: value input password' => ['<input type="password" value="{{ data_get(session(\'credentials\'),\'password\') }}">', true],
+    'view: @if session ber-kutip ganda' => ['@if (session("credentials"))', true],
+    'view: indeks langsung' => ["{{ session('credentials')['password'] }}", true],
+    'controller: ->with' => ["return back()->with('credentials', \$kredensial);", true],
+    'controller: ->with larik' => ["return back()->with(['credentials' => \$kredensial]);", true],
+    'controller: flash lewat helper' => ["session()->flash('credentials', \$kredensial);", true],
+    'controller: put lewat request' => ["\$request->session()->put('credentials', \$x);", true],
+    'controller: session larik' => ["session(['credentials' => \$x]);", true],
+    'controller: fasad Session' => ['Session::flash("credentials", $x);', true],
+    'event Laravel $event->credentials' => ["'email' => \$event->credentials['email'] ?? ''", false],
+    'komentar biasa' => ["Attempt to authenticate the request's credentials.", false],
+    'kunci sesi lain' => ["session('success')", false],
+    'with kunci lain' => ["back()->with('success', 'ok')", false],
+]);
+
+test('tidak ada view, kode app, atau route yang membaca atau mem-flash kunci sesi "credentials" (layar password LMS tidak bisa masuk lewat sesi)', function () {
+    $pelanggar = [];
+
+    foreach (semuaView() as $path => $isi) {
+        if (preg_match(POLA_SESI_KREDENSIAL, $isi, $m)) {
+            $pelanggar[] = 'views/'.$path.' => '.$m[0];
+        }
+    }
+
+    foreach ([app_path(), base_path('routes')] as $akar) {
+        foreach (File::allFiles($akar) as $berkas) {
+            if (! str_ends_with($berkas->getFilename(), '.php')) {
+                continue;
+            }
+
+            if (preg_match(POLA_SESI_KREDENSIAL, File::get($berkas->getPathname()), $m)) {
+                $pelanggar[] = str_replace('\\', '/', substr($berkas->getPathname(), strlen(base_path()) + 1)).' => '.$m[0];
+            }
+        }
+    }
+
+    expect($pelanggar)->toBe([], 'Kredensial LMS tidak lagi dibaca website; jangan menaruh/membaca kunci sesi "credentials".');
 });
 
 // ---- promosi pendaftar menjadi alumni ---------------------------------------------------------------------------
