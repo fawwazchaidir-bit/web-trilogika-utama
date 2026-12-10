@@ -79,6 +79,13 @@ const cek = (kondisi, pesan) => { if (!kondisi) gagal.push(pesan); };
         let rekam = await page.evaluate(() => window.__disalin);
         cek(rekam[0][0] === 'api' && rekam[0][1] === harapan.url, 'tombol Copy kartu harus menyalin alamat login lewat API clipboard: ' + JSON.stringify(rekam));
         await tunggu(() => document.querySelector('button[data-salin] [data-salin-label]').textContent === 'Tersalin!');
+        // Aksesibilitas: hasil salin diumumkan lewat live region, dan nama aksesibel tombol kartu jelas (memuat teks tampak "Copy")
+        cek((await page.evaluate(() => document.getElementById('salin-status').textContent)) === 'Tersalin!', 'live region #salin-status harus memuat "Tersalin!" setelah salin berhasil');
+        cek(await page.evaluate(() => { const r = document.getElementById('salin-status'); return r.getAttribute('role') === 'status' && r.getAttribute('aria-live') === 'polite'; }), '#salin-status harus role=status aria-live=polite');
+        cek((await kartuTombol.getAttribute('aria-label')) === 'Copy alamat login LMS', 'tombol kartu harus punya aria-label "Copy alamat login LMS"');
+        cek((await page.locator('button[data-salin] i.bi-clipboard:not([aria-hidden="true"])').count()) === 0, 'ikon tombol salin harus aria-hidden');
+        // Label dan status kembali kosong setelah umpan balik (supaya hasil berikutnya dengan teks sama tetap diumumkan)
+        await tunggu(() => document.getElementById('salin-status').textContent === '');
 
         await tombolPesan.first().click();
         await tunggu(() => window.__disalin.length === 2);
@@ -104,6 +111,7 @@ const cek = (kondisi, pesan) => { if (!kondisi) gagal.push(pesan); };
         }));
         cek(manual.nilai === pesanBaris[0], 'kotak salin manual harus berisi pesan peserta');
         cek(manual.label.includes('Gagal menyalin'), 'tombol harus memberi tahu bahwa salin gagal');
+        cek((await page.evaluate(() => document.getElementById('salin-status').textContent)) === 'Gagal menyalin', 'live region #salin-status harus mengumumkan "Gagal menyalin"');
 
         // 6. Tombol konfirmasi tidak bisa disusupi nama/email berisi kutip dan kode JS (T-5)
         const dialog = [];

@@ -18,14 +18,18 @@
             {{-- Alamat login LMS untuk peserta. Password tidak pernah ditampilkan di sini: LMS mengirim sendiri email "Atur password". --}}
             <div class="alert alert-light-info d-flex flex-wrap align-items-center justify-content-between gap-2" role="note">
                 <div>
-                    <i class="bi bi-box-arrow-in-right me-1"></i>
+                    <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>
                     Alamat login LMS untuk peserta: <code>{{ $lmsLoginUrl }}</code>
                 </div>
-                <button type="button" class="btn btn-sm btn-outline-primary" data-salin="{{ $lmsLoginUrl }}">
-                    <i class="bi bi-clipboard"></i> <span data-salin-label>Copy</span>
+                {{-- aria-label memuat teks yang tampak ("Copy") dan menyebut apa yang disalin; hasilnya diumumkan lewat #salin-status. --}}
+                <button type="button" class="btn btn-sm btn-outline-primary" data-salin="{{ $lmsLoginUrl }}" aria-label="Copy alamat login LMS">
+                    <i class="bi bi-clipboard" aria-hidden="true"></i> <span data-salin-label>Copy</span>
                 </button>
             </div>
         @endif
+
+        {{-- Pembaca layar: hasil salin ("Tersalin!" atau "Gagal menyalin") diumumkan di sini; label tombol saja tidak diumumkan. --}}
+        <div id="salin-status" class="visually-hidden" role="status" aria-live="polite"></div>
 
         {{-- Tempat teks tampil bila peramban menolak menyalin otomatis (mis. halaman bukan HTTPS): pilih lalu salin manual. --}}
         <div id="salin-manual" class="mb-3" hidden>
@@ -90,7 +94,7 @@
                                         {{-- Pesan siap kirim ke peserta, TANPA password; dibangun di server, nilainya di-escape sebagai atribut data. --}}
                                         <button type="button" class="btn btn-sm btn-outline-primary"
                                             data-salin="{{ \App\Services\LmsService::pesanUntukPeserta((string) $payment->nama, (string) $payment->email, $lmsLoginUrl) }}">
-                                            <i class="bi bi-clipboard"></i> <span data-salin-label>Copy Pesan untuk Peserta</span>
+                                            <i class="bi bi-clipboard" aria-hidden="true"></i> <span data-salin-label>Copy Pesan untuk Peserta</span>
                                         </button>
                                     @endif
                                 </div>
@@ -121,6 +125,7 @@
         (function () {
             var kotakManual = document.getElementById('salin-manual');
             var teksManual = document.getElementById('salin-manual-teks');
+            var statusSalin = document.getElementById('salin-status');
 
             // Cadangan untuk peramban/konteks tanpa navigator.clipboard (mis. halaman bukan HTTPS): textarea sementara + execCommand.
             function salinLewatTextarea(teks) {
@@ -152,10 +157,13 @@
                 if (!label) { return; }
                 if (tombol.dataset.labelAwal === undefined) { tombol.dataset.labelAwal = label.textContent; }
                 label.textContent = ok ? 'Tersalin!' : 'Gagal menyalin';
+                if (statusSalin) { statusSalin.textContent = label.textContent; }
                 tombol.classList.toggle('btn-success', ok);
                 tombol.classList.toggle('btn-danger', !ok);
                 setTimeout(function () {
                     label.textContent = tombol.dataset.labelAwal;
+                    // Dikosongkan supaya hasil salin berikutnya dengan teks sama tetap diumumkan.
+                    if (statusSalin) { statusSalin.textContent = ''; }
                     tombol.classList.remove('btn-success', 'btn-danger');
                 }, 2000);
             }

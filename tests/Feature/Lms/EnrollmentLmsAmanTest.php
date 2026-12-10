@@ -10,6 +10,7 @@ use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Js;
@@ -447,6 +448,35 @@ test('XSS: nama berisi tanda kutip ganda dan tag HTML tidak membuka atribut baru
         ->toContain('data-salin="Halo x&quot; onfocus=&quot;alert(3)&quot; autofocus=&quot;&lt;img src=x onerror=alert(4)&gt;, akun LMS');
 });
 
+const POLA_CONFIRM_BLADE_MENTAH = '/confirm\(\s*(?:\'[^\']*|"[^"]*)\{(?:\{|!!)/';
+
+test('pola penjaga confirm menangkap {{ }} di dalam string JS dan tidak menangkap @js', function (string $cuplikan, bool $cocok) {
+    expect(preg_match(POLA_CONFIRM_BLADE_MENTAH, $cuplikan))->toBe($cocok ? 1 : 0);
+})->with([
+    'kutip tunggal' => ["onclick=\"return confirm('Enroll {{ \$payment->nama }} ke LMS?')\"", true],
+    'kutip tunggal, ekspresi di tengah kalimat panjang' => ["onsubmit=\"return confirm('Tandai batal (lebih dari {{ \$jamAktif }} jam)?');\"", true],
+    'kutip ganda' => ['onclick=\'return confirm("Hapus {{ $x }}?")\'', true],
+    'tanpa escape {!! !!}' => ["onclick=\"return confirm('Hapus {!! \$x !!}?')\"", true],
+    'literal @js' => ["onclick=\"return confirm(@js('Enroll '.\$payment->nama.' ke LMS?'))\"", false],
+    'teks tetap' => ["onclick=\"return confirm('Hapus data ini?')\"", false],
+]);
+
+test('tidak ada view mana pun yang menyisipkan {{ }} ke string JS confirm(...) (pola XSS T-5, repo-wide)', function () {
+    $pelanggar = [];
+
+    foreach (File::allFiles(resource_path('views')) as $berkas) {
+        if (! str_ends_with($berkas->getFilename(), '.blade.php')) {
+            continue;
+        }
+
+        if (preg_match(POLA_CONFIRM_BLADE_MENTAH, File::get($berkas->getPathname()), $m)) {
+            $pelanggar[] = str_replace('\\', '/', substr($berkas->getPathname(), strlen(resource_path('views')) + 1)).' => '.substr($m[0], 0, 80);
+        }
+    }
+
+    expect($pelanggar)->toBe([], 'Pakai confirm(@js(...)) atau data-confirm="{{ }}", jangan {{ }} di dalam string JS: entity di atribut didekode peramban sebelum JS jalan.');
+});
+
 test('tidak ada tombol confirm yang menyisipkan nilai Blade ke dalam string JS tanpa @js', function () {
     $sumber = file_get_contents(resource_path('views/enrollment/index.blade.php'));
 
@@ -572,4 +602,66 @@ test('pesan LMS di log dipadatkan dan dibatasi panjangnya', function () {
     });
 
     expect(strlen($log))->toBeLessThan(400)->and($log)->not->toContain(str_repeat('B', 201));
+});
+
+// ---- 11. aksesibilitas tombol salin -----------------------------------------------------------------------------------
+
+/** XPath atas HTML halaman, untuk memeriksa atribut tanpa bergantung pada urutan atribut. */
+function lmsAmanXpath(string $html): DOMXPath
+{
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8"?>'.$html);
+    libxml_clear_errors();
+
+    return new DOMXPath($dom);
+}
+
+test('UI-1: tombol Copy kartu bernama jelas, ikon tombol salin disembunyikan dari pembaca layar, hasil salin diumumkan lewat live region', function () {
+    lmsAmanPesanan([], true);
+    $html = lmsAmanHalaman($this);
+    $xpath = lmsAmanXpath($html);
+
+    // Tombol kartu: nama aksesibel memuat teks yang tampak ("Copy", WCAG label-in-name) dan menyebut apa yang disalin
+    $kartu = $xpath->query('//button[@data-salin="https://lms.example.test/login"]');
+    expect($kartu)->toHaveCount(1)
+        ->and($kartu->item(0)->getAttribute('type'))->toBe('button')
+        ->and($kartu->item(0)->getAttribute('aria-label'))->toBe('Copy alamat login LMS');
+
+    // Ikon hiasan (kartu dan tombol per baris) tidak dibaca pembaca layar
+    $ikon = $xpath->query('//button[@data-salin]//i[contains(@class, "bi-clipboard")]');
+    expect($ikon)->toHaveCount(2);
+    foreach ($ikon as $i) {
+        expect($i->getAttribute('aria-hidden'))->toBe('true');
+    }
+    expect($xpath->query('//div[@role="note"]//i[contains(@class, "bi-box-arrow-in-right")]')->item(0)->getAttribute('aria-hidden'))->toBe('true');
+
+    // Satu live region sopan untuk semua tombol salin; kosong sampai ada hasil salin
+    $status = $xpath->query('//*[@id="salin-status"]');
+    expect($status)->toHaveCount(1)
+        ->and($status->item(0)->getAttribute('role'))->toBe('status')
+        ->and($status->item(0)->getAttribute('aria-live'))->toBe('polite')
+        ->and($status->item(0)->getAttribute('class'))->toContain('visually-hidden')
+        ->and(trim($status->item(0)->textContent))->toBe('')
+        ->and($html)->toContain("getElementById('salin-status')");
+});
+
+// ---- 12. jaring pengaman statis untuk skrip salin (tes Playwright dilewati di CI) -------------------------------------
+
+test('TES-1: skrip salin memuat penjaga API clipboard, cadangan execCommand, dan kotak salin manual', function () {
+    lmsAmanPesanan([], true);
+    $html = lmsAmanHalaman($this);
+
+    expect($html)
+        // API clipboard hanya dipakai bila ada dan konteksnya aman (HTTPS); selain itu jalur cadangan
+        ->toMatch('/navigator\.clipboard\s*&&\s*navigator\.clipboard\.writeText\s*&&\s*window\.isSecureContext/')
+        // Penolakan promise API clipboard pun jatuh ke cadangan
+        ->toMatch('/navigator\.clipboard\.writeText\(teks\)\.then\(.*?salinLewatTextarea\(teks\)/s')
+        ->toContain("document.execCommand('copy')")
+        // Teks dibaca dari atribut data yang sudah di-escape Blade, tidak pernah lewat innerHTML
+        ->toContain("tombol.getAttribute('data-salin')")
+        ->not->toContain('innerHTML')
+        // Kotak salin manual untuk peramban yang menolak semuanya
+        ->toContain('id="salin-manual"')
+        ->toContain('id="salin-manual-teks"');
 });
