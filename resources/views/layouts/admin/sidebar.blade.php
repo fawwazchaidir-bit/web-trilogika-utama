@@ -63,6 +63,7 @@
         <div class="sidebar-menu">
             <ul class="menu">
                 @role('guest')
+                @if (config('fitur.modul_apl'))
                 <li class="sidebar-title">Menu</li>
                 <li class="sidebar-item">
                     <a href="{{ route('apl-01.index') }}" class='sidebar-link'>
@@ -75,6 +76,7 @@
                         @endif
                     </a>
                 </li>
+                @endif
 
 
                 @endrole
@@ -216,9 +218,11 @@
                         <li class="submenu-item {{ request()->is('admin/user*') ? 'active' : '' }}">
                             <a href="{{ route('admin.user.index') }}">Daftar User</a>
                         </li>
+                        @if (config('fitur.modul_apl'))
                         <li class="submenu-item {{ request()->is('admin/data-sertifikasi*') ? 'active' : '' }}">
                             <a href="{{ route('admin.data-sertifikasi.index') }}">Sertifikasi</a>
                         </li>
+                        @endif
                     </ul>
                 </li>
                 @endrole
@@ -379,9 +383,11 @@
                         <li class="submenu-item {{ request()->is('admin/user*') ? 'active' : '' }}">
                             <a href="{{ route('admin.user.index') }}">Daftar User</a>
                         </li>
+                        @if (config('fitur.modul_apl'))
                         <li class="submenu-item {{ request()->is('admin/data-sertifikasi*') ? 'active' : '' }}">
                             <a href="{{ route('admin.data-sertifikasi.index') }}">Sertifikasi</a>
                         </li>
+                        @endif
                         <li class="submenu-item {{ request()->is('admin/activity-log*') ? 'active' : '' }}">
                             <a href="{{ route('admin.activity-log.index') }}">Log Aktivitas</a>
                         </li>

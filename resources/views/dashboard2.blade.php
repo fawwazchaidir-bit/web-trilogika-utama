@@ -111,6 +111,7 @@
                     @endrole
                     --}}
                     @role('admin')
+                    @if (config('fitur.modul_apl'))
                     <div class="col-6 col-lg-4">
                         <a href="{{ route('admin.data-sertifikasi.index') }}">
                             <div class="card">
@@ -131,6 +132,7 @@
                             </div>
                         </a>
                     </div>
+                    @endif
                     @endrole
                   
                 </div>

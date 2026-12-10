@@ -19,6 +19,8 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- Kode alur APL masih ada; dinyalakan di test supaya test lamanya tetap melindunginya. -->
+        <env name="MODUL_APL_AKTIF" value="true"/>
         <env name="META_PIXEL_ENABLED" value="false"/>
         <env name="META_PIXEL_ID" value=""/>
         <env name="META_PIXEL_ALLOW_NON_PRODUCTION" value="true"/>

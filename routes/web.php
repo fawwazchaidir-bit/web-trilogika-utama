@@ -112,22 +112,25 @@ Route::middleware(['noindex', 'auth', 'auth.session'])->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
-    Route::get('/apl-01', [GuestController::class, 'index'])->name('apl-01.index');
-    Route::get('/from-app', [GuestController::class, 'formApp'])->name('form.app');
-    Route::post('/form-app', [GuestController::class, 'formAppStore'])->name('form.app.store');
-    Route::patch('/form-app', [GuestController::class, 'formAppUpdate'])->name('form.app.update');
+    // Alur APL: dimatikan secara default, aplikasi LSP sumber kebenarannya (config/fitur.php).
+    Route::middleware('modul.apl')->group(function () {
+        Route::get('/apl-01', [GuestController::class, 'index'])->name('apl-01.index');
+        Route::get('/from-app', [GuestController::class, 'formApp'])->name('form.app');
+        Route::post('/form-app', [GuestController::class, 'formAppStore'])->name('form.app.store');
+        Route::patch('/form-app', [GuestController::class, 'formAppUpdate'])->name('form.app.update');
 
-    Route::get('/bukti-persyaratan', [GuestController::class, 'buktiPersyaratan'])->name('bukti.persyaratan');
-    Route::post('/bukti-persyaratan', [GuestController::class, 'buktiPersyaratanStore'])->name('bukti.persyaratan.store');
-    Route::patch('/bukti-persyaratan', [GuestController::class, 'buktiPersyaratanUpdate'])->name('bukti.persyaratan.update');
+        Route::get('/bukti-persyaratan', [GuestController::class, 'buktiPersyaratan'])->name('bukti.persyaratan');
+        Route::post('/bukti-persyaratan', [GuestController::class, 'buktiPersyaratanStore'])->name('bukti.persyaratan.store');
+        Route::patch('/bukti-persyaratan', [GuestController::class, 'buktiPersyaratanUpdate'])->name('bukti.persyaratan.update');
 
-    Route::get('/daftar-sertifikasi', [GuestController::class, 'allSertifikasi'])->name('all.sertifikasi');
-    Route::get('/show-sertifikasi/{id}', [GuestController::class, 'showSertifikasi'])->name('show.sertifikasi');
-    Route::post('/daftar-sertifikasi', [GuestController::class, 'daftarSertifikasi'])->name('daftar.sertifikasi');
+        Route::get('/daftar-sertifikasi', [GuestController::class, 'allSertifikasi'])->name('all.sertifikasi');
+        Route::get('/show-sertifikasi/{id}', [GuestController::class, 'showSertifikasi'])->name('show.sertifikasi');
+        Route::post('/daftar-sertifikasi', [GuestController::class, 'daftarSertifikasi'])->name('daftar.sertifikasi');
 
-    Route::post('/regence', [IndoRegionController::class, 'getRegencies'])->name('get_regencies');
-    Route::post('/district', [IndoRegionController::class, 'getDistricts'])->name('get_districts');
-    Route::post('/village', [IndoRegionController::class, 'getVillages'])->name('get_villages');
+        Route::post('/regence', [IndoRegionController::class, 'getRegencies'])->name('get_regencies');
+        Route::post('/district', [IndoRegionController::class, 'getDistricts'])->name('get_districts');
+        Route::post('/village', [IndoRegionController::class, 'getVillages'])->name('get_villages');
+    });
 });
 
 /*
@@ -189,9 +192,12 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
     Route::resource('schema', SchemaController::class);
     // END SCHEMA
 
-    Route::resource('data-sertifikasi', DataSertifikasiController::class);
-    Route::patch('update_status_sertifikasi', [DataSertifikasiController::class, 'updateStatus'])->name('data-sertifikasi.update-status');
-    Route::get('downloadPdf/{id}', [DataSertifikasiController::class, 'downloadPdf'])->name('data-sertifikasi.pdf');
+    // Bagian admin dari alur APL (lihat config/fitur.php). Skema dan Unit Kompetensi tetap aktif.
+    Route::middleware('modul.apl')->group(function () {
+        Route::resource('data-sertifikasi', DataSertifikasiController::class);
+        Route::patch('update_status_sertifikasi', [DataSertifikasiController::class, 'updateStatus'])->name('data-sertifikasi.update-status');
+        Route::get('downloadPdf/{id}', [DataSertifikasiController::class, 'downloadPdf'])->name('data-sertifikasi.pdf');
+    });
 
     Route::get('unit-kompetensi/{schemaId}', [UnitKompetensiController::class, 'index'])->name('unit-kompetensi.index');
     Route::resource('unit-kompetensi', UnitKompetensiController::class)->except('index');
