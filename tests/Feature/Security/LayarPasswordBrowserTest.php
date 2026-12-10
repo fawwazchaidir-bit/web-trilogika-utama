@@ -48,7 +48,7 @@ test('halaman enrollment nyata: kredensial dari LMS tidak pernah tampil di peram
     $admin = User::factory()->create();
     $admin->assignRole('super-admin');
 
-    config(['services.lms.url' => 'https://lms.example.test/api', 'services.lms.api_key' => 'kunci-uji']);
+    config(['services.lms.url' => 'https://lms.example.test/api', 'services.lms.api_key' => 'kunci-uji', 'services.lms.login_url' => null]);
     // LMS lama yang masih mengirim password awal dalam teks polos
     Http::fake(['lms.example.test/*' => Http::response([
         'credentials' => ['email' => 'peserta@example.test', 'password' => 'RahasiaLms-7788'],
@@ -80,7 +80,7 @@ test('halaman enrollment nyata: kredensial dari LMS tidak pernah tampil di peram
         ->post(route('admin.enrollment.store'), ['payment_id' => $diEnroll->id])->assertOk()->getContent();
 
     $proses = jalankanPemeriksaanLayar('lms', $html, 'RahasiaLms-7788', [
-        'url' => 'https://lms.example.test',
+        'url' => 'https://lms.example.test/login',
         'jumlahEnrolled' => 2,
         'namaXss' => $namaXss,
         'namaKutip' => $namaKutip,

@@ -8,10 +8,10 @@ use Spatie\Permission\Models\Role;
 /**
  * R16 (LMS): permintaan ke LMS harus punya timeout 15 detik (klik enroll admin tidak menggantung),
  * dan alamat login di halaman enrollment (kartu info dan pesan "Copy Pesan untuk Peserta") harus menunjuk ke halaman
- * login LMS, bukan config('app.url').
+ * login LMS (/login), bukan config('app.url').
  */
 beforeEach(function () {
-    config(['services.lms.url' => 'https://lms.example.test/api/v1', 'services.lms.api_key' => 'kunci-uji']);
+    config(['services.lms.url' => 'https://lms.example.test/api/v1', 'services.lms.api_key' => 'kunci-uji', 'services.lms.login_url' => null]);
 });
 
 /** Catat opsi `timeout` yang dipakai tiap permintaan HTTP ke LMS. */
@@ -51,18 +51,29 @@ test('R16: getCourses ke LMS memakai timeout 15 detik', function () {
     expect($timeouts)->toBe([15]);
 });
 
-test('R16: URL login LMS diturunkan dari asal LMS_API_URL', function (?string $apiUrl, ?string $diharapkan) {
-    config(['services.lms.url' => $apiUrl]);
+test('R16: URL login LMS = {asal LMS_API_URL}/login, atau LMS_LOGIN_URL bila terisi dan berupa URL', function (?string $apiUrl, ?string $loginUrl, ?string $diharapkan) {
+    config(['services.lms.url' => $apiUrl, 'services.lms.login_url' => $loginUrl]);
 
     expect((new LmsService)->loginUrl())->toBe($diharapkan);
+
+    // Semua hasil non-null adalah halaman login, bukan asal domain (landing page LMS)
+    if ($diharapkan !== null && $loginUrl === null) {
+        expect($diharapkan)->toEndWith('/login');
+    }
 })->with([
-    'dengan path api' => ['https://lms.example.test/api/v1', 'https://lms.example.test'],
-    'dengan garis miring akhir' => ['https://lms.example.test/api/v1/', 'https://lms.example.test'],
-    'tanpa path' => ['https://lms.example.test', 'https://lms.example.test'],
-    'dengan port' => ['http://localhost:8001/api', 'http://localhost:8001'],
-    'kosong' => ['', null],
-    'null' => [null, null],
-    'bukan URL' => ['lms-saja', null],
+    'dengan path api' => ['https://lms.example.test/api/v1', null, 'https://lms.example.test/login'],
+    'dengan garis miring akhir' => ['https://lms.example.test/api/v1/', null, 'https://lms.example.test/login'],
+    'tanpa path' => ['https://lms.example.test', null, 'https://lms.example.test/login'],
+    'dengan port' => ['http://localhost:8001/api', null, 'http://localhost:8001/login'],
+    'kosong' => ['', null, null],
+    'null' => [null, null, null],
+    'bukan URL' => ['lms-saja', null, null],
+    'LMS_LOGIN_URL terisi dipakai apa adanya' => ['https://lms.example.test/api/v1', 'https://belajar.example.test/masuk', 'https://belajar.example.test/masuk'],
+    'LMS_LOGIN_URL terisi, garis miring akhir dibuang' => ['https://lms.example.test/api/v1', 'https://belajar.example.test/masuk/', 'https://belajar.example.test/masuk'],
+    'LMS_LOGIN_URL terisi walau LMS_API_URL kosong' => [null, 'https://belajar.example.test/login', 'https://belajar.example.test/login'],
+    'LMS_LOGIN_URL berisi teks bukan URL jatuh ke turunan' => ['https://lms.example.test/api/v1', 'bukan url', 'https://lms.example.test/login'],
+    'LMS_LOGIN_URL tanpa skema jatuh ke turunan' => ['https://lms.example.test/api/v1', 'belajar.example.test/login', 'https://lms.example.test/login'],
+    'LMS_LOGIN_URL kosong jatuh ke turunan' => ['https://lms.example.test/api/v1', '', 'https://lms.example.test/login'],
 ]);
 
 function r16AdminHalamanEnrollment(): User
@@ -84,7 +95,7 @@ test('R16: kartu alamat login di halaman enrollment memakai URL login LMS, bukan
         ->assertOk();
 
     $res->assertSee('Alamat login LMS untuk peserta', false);
-    $res->assertSee('<code>https://lms.example.test</code>', false);
+    $res->assertSee('https://lms.example.test/login', false);
     $res->assertDontSee('web-utama.example.test', false);
     $res->assertDontSee('Copy Semua', false);
 });

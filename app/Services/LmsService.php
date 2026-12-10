@@ -46,19 +46,32 @@ class LmsService
     }
 
     /**
-     * Alamat LMS untuk dibagikan ke pengguna sebagai tempat login: asal (skema, host, port) dari
-     * LMS_API_URL, mis. https://lms.example.com/api/v1 menjadi https://lms.example.com.
-     * Null bila URL LMS belum diisi atau tidak valid.
+     * Alamat halaman login LMS untuk dibagikan ke peserta (kartu info dan pesan "Copy Pesan untuk Peserta").
+     *
+     * Urutan: (1) LMS_LOGIN_URL bila terisi dan berupa URL http/https yang punya host, dipakai apa adanya (tanpa
+     * garis miring akhir); (2) selain itu diturunkan dari LMS_API_URL menjadi {skema}://{host}[:port]/login, karena
+     * halaman "/" LMS adalah landing page dan login ada di "/login". Nilai yang tidak lolos (kosong, tanpa skema atau
+     * host, skema selain http/https seperti javascript:, berisi spasi/karakter kontrol/kutip, atau memuat user:password@)
+     * dianggap kosong. Null bila keduanya kosong atau tidak valid.
      */
     public function loginUrl(): ?string
     {
-        $bagian = parse_url($this->baseUrl);
+        $diatur = $this->bagianUrlHttp(config('services.lms.login_url'));
 
-        if (empty($bagian['scheme']) || empty($bagian['host'])) {
+        if ($diatur !== null) {
+            // Garis miring akhir dibuang hanya bila URL tidak punya query/fragment (supaya "?next=/" tidak rusak)
+            $url = trim((string) config('services.lms.login_url'));
+
+            return preg_match('/[?#]/', $url) ? $url : rtrim($url, '/');
+        }
+
+        $asal = $this->bagianUrlHttp($this->baseUrl);
+
+        if ($asal === null) {
             return null;
         }
 
-        return $bagian['scheme'].'://'.$bagian['host'].(isset($bagian['port']) ? ':'.$bagian['port'] : '');
+        return $asal['scheme'].'://'.$asal['host'].(isset($asal['port']) ? ':'.$asal['port'] : '').'/login';
     }
 
     /**
@@ -260,5 +273,44 @@ class LmsService
         $label = 'LMS Service'.($konteks !== '' ? ' '.$konteks : '').' Exception: '.get_class($e);
 
         Log::error($e instanceof ConnectionException ? $label.': '.Str::limit($e->getMessage(), 300) : $label);
+    }
+
+    /**
+     * URL http/https yang valid (tanpa spasi, karakter kontrol, kutip, atau user:password@, dengan host), dipecah lewat
+     * parse_url; null bila tidak memenuhi. Skema dikembalikan huruf kecil.
+     *
+     * @return array{scheme: string, host: string, port?: int}|null
+     */
+    protected function bagianUrlHttp(mixed $url): ?array
+    {
+        if (! is_string($url)) {
+            return null;
+        }
+
+        $url = trim($url);
+
+        if ($url === '' || preg_match('/[\s\p{C}"\'<>\\\\`]/u', $url)) {
+            return null;
+        }
+
+        $bagian = parse_url($url);
+
+        if (! is_array($bagian) || isset($bagian['user']) || isset($bagian['pass'])) {
+            return null;
+        }
+
+        $skema = strtolower((string) ($bagian['scheme'] ?? ''));
+
+        if (! in_array($skema, ['http', 'https'], true) || empty($bagian['host'])) {
+            return null;
+        }
+
+        $hasil = ['scheme' => $skema, 'host' => $bagian['host']];
+
+        if (isset($bagian['port'])) {
+            $hasil['port'] = $bagian['port'];
+        }
+
+        return $hasil;
     }
 }
