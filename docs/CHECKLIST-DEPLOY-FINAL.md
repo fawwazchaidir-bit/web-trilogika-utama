@@ -366,5 +366,6 @@ Langkah deploy:
 Catatan:
 
 - Bila Tim LMS belum men-deploy perubahan kontrak (field `data.is_new_user` dan `retry_after`), website tetap berfungsi: pesan sukses enroll menjadi *… berhasil didaftarkan ke LMS* dan pesan 429 memakai *beberapa menit*.
+- Teks *Copy Pesan untuk Peserta* memuat **nama yang diisi bebas oleh pendaftar** di form publik. Baris spasi dan baris baru sudah dipadatkan sehingga tidak bisa menyisipkan baris palsu, tetapi isi nama tetap ikut. Baca pesan sebelum mengirimnya: bila nama berisi tautan atau ajakan klik, jangan kirim apa adanya (ganti nama di pesan, atau hubungi developer).
 - Tombol *Copy* memakai API clipboard peramban; pada halaman yang bukan HTTPS (atau peramban yang menolaknya) teks dipilih lewat kotak di atas tabel supaya bisa disalin manual dengan Ctrl+C.
 - Akun peserta lama yang password awalnya pernah tampil (L-6) ditangani Tim LMS setelah persetujuan CEO; tidak termasuk PR ini. Aktivasi secret webhook (T-1) juga di luar PR ini.
