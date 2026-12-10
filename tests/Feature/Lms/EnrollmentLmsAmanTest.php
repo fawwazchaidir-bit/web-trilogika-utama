@@ -160,6 +160,21 @@ test('LmsService membuang credentials/password di kedalaman mana pun dan menyisa
     }
 })->with([0, 1, 3, 6, 15, 40]);
 
+test('SEC-2: LmsService juga membuang kunci pembawa rahasia lain (pwd, pass, secret, token, kata_sandi, api_key)', function (string $kunci) {
+    lmsAmanFake(['data' => ['is_new_user' => true, $kunci => LMS_AMAN_RAHASIA, 'bersarang' => [[$kunci => LMS_AMAN_RAHASIA, 'id' => 7]]], $kunci => LMS_AMAN_RAHASIA, 'aman' => 'tetap-ada']);
+
+    foreach ([
+        (new LmsService)->enrollUser(['name' => 'A', 'email' => 'a@example.test', 'lms_course_id' => 1]),
+        (new LmsService)->resetPassword('a@example.test'),
+    ] as $hasil) {
+        expect($hasil['success'])->toBeTrue()
+            ->and(json_encode($hasil))->not->toContain(LMS_AMAN_RAHASIA)
+            ->and($hasil['data']['aman'])->toBe('tetap-ada')
+            ->and($hasil['data']['data']['is_new_user'])->toBeTrue()
+            ->and($hasil['data']['data']['bersarang'][0]['id'])->toBe(7);
+    }
+})->with(['pwd', 'pass', 'Pass', 'secret', 'client_secret', 'token', 'access_token', 'kata_sandi', 'sandi', 'api_key', 'api-key', 'apiKey']);
+
 // ---- 2. is_new_user menentukan pesan sukses --------------------------------------------------------------------------
 
 test('pesan sukses enroll mengikuti is_new_user', function (mixed $respons, string $pesan) {
@@ -260,16 +275,30 @@ test('pesan 422 yang berisi <script> tampil sebagai teks, bukan tag', function (
     expect(lmsAmanHalaman($this))->not->toContain('<script>alert(document.cookie)</script>');
 });
 
-test('pesan 422 dari LMS dipotong 200 karakter', function () {
+test('pesan 422 dari LMS dipotong 200 karakter (termasuk penanda "..."), di service maupun di layar admin', function () {
     lmsAmanFake(['message' => str_repeat('A', 500)], 422);
     $pesanan = lmsAmanPesanan();
+
+    // Satu-satunya pemotongan ada di LmsService; controller hanya meneruskan nilainya.
+    $lms = (new LmsService)->enrollUser(['name' => 'A', 'email' => 'a@example.test', 'lms_course_id' => 1]);
+    expect(mb_strlen($lms['lms_message']))->toBe(200);
 
     lmsAmanEnroll($this, $pesanan);
     $pesan = (string) session('error');
 
-    expect(str_starts_with($pesan, str_repeat('A', 200)))->toBeTrue()
-        ->and($pesan)->not->toContain(str_repeat('A', 201))
-        ->and(mb_strlen($pesan))->toBeLessThanOrEqual(203);
+    expect($pesan)->toBe($lms['lms_message'])
+        ->and(str_starts_with($pesan, str_repeat('A', 197)))->toBeTrue()
+        ->and($pesan)->not->toContain(str_repeat('A', 198))
+        ->and($pesan)->toEndWith('...')
+        ->and(mb_strlen($pesan))->toBeLessThanOrEqual(200);
+});
+
+test('pesan 422 yang pas 200 karakter atau kurang tidak dipotong', function () {
+    foreach ([str_repeat('A', 200), 'Email tidak dikenali.'] as $pesan) {
+        lmsAmanFake(['message' => $pesan], 422);
+
+        expect((new LmsService)->resetPassword('a@example.test')['lms_message'])->toBe($pesan);
+    }
 });
 
 test('422 tanpa pesan yang layak memakai pesan cadangan', function (mixed $respons) {
@@ -466,16 +495,44 @@ test('reset_password_lms mencatat status LMS saat gagal, tanpa isi respons', fun
 
 // ---- 10. log aplikasi tidak memuat password --------------------------------------------------------------------------
 
-test('log gagal tidak memuat password: Log::spy hanya menerima status dan pesan LMS', function () {
+test('log gagal tidak memuat password: Log::spy hanya menerima status (dan pesan LMS hanya untuk 422)', function (int $kode, array $konteks) {
     Log::spy();
-    lmsAmanFake('{"message":"Gagal diproses","password":"Rahasia-123"}', 500);
+    lmsAmanFake('{"message":"Gagal diproses","password":"Rahasia-123"}', $kode);
     lmsAmanPesanan([], true);
 
     lmsAmanEnroll($this, lmsAmanPesanan(['nama' => 'Peserta Dua', 'email' => 'dua@example.test']));
     lmsAmanReset($this);
 
-    Log::shouldHaveReceived('error')->with('LMS Enrollment Failed', ['status' => 500, 'message' => 'Gagal diproses'])->once();
-    Log::shouldHaveReceived('error')->with('LMS Reset Password Failed', ['status' => 500, 'message' => 'Gagal diproses'])->once();
+    Log::shouldHaveReceived('error')->with('LMS Enrollment Failed', $konteks)->once();
+    Log::shouldHaveReceived('error')->with('LMS Reset Password Failed', $konteks)->once();
+})->with([
+    '500: hanya status' => [500, ['status' => 500]],
+    '422: status dan pesan LMS (pesan ini memang dilihat admin)' => [422, ['status' => 422, 'message' => 'Gagal diproses']],
+]);
+
+test('SEC-1: pesan LMS non-422 tidak masuk log, karena bisa menyisipkan data akun (password awal) atau galat SQL', function (int $kode) {
+    $pesan = 'Akun dibuat untuk a@example.test dengan password awal '.LMS_AMAN_RAHASIA.', email gagal terkirim';
+
+    $log = lmsAmanTangkapLog(function () use ($pesan, $kode) {
+        lmsAmanFake(['message' => $pesan], $kode);
+        (new LmsService)->enrollUser(['name' => 'A', 'email' => 'a@example.test', 'lms_course_id' => 1]);
+        (new LmsService)->resetPassword('a@example.test');
+    });
+
+    expect($log)->toContain('LMS Enrollment Failed')
+        ->toContain('LMS Reset Password Failed')
+        ->toContain('"status":'.$kode)
+        ->not->toContain(LMS_AMAN_RAHASIA)
+        ->not->toContain('"message"');
+})->with([401, 403, 404, 429, 500, 502, 503]);
+
+test('SEC-1: pesan 422 tetap dicatat di log (admin memang melihatnya), dipadatkan dan dibatasi panjangnya', function () {
+    $log = lmsAmanTangkapLog(function () {
+        lmsAmanFake(['message' => "Email peserta\n sudah dipakai akun lain."], 422);
+        (new LmsService)->enrollUser(['name' => 'A', 'email' => 'a@example.test', 'lms_course_id' => 1]);
+    });
+
+    expect($log)->toContain('"status":422')->toContain('"message":"Email peserta sudah dipakai akun lain."');
 });
 
 test('tidak ada log (semua level, semua jalur) yang memuat password dari respons gagal, respons sukses, atau exception', function () {
@@ -510,7 +567,7 @@ test('tidak ada log (semua level, semua jalur) yang memuat password dari respons
 
 test('pesan LMS di log dipadatkan dan dibatasi panjangnya', function () {
     $log = lmsAmanTangkapLog(function () {
-        lmsAmanFake(['message' => str_repeat('B', 5000)."\n\nbaris baru"], 500);
+        lmsAmanFake(['message' => str_repeat('B', 5000)."\n\nbaris baru"], 422);
         (new LmsService)->enrollUser(['name' => 'A', 'email' => 'a@example.test', 'lms_course_id' => 1]);
     });
 

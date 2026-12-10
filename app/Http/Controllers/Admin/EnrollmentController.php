@@ -7,13 +7,9 @@ use App\Models\PesanProgram;
 use App\Services\LmsService;
 use App\Support\AuditLog;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 
 class EnrollmentController extends Controller
 {
-    /** Batas panjang pesan dari LMS yang diteruskan ke admin. */
-    private const BATAS_PESAN_LMS = 200;
-
     /**
      * Display list of successful payments for LMS courses that need enrollment action.
      */
@@ -138,8 +134,9 @@ class EnrollmentController extends Controller
     }
 
     /**
-     * Pesan error untuk admin menurut kode status LMS. Teks dari LMS (422) dibatasi 200 karakter dan HANYA boleh
-     * dirender lewat {{ }}. Kode lain (5xx, timeout, konfigurasi, dst.) memakai pesan umum dari LmsService.
+     * Pesan error untuk admin menurut kode status LMS. Teks dari LMS (422) sudah dipadatkan dan dibatasi 200 karakter
+     * oleh LmsService (satu-satunya tempat pembatasan) dan HANYA boleh dirender lewat {{ }}. Kode lain (5xx, timeout,
+     * konfigurasi, dst.) memakai pesan umum dari LmsService.
      */
     private function pesanGagal(array $result, string $awalanUmum): string
     {
@@ -151,7 +148,7 @@ class EnrollmentController extends Controller
                 $pesanLms = $result['lms_message'] ?? null;
 
                 return is_string($pesanLms) && trim($pesanLms) !== ''
-                    ? Str::limit(trim($pesanLms), self::BATAS_PESAN_LMS)
+                    ? trim($pesanLms)
                     : 'Data ditolak LMS. Periksa email peserta.';
 
             default:

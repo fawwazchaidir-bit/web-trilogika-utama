@@ -14,10 +14,14 @@ class LmsService
      * Kunci respons LMS yang tidak pernah boleh dibaca, disimpan, atau ditampilkan (tanpa membedakan huruf, di
      * kedalaman mana pun): LMS lama (sebelum 27 Feb 2026) mengirim password awal dalam teks polos lewat `credentials`.
      * Dibuang di sini, satu pintu untuk semua pemanggil, sebagai lapis pertahanan bila LMS masih mengirimnya.
+     *
+     * Sengaja lebar (cocok sebagai potongan nama kunci, bukan kata utuh): selain password/credentials juga bentuk
+     * singkat atau berbahasa lain (pwd, pass, kata_sandi) dan rahasia lain (secret, token, api_key). Pemanggil hanya
+     * butuh field seperti is_new_user, jadi kunci yang ikut terbuang tanpa sengaja tidak merugikan.
      */
-    private const POLA_KUNCI_RAHASIA = '/password|passwd|credential/i';
+    private const POLA_KUNCI_RAHASIA = '/pass|pwd|sandi|secret|token|credential|api[_-]?key/i';
 
-    /** Batas panjang pesan dari LMS yang dicatat di log atau diteruskan ke admin. */
+    /** Batas panjang akhir (termasuk "...") pesan dari LMS yang dicatat di log atau diteruskan ke admin. */
     private const BATAS_PESAN = 200;
 
     protected $baseUrl;
@@ -99,7 +103,7 @@ class LmsService
     /**
      * Enroll user to LMS Course
      *
-     * Hasil sukses: ['success' => true, 'data' => respons LMS TANPA kunci credentials/password].
+     * Hasil sukses: ['success' => true, 'data' => respons LMS TANPA kunci pembawa rahasia (lihat POLA_KUNCI_RAHASIA)].
      * Hasil gagal: ['success' => false, 'status' => int|null, 'message' => teks aman untuk admin,
      * 'retry_after' => detik|null, 'lms_message' => pesan LMS (hanya untuk 422)|null]. status null = timeout,
      * LMS tidak terjangkau, atau API key belum dikonfigurasi.
@@ -207,7 +211,7 @@ class LmsService
     }
 
     /**
-     * Buang kunci credentials/password dari respons LMS di kedalaman mana pun (objek bersarang maupun daftar). Bukan
+     * Buang kunci pembawa rahasia (POLA_KUNCI_RAHASIA) dari respons LMS di kedalaman mana pun (objek bersarang maupun daftar). Bukan
      * array (null, angka, teks) menjadi array kosong: pemanggil hanya membaca field bentuk-objek seperti is_new_user.
      */
     protected function bersihkanRahasia(mixed $data): array
@@ -230,16 +234,18 @@ class LmsService
     }
 
     /**
-     * Hasil gagal dari respons HTTP non-2xx. Log hanya memuat status dan json(message) yang dibatasi panjangnya,
-     * TIDAK PERNAH body mentah (bisa memuat password). Pesan untuk admin tetap pesan umum, kecuali 422 yang membawa
-     * pesan LMS (berbahasa Indonesia menurut kontrak, dirender admin lewat {{ }}) di kunci lms_message.
+     * Hasil gagal dari respons HTTP non-2xx. Log memuat status; pesan LMS (dibatasi panjangnya) hanya untuk 422,
+     * karena pesan itu memang dilihat admin. Pesan kode lain (401, 404, 429, 5xx) bisa berupa galat mentah yang
+     * menyisipkan data akun atau SQL (mis. APP_DEBUG=true di LMS), jadi tidak dicatat. TIDAK PERNAH body mentah.
+     * Pesan untuk admin tetap pesan umum, kecuali 422 yang membawa pesan LMS (berbahasa Indonesia menurut kontrak,
+     * dirender admin lewat {{ }}) di kunci lms_message.
      */
     protected function hasilGagal(Response $response, string $labelLog, string $pesanUmum): array
     {
         $status = $response->status();
         $pesanLms = $this->pesanDariLms($response);
 
-        Log::error($labelLog, ['status' => $status, 'message' => $pesanLms]);
+        Log::error($labelLog, ['status' => $status] + ($status === 422 ? ['message' => $pesanLms] : []));
 
         return [
             'success' => false,
@@ -273,7 +279,15 @@ class LmsService
 
         $pesan = trim((string) preg_replace('/[\p{C}\s]+/u', ' ', $pesan));
 
-        return $pesan === '' ? null : Str::limit($pesan, self::BATAS_PESAN);
+        if ($pesan === '') {
+            return null;
+        }
+
+        // Panjang akhir (termasuk penanda "...") paling banyak BATAS_PESAN; pesan yang sudah muat tidak disentuh.
+        // Ini satu-satunya tempat pemotongan; controller meneruskan nilainya apa adanya.
+        return mb_strlen($pesan) > self::BATAS_PESAN
+            ? rtrim(mb_substr($pesan, 0, self::BATAS_PESAN - 3)).'...'
+            : $pesan;
     }
 
     /**
