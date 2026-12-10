@@ -354,7 +354,7 @@ Kode lama aman terhadap kolom baru (semua nullable). **Backfill penting**: tanpa
   dan jalur penolakan 422.
 - Admin biasa tidak bisa menghapus user dan tidak bisa menyunting akun admin/super-admin lain. **Sudah diputuskan pemilik (8 Desember 2026): admin biasa tidak boleh menyunting akun admin lain.** Rinciannya terhadap `main`:
   **Edit nama/email akun admin lain**: tombol Edit dulu tampil untuk admin biasa dan kini hilang. Alasannya keamanan: admin biasa yang bisa mengganti email admin lain dapat mengambil alih akunnya lewat Lupa Password;
-  **hapus permanen**: tombolnya memang sudah tersembunyi untuk admin biasa, yang kini ditutup adalah jalur langsung (`DELETE /admin/user/{id}` dulu lolos policy untuk akun non-super-admin, kini 403). Bila admin biasa kelak harus boleh menghapus akun alumni/guest,
+  **hapus permanen** (**sudah diputuskan pemilik, 9 Desember 2026: admin biasa tidak bisa menghapus akun admin lain**; dijaga tes `admin biasa tidak bisa menghapus akun admin lain maupun super-admin` di `KelolaAdminTest`): tombolnya memang sudah tersembunyi untuk admin biasa, yang kini ditutup adalah jalur langsung (`DELETE /admin/user/{id}` dulu lolos policy untuk akun non-super-admin, kini 403). Bila admin biasa kelak harus boleh menghapus akun alumni/guest,
   ubah `UserPolicy::delete` dan tampilkan tombolnya di `UserController@index`;
   **Ubah Role**: tidak berubah (rutenya sudah khusus super-admin di `main`, tombolnya dulu tampil tetapi dijawab 403). Admin biasa tetap boleh menyunting akun alumni/guest.
 - **Link undangan hanya hidup sampai password akun ditetapkan, lewat jalur apa pun** (link undangan itu sendiri, Lupa Password, ganti password di

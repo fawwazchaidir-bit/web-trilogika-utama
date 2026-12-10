@@ -20,8 +20,8 @@ Route::middleware(['noindex', 'auth:sanctum'])->get('/user', function (Request $
     return $request->user();
 });
 
-// Protected API endpoints for receiving data from APL (revive-apl branch)
-Route::prefix('peserta')->middleware(ValidateApiKey::class)->group(function () {
+// Data APL peserta dari aplikasi LSP (kunci APL_API_KEY)
+Route::prefix('peserta')->middleware(ValidateApiKey::class.':apl')->group(function () {
     // Receive peserta data from APL when status changes to "diterima"
     Route::post('/from-apl', [PesertaController::class, 'storeFromApl']);
     
@@ -33,7 +33,7 @@ Route::prefix('peserta')->middleware(ValidateApiKey::class)->group(function () {
 });
 
 // LMS Certificate API endpoints
-Route::prefix('lms')->middleware(ValidateApiKey::class)->group(function () {
+Route::prefix('lms')->middleware(ValidateApiKey::class.':lms')->group(function () {
     // Create certificate from LMS course completion
     Route::post('/certificates', [\App\Http\Controllers\API\LmsCertificateController::class, 'store']);
     
