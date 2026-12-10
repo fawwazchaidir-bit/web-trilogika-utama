@@ -151,22 +151,25 @@ Format laporan:
 6. Cek di website: program hasil sinkron terbarui, dan `storage/logs` tidak berisi 401 webhook baru.
 
 **T-2. #49: URL login LMS ditambah `/login` (sebelum merge #49).**
+- **Status:** dikerjakan di PR `LMS: hapus password plaintext, URL login /login, pesan admin, XSS tombol konfirmasi (T-2..T-5)` (spesifikasi `docs/TUGAS-DEVELOPER-LMS-T2-T4.md`, langkah deploy di `docs/CHECKLIST-DEPLOY-FINAL.md` bagian *LMS · T-2..T-5*).
 - `LmsService::loginUrl()` mengembalikan `{skema}://{host}[:port]/login`.
 - Tambahkan `LMS_LOGIN_URL` (opsional) di `.env.example` + `config/services.php`. Bila terisi, nilainya dipakai apa adanya. Ini berguna kalau hosting LMS kelak berbeda dari domain API.
 - Sesuaikan test `loginUrl`.
 
 **T-3. Pesan admin enroll/reset password LMS.**
+- **Status:** dikerjakan di PR `LMS: hapus password plaintext, URL login /login, pesan admin, XSS tombol konfirmasi (T-2..T-5)` (spesifikasi `docs/TUGAS-DEVELOPER-LMS-T2-T4.md`, langkah deploy di `docs/CHECKLIST-DEPLOY-FINAL.md` bagian *LMS · T-2..T-5*).
 - Sukses (200): ganti "Password berhasil direset" menjadi **"Permintaan berhasil. Tautan atur password dikirim ke email peserta (bisa butuh beberapa menit)."** Teks lama terdengar seperti email sudah pasti sampai.
 - `reset-password` 429: tampilkan "Terlalu sering meminta reset untuk peserta ini. Coba lagi beberapa menit lagi." (bukan pesan error umum).
 
 **T-4. Hapus pembacaan `credentials` plaintext dari respons LMS. Prioritas tinggi (keamanan).**
+- **Status:** dikerjakan di PR `LMS: hapus password plaintext, URL login /login, pesan admin, XSS tombol konfirmasi (T-2..T-5)` (spesifikasi `docs/TUGAS-DEVELOPER-LMS-T2-T4.md`, langkah deploy di `docs/CHECKLIST-DEPLOY-FINAL.md` bagian *LMS · T-2..T-5*).
 - **Lokasi:**
   - `app/Http/Controllers/Admin/EnrollmentController.php:57-63` dan `:86-91` (`->with('credentials', ...)`);
   - `resources/views/enrollment/index.blade.php:17-45` (menampilkan email + password dan tombol "Copy Semua").
 - **Ubah:**
   - Jangan pernah membaca `data.credentials`.
   - Pakai `data.is_new_user`. Bila `true`, tampilkan "Akun LMS baru dibuat; tautan atur password dikirim ke email peserta". Bila `false`, tampilkan "Peserta sudah punya akun LMS dan sudah didaftarkan ke kursus".
-  - Blok kredensial dan teks "Copy Semua" yang memuat password dihapus. "Copy Semua" cukup berisi URL login (T-2) + email.
+  - Blok kredensial dan teks "Copy Semua" yang memuat password dihapus. "Copy Semua" cukup berisi URL login (T-2) + email. *(Hasil akhir: tombol "Copy Semua" tidak ada lagi; diganti kartu alamat login + tombol "Copy Pesan untuk Peserta" per baris, berisi URL login `/login` dan email, tanpa password.)*
 - **Kerjakan di atas #39** (atau setelah #39 merge), karena #39 menyentuh `EnrollmentController` yang sama (`AuditLog`).
 - **Bersihkan salinan lama di server** (sekali, setelah deploy):
   - Sesi: `grep -l 'credentials' storage/framework/sessions/* | xargs -r rm`. Hanya admin yang sesinya berisi kredensial yang perlu login ulang.

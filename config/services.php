@@ -51,6 +51,8 @@ return [
     /*
     | Integrasi LMS.
     | - url / api_key   : dipakai web utama saat memanggil API LMS.
+    | - login_url       : alamat halaman login peserta LMS (opsional). Kosong =
+    |                     {asal LMS_API_URL}/login, lihat LmsService::loginUrl().
     | - webhook_secret  : kunci HMAC-SHA256 untuk memverifikasi webhook
     |                     yang dikirim LMS ke /api/webhooks/lms/course-update.
     | - webhook_tolerance: selisih maksimum (detik) X-LMS-Timestamp vs jam
@@ -59,6 +61,7 @@ return [
     'lms' => [
         'url' => env('LMS_API_URL'),
         'api_key' => env('LMS_API_KEY'),
+        'login_url' => env('LMS_LOGIN_URL'),
         'incoming_api_key' => env('PESERTA_API_KEY'),
         'webhook_secret' => env('LMS_WEBHOOK_SECRET'),
         'webhook_tolerance' => (int) env('LMS_WEBHOOK_TOLERANCE', 300),

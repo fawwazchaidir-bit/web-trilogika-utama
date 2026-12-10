@@ -42,7 +42,7 @@ class ActivityLogController extends Controller
         'akun_disuspend', 'akun_diaktifkan',
         'sertifikat_dipublish', 'surat_dipublish', 'export_data', 'pesanan_batal_massal',
         'reset_password_dikirim', 'reset_password_gagal_dikirim', 'reset_password_link_disalin',
-        'reset_password_alumni', 'reset_password_lms',
+        'reset_password_alumni', 'reset_password_lms', 'enroll_lms',
         // Riwayat pembayaran (PembayaranService::EVENTS)
         'pembayaran_dicatat', 'pembayaran_dibatalkan', 'pembayaran_refund', 'pembayaran_anggap_lunas',
         'pembayaran_bukan_pelunasan', 'pembayaran_dikoreksi', 'pembayaran_dikonfirmasi', 'pembayaran_backfill',

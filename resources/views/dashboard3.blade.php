@@ -287,7 +287,7 @@
                                         @if ($superAdmin && $metrik['menggantung'] > 0)
                                             <form action="{{ route('admin.dashboard.tandai-batal-menggantung') }}" method="POST"
                                                 class="d-inline"
-                                                onsubmit="return confirm('Tandai batal semua pesanan menggantung (belum dibayar lebih dari {{ $jamAktif }} jam dan belum ada uang masuk di Midtrans)? Setiap pesanan dicek dulu ke Midtrans; yang ternyata sudah dibayar tidak dibatalkan. Bila pesanannya banyak, pembatalan dilakukan bertahap: tekan tombol ini lagi sampai selesai. Jumlahnya dihitung saat Anda menekan OK, bisa berbeda dari angka di dashboard yang disegarkan berkala. Hanya status yang berubah menjadi batal, data pesanan tidak dihapus.');">
+                                                onsubmit="return confirm(@js('Tandai batal semua pesanan menggantung (belum dibayar lebih dari '.$jamAktif.' jam dan belum ada uang masuk di Midtrans)? Setiap pesanan dicek dulu ke Midtrans; yang ternyata sudah dibayar tidak dibatalkan. Bila pesanannya banyak, pembatalan dilakukan bertahap: tekan tombol ini lagi sampai selesai. Jumlahnya dihitung saat Anda menekan OK, bisa berbeda dari angka di dashboard yang disegarkan berkala. Hanya status yang berubah menjadi batal, data pesanan tidak dihapus.'));">
                                                 @csrf
                                                 <button type="submit" class="btn btn-sm btn-outline-secondary py-0">Tandai batal</button>
                                             </form>
