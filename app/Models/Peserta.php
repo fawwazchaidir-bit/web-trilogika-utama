@@ -25,6 +25,7 @@ class Peserta extends Model
         'status',
         'program_id',
         'foto',
+        'kode_skema',
     ];
 
     protected $casts = [

@@ -1,0 +1,17 @@
+{
+    "user_id": 1,
+    "nama": "Peserta CONTOH",
+    "nik": "0000000000000000",
+    "email": "peserta.contoh@example.com",
+    "telepon": "080000000000",
+    "tanggal_lahir": "2000-01-01",
+    "tempat_lahir": "Kota CONTOH",
+    "jenis_kelamin": "L",
+    "warga_negara": "WNI",
+    "pendidikan": "S1",
+    "alamat": "Alamat CONTOH",
+    "kode_pos": "00000",
+    "nama_sekolah": "Sekolah CONTOH",
+    "kode_skema": "CONTOH/001/2026",
+    "nama_skema": "Skema CONTOH"
+}
