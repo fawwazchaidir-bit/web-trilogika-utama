@@ -100,7 +100,9 @@ class LmsService
      * Enroll user to LMS Course
      *
      * Hasil sukses: ['success' => true, 'data' => respons LMS TANPA kunci credentials/password].
-     * Hasil gagal: ['success' => false, 'message' => teks aman untuk admin].
+     * Hasil gagal: ['success' => false, 'status' => int|null, 'message' => teks aman untuk admin,
+     * 'retry_after' => detik|null, 'lms_message' => pesan LMS (hanya untuk 422)|null]. status null = timeout,
+     * LMS tidak terjangkau, atau API key belum dikonfigurasi.
      *
      * @return array
      */
@@ -229,15 +231,22 @@ class LmsService
 
     /**
      * Hasil gagal dari respons HTTP non-2xx. Log hanya memuat status dan json(message) yang dibatasi panjangnya,
-     * TIDAK PERNAH body mentah (bisa memuat password). Pesan untuk admin tetap pesan umum.
+     * TIDAK PERNAH body mentah (bisa memuat password). Pesan untuk admin tetap pesan umum, kecuali 422 yang membawa
+     * pesan LMS (berbahasa Indonesia menurut kontrak, dirender admin lewat {{ }}) di kunci lms_message.
      */
     protected function hasilGagal(Response $response, string $labelLog, string $pesanUmum): array
     {
-        Log::error($labelLog, ['status' => $response->status(), 'message' => $this->pesanDariLms($response)]);
+        $status = $response->status();
+        $pesanLms = $this->pesanDariLms($response);
+
+        Log::error($labelLog, ['status' => $status, 'message' => $pesanLms]);
 
         return [
             'success' => false,
+            'status' => $status,
             'message' => $pesanUmum,
+            'retry_after' => $this->bacaRetryAfter($response),
+            'lms_message' => $status === 422 ? $pesanLms : null,
         ];
     }
 
@@ -246,7 +255,10 @@ class LmsService
     {
         return [
             'success' => false,
+            'status' => null,
             'message' => $pesan,
+            'retry_after' => null,
+            'lms_message' => null,
         ];
     }
 
@@ -262,6 +274,28 @@ class LmsService
         $pesan = trim((string) preg_replace('/[\p{C}\s]+/u', ' ', $pesan));
 
         return $pesan === '' ? null : Str::limit($pesan, self::BATAS_PESAN);
+    }
+
+    /**
+     * Detik tunggu dari LMS: kunci JSON retry_after dulu, bila tidak ada baru header Retry-After yang numerik
+     * (bentuk tanggal HTTP diabaikan). Hanya bilangan hingga setahun; selain itu null.
+     */
+    protected function bacaRetryAfter(Response $response): ?int
+    {
+        $json = $response->json();
+        $nilai = is_array($json) ? ($json['retry_after'] ?? data_get($json, 'data.retry_after')) : null;
+
+        if (! is_numeric($nilai)) {
+            $nilai = $response->header('Retry-After');
+        }
+
+        if (! is_numeric($nilai)) {
+            return null;
+        }
+
+        $detik = (float) $nilai;
+
+        return $detik > 0 && $detik <= 31536000 ? (int) ceil($detik) : null;
     }
 
     /**
