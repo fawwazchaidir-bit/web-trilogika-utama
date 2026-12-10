@@ -2,12 +2,26 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class LmsService
 {
+    /**
+     * Kunci respons LMS yang tidak pernah boleh dibaca, disimpan, atau ditampilkan (tanpa membedakan huruf, di
+     * kedalaman mana pun): LMS lama (sebelum 27 Feb 2026) mengirim password awal dalam teks polos lewat `credentials`.
+     * Dibuang di sini, satu pintu untuk semua pemanggil, sebagai lapis pertahanan bila LMS masih mengirimnya.
+     */
+    private const POLA_KUNCI_RAHASIA = '/password|passwd|credential/i';
+
+    /** Batas panjang pesan dari LMS yang dicatat di log atau diteruskan ke admin. */
+    private const BATAS_PESAN = 200;
+
     protected $baseUrl;
+
     protected $apiKey;
 
     public function __construct()
@@ -48,9 +62,33 @@ class LmsService
     }
 
     /**
+     * Teks yang disalin admin untuk dikirim ke peserta lewat chat/email. TANPA password: LMS mengirim sendiri email
+     * "Atur password"; peserta lama cukup memakai "Lupa password" di halaman login. Nama dan email berasal dari form
+     * pendaftaran publik, jadi spasi/baris baru di dalamnya dipadatkan agar tidak bisa menyisipkan baris palsu.
+     * Tanpa URL login, baris "Login di:" dihilangkan.
+     */
+    public static function pesanUntukPeserta(string $nama, string $email, ?string $urlLogin): string
+    {
+        $rapikan = fn (string $nilai): string => trim((string) preg_replace('/[\p{Cc}\p{Zl}\p{Zp}\s]+/u', ' ', $nilai));
+
+        $baris = ['Halo '.$rapikan($nama).', akun LMS Trilogika Edutama Anda sudah aktif.'];
+
+        if ($urlLogin) {
+            $baris[] = 'Login di: '.$urlLogin;
+        }
+
+        $baris[] = 'Email: '.$rapikan($email);
+        $baris[] = 'Bila belum punya password, cek email "Atur password" dari LMS, atau klik "Lupa password" di halaman login.';
+
+        return implode("\n", $baris);
+    }
+
+    /**
      * Enroll user to LMS Course
-     * 
-     * @param array $userData
+     *
+     * Hasil sukses: ['success' => true, 'data' => respons LMS TANPA kunci credentials/password].
+     * Hasil gagal: ['success' => false, 'message' => teks aman untuk admin].
+     *
      * @return array
      */
     public function enrollUser(array $userData)
@@ -58,11 +96,12 @@ class LmsService
         try {
             if (empty($this->apiKey)) {
                 Log::error('LMS Service: API Key not configured.');
-                return ['success' => false, 'message' => 'LMS Configuration Error'];
+
+                return $this->hasilGagalTanpaRespons('LMS Configuration Error');
             }
 
             // Kirim Request ke LMS
-            $response = $this->client()->post($this->baseUrl . '/enroll', [
+            $response = $this->client()->post($this->baseUrl.'/enroll', [
                 'name' => $userData['name'],
                 'email' => $userData['email'],
                 'course_id' => $userData['lms_course_id'],
@@ -70,32 +109,31 @@ class LmsService
             ]);
 
             if ($response->successful()) {
-                Log::info('LMS Enrollment Success: ' . $userData['email']);
+                Log::info('LMS Enrollment Success: '.$userData['email']);
+
                 return [
-                    'success' => true, 
-                    'data' => $response->json()
+                    'success' => true,
+                    'data' => $this->bersihkanRahasia($response->json()),
                 ];
             }
 
-            Log::error('LMS Enrollment Failed', ['status' => $response->status(), 'body' => $response->body()]);
-            return [
-                'success' => false,
-                'message' => 'LMS menolak permintaan enroll. Silakan coba lagi atau hubungi developer.'
-            ];
+            return $this->hasilGagal(
+                $response,
+                'LMS Enrollment Failed',
+                'LMS menolak permintaan enroll. Silakan coba lagi atau hubungi developer.'
+            );
 
         } catch (\Exception $e) {
-            Log::error('LMS Service Exception: ' . $e->getMessage());
-            return [
-                'success' => false, 
-                'message' => 'Tidak dapat terhubung ke LMS. Silakan coba lagi nanti.'
-            ];
+            $this->catatPengecualian($e);
+
+            return $this->hasilGagalTanpaRespons('Tidak dapat terhubung ke LMS. Silakan coba lagi nanti.');
         }
     }
 
     /**
-     * Reset user password via LMS API
-     * 
-     * @param string $email
+     * Reset user password via LMS API. LMS hanya menjadwalkan email berisi tautan atur password; password tidak
+     * pernah dikirim balik. Bentuk hasil sama dengan enrollUser().
+     *
      * @return array
      */
     public function resetPassword(string $email)
@@ -103,33 +141,33 @@ class LmsService
         try {
             if (empty($this->apiKey)) {
                 Log::error('LMS Service: API Key not configured.');
-                return ['success' => false, 'message' => 'LMS Configuration Error'];
+
+                return $this->hasilGagalTanpaRespons('LMS Configuration Error');
             }
 
-            $response = $this->client()->post($this->baseUrl . '/reset-password', [
+            $response = $this->client()->post($this->baseUrl.'/reset-password', [
                 'email' => $email,
             ]);
 
             if ($response->successful()) {
-                Log::info('LMS Reset Password Success: ' . $email);
+                Log::info('LMS Reset Password Success: '.$email);
+
                 return [
-                    'success' => true, 
-                    'data' => $response->json()
+                    'success' => true,
+                    'data' => $this->bersihkanRahasia($response->json()),
                 ];
             }
 
-            Log::error('LMS Reset Password Failed', ['status' => $response->status(), 'body' => $response->body()]);
-            return [
-                'success' => false,
-                'message' => 'LMS menolak permintaan reset password. Silakan coba lagi atau hubungi developer.'
-            ];
+            return $this->hasilGagal(
+                $response,
+                'LMS Reset Password Failed',
+                'LMS menolak permintaan reset password. Silakan coba lagi atau hubungi developer.'
+            );
 
         } catch (\Exception $e) {
-            Log::error('LMS Service Exception: ' . $e->getMessage());
-            return [
-                'success' => false, 
-                'message' => 'Tidak dapat terhubung ke LMS. Silakan coba lagi nanti.'
-            ];
+            $this->catatPengecualian($e);
+
+            return $this->hasilGagalTanpaRespons('Tidak dapat terhubung ke LMS. Silakan coba lagi nanti.');
         }
     }
 
@@ -139,16 +177,88 @@ class LmsService
     public function getCourses()
     {
         try {
-            $response = $this->client()->get($this->baseUrl . '/courses');
-            
+            $response = $this->client()->get($this->baseUrl.'/courses');
+
             if ($response->successful()) {
                 return $response->json();
             }
-            
+
             return [];
         } catch (\Exception $e) {
-            Log::error('LMS Service getCourses Exception: ' . $e->getMessage());
+            $this->catatPengecualian($e, 'getCourses');
+
             return [];
         }
+    }
+
+    /**
+     * Buang kunci credentials/password dari respons LMS di kedalaman mana pun (objek bersarang maupun daftar). Bukan
+     * array (null, angka, teks) menjadi array kosong: pemanggil hanya membaca field bentuk-objek seperti is_new_user.
+     */
+    protected function bersihkanRahasia(mixed $data): array
+    {
+        if (! is_array($data)) {
+            return [];
+        }
+
+        $bersih = [];
+
+        foreach ($data as $kunci => $nilai) {
+            if (is_string($kunci) && preg_match(self::POLA_KUNCI_RAHASIA, $kunci)) {
+                continue;
+            }
+
+            $bersih[$kunci] = is_array($nilai) ? $this->bersihkanRahasia($nilai) : $nilai;
+        }
+
+        return $bersih;
+    }
+
+    /**
+     * Hasil gagal dari respons HTTP non-2xx. Log hanya memuat status dan json(message) yang dibatasi panjangnya,
+     * TIDAK PERNAH body mentah (bisa memuat password). Pesan untuk admin tetap pesan umum.
+     */
+    protected function hasilGagal(Response $response, string $labelLog, string $pesanUmum): array
+    {
+        Log::error($labelLog, ['status' => $response->status(), 'message' => $this->pesanDariLms($response)]);
+
+        return [
+            'success' => false,
+            'message' => $pesanUmum,
+        ];
+    }
+
+    /** Hasil gagal tanpa respons HTTP: timeout, LMS tidak terjangkau, atau konfigurasi belum lengkap. */
+    protected function hasilGagalTanpaRespons(string $pesan): array
+    {
+        return [
+            'success' => false,
+            'message' => $pesan,
+        ];
+    }
+
+    /** Pesan teks dari JSON respons LMS, dipadatkan dan dibatasi panjangnya; null bila tidak ada. */
+    protected function pesanDariLms(Response $response): ?string
+    {
+        $pesan = $response->json('message');
+
+        if (! is_string($pesan)) {
+            return null;
+        }
+
+        $pesan = trim((string) preg_replace('/[\p{C}\s]+/u', ' ', $pesan));
+
+        return $pesan === '' ? null : Str::limit($pesan, self::BATAS_PESAN);
+    }
+
+    /**
+     * Catat exception tanpa isi yang tak terduga: hanya nama kelasnya, dan pesan untuk gangguan koneksi/timeout
+     * (pesan cURL berisi URL, bukan body). Pesan exception lain bisa memuat data permintaan/respons, termasuk password.
+     */
+    protected function catatPengecualian(\Exception $e, string $konteks = ''): void
+    {
+        $label = 'LMS Service'.($konteks !== '' ? ' '.$konteks : '').' Exception: '.get_class($e);
+
+        Log::error($e instanceof ConnectionException ? $label.': '.Str::limit($e->getMessage(), 300) : $label);
     }
 }

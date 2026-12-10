@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\PesanProgram;
 use App\Services\LmsService;
-use Illuminate\Http\Request;
 use App\Support\AuditLog;
+use Illuminate\Http\Request;
 
 class EnrollmentController extends Controller
 {
@@ -24,19 +24,11 @@ class EnrollmentController extends Controller
             ->orderBy('created_at', 'desc')
             ->paginate(15);
 
-        // Teks "Copy Semua" kredensial harus menunjuk ke LMS (bukan ke web utama).
-        $lmsLoginUrl = (new LmsService())->loginUrl();
+        // Alamat login LMS untuk peserta (kartu info dan tombol "Copy Pesan untuk Peserta"); menunjuk ke LMS,
+        // bukan ke web utama. Halaman ini tidak pernah memuat password LMS.
+        $lmsLoginUrl = (new LmsService)->loginUrl();
 
-        $response = response()->view('enrollment.index', compact('payments', 'lmsLoginUrl'));
-
-        // Halaman yang baru saja memuat kredensial (password LMS, tersamar di layar) tidak boleh disimpan
-        // cache atau dipulihkan dari riwayat peramban lewat tombol kembali. Flash sesi sendiri hilang
-        // setelah permintaan ini, jadi muat ulang biasa sudah tidak menampilkan kredensial.
-        if (session()->has('credentials')) {
-            $response->headers->set('Cache-Control', 'no-store, private');
-        }
-
-        return $response;
+        return view('enrollment.index', compact('payments', 'lmsLoginUrl'));
     }
 
     /**
@@ -50,12 +42,12 @@ class EnrollmentController extends Controller
 
         $payment = PesanProgram::with('program')->findOrFail($request->payment_id);
 
-        if (!$payment->program || !$payment->program->lms_course_id) {
+        if (! $payment->program || ! $payment->program->lms_course_id) {
             return back()->with('error', 'Program tidak terhubung ke LMS.');
         }
 
-        $lmsService = new LmsService();
-        
+        $lmsService = new LmsService;
+
         $result = $lmsService->enrollUser([
             'name' => $payment->nama,
             'email' => $payment->email,
@@ -63,27 +55,34 @@ class EnrollmentController extends Controller
             'payment_ref' => $payment->uuid,
         ]);
 
-        if ($result['success']) {
+        $berhasil = (bool) ($result['success'] ?? false);
+        $baru = $berhasil ? $this->akunBaru($result['data'] ?? null) : null;
+
+        // Dicatat untuk berhasil DAN gagal. Tanpa password dan tanpa isi respons LMS.
+        AuditLog::record('enroll_lms', $payment, [
+            'email' => $payment->email,
+            'lms_course_id' => $payment->program->lms_course_id,
+            'berhasil' => $berhasil,
+            'akun_baru' => $baru,
+        ]);
+
+        if ($berhasil) {
             // Mark as enrolled (optional: add a column 'lms_enrolled_at' to pesan_programs)
             $payment->forceFill(['lms_enrolled_at' => now()])->save();
-            
-            // Check if credentials were returned (for new users)
-            $credentials = $result['data']['credentials'] ?? null;
-            
-            if ($credentials) {
-                return back()
-                    ->with('success', 'Berhasil mendaftarkan ' . $payment->nama . ' ke LMS!')
-                    ->with('credentials', $credentials);
-            }
-            
-            return back()->with('success', 'Berhasil mendaftarkan ' . $payment->nama . ' ke LMS! (User sudah ada)');
+
+            return back()->with('success', match ($baru) {
+                true => 'Akun LMS baru dibuat untuk '.$payment->nama.'. Tautan atur password dikirim ke email peserta (bisa butuh beberapa menit).',
+                false => $payment->nama.' sudah punya akun LMS dan sudah didaftarkan ke kursus.',
+                null => $payment->nama.' berhasil didaftarkan ke LMS.',
+            });
         }
 
-        return back()->with('error', 'Gagal enroll ke LMS: ' . ($result['message'] ?? 'Unknown error'));
+        return back()->with('error', 'Gagal enroll ke LMS: '.($result['message'] ?? 'Unknown error'));
     }
 
     /**
-     * Reset user password via LMS API
+     * Minta LMS mengirim tautan atur password ke email peserta. LMS hanya menjadwalkan email; password tidak
+     * pernah dikirim balik, jadi pesan sukses tidak boleh terdengar seperti password sudah diganti.
      */
     public function resetPassword(Request $request)
     {
@@ -91,27 +90,32 @@ class EnrollmentController extends Controller
             'email' => 'required|email',
         ]);
 
-        $lmsService = new LmsService();
-        
+        $lmsService = new LmsService;
+
         $result = $lmsService->resetPassword($request->email);
+
+        $berhasil = (bool) ($result['success'] ?? false);
 
         AuditLog::record('reset_password_lms', null, [
             'email' => $request->email,
-            'berhasil' => (bool) ($result['success'] ?? false),
+            'berhasil' => $berhasil,
         ]);
 
-        if ($result['success']) {
-            $credentials = $result['data']['credentials'] ?? null;
-            
-            if ($credentials) {
-                return back()
-                    ->with('success', 'Password berhasil direset untuk ' . $request->email)
-                    ->with('credentials', $credentials);
-            }
-            
-            return back()->with('success', 'Password berhasil direset untuk ' . $request->email);
+        if ($berhasil) {
+            return back()->with('success', 'Permintaan berhasil. Tautan atur password dikirim ke email '.$request->email.' (bisa butuh beberapa menit).');
         }
 
-        return back()->with('error', 'Gagal reset password: ' . ($result['message'] ?? 'Unknown error'));
+        return back()->with('error', 'Gagal reset password: '.($result['message'] ?? 'Unknown error'));
+    }
+
+    /**
+     * Apakah LMS membuat akun baru? Dibaca dari data.is_new_user (kontrak L-3), lalu is_new_user; hanya boolean
+     * sungguhan yang dianggap jawaban (nilai lain, termasuk "true" teks, berarti LMS belum memberi tahu: null).
+     */
+    private function akunBaru(mixed $data): ?bool
+    {
+        $nilai = data_get($data, 'data.is_new_user', data_get($data, 'is_new_user'));
+
+        return is_bool($nilai) ? $nilai : null;
     }
 }

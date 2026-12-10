@@ -24,10 +24,11 @@ use Spatie\Permission\Models\Role;
  * Dua jenis tes:
  *  - penjaga arsitektur: memindai SEMUA view dan controller, supaya layar password-teks baru tidak bisa
  *    masuk diam-diam di masa depan;
- *  - perilaku: promosi alumni, kode referral, dan kredensial LMS tidak membuat/menampilkan password.
+ *  - perilaku: promosi alumni, kode referral, dan respons LMS tidak membuat/menampilkan password.
  *
- * Satu-satunya password yang masih boleh tampil adalah kredensial LMS (dikelola sistem LMS, harus sampai ke
- * peserta), dan itu hanya sebagai isian TERSAMAR (type=password) dengan tombol lihat/sembunyikan.
+ * Tidak ada password yang boleh tampil di layar mana pun. LMS tidak lagi mengirim password ke website: peserta baru
+ * menerima email "Atur password" langsung dari LMS, dan bila LMS lama masih mengirim `credentials`, isinya dibuang
+ * di LmsService sebelum sempat sampai ke sesi, log, atau halaman.
  */
 beforeEach(function () {
     foreach (['super-admin', 'admin', 'alumni', 'guest'] as $role) {
@@ -157,13 +158,13 @@ test('tidak ada teks "Password:" diikuti ekspresi, dan tidak ada view yang mence
     expect($pelanggar)->toBe([]);
 });
 
-test('nilai rahasia (secret) hanya dipakai di layar kredensial LMS yang di-whitelist', function () {
-    // Yang boleh membawa password ke HTML hanyalah isian TERSAMAR kredensial LMS (password dibuat sistem LMS).
-    $diizinkan = ['enrollment/index.blade.php'];
+test('nilai rahasia (secret) tidak dipakai di view mana pun: tidak ada layar yang memuat password', function () {
+    // Dulu halaman enrollment di-whitelist untuk isian TERSAMAR kredensial LMS. Sejak LMS tidak lagi mengirim password,
+    // tidak ada view yang boleh memberi <x-password-input> nilai :secret.
     $pelanggar = [];
 
     foreach (semuaView() as $path => $isi) {
-        if ($path === 'components/password-input.blade.php' || in_array($path, $diizinkan, true)) {
+        if ($path === 'components/password-input.blade.php') {
             continue;
         }
 
@@ -363,7 +364,7 @@ test('kode referral + akun baru: email gagal -> pesan jelas menunjuk tombol sali
     expect(User::where('email', 'citra@example.com')->exists())->toBeTrue();
 });
 
-// ---- kredensial LMS: tersamar, sekali tampil, tidak masuk log ----------------------------------------------------------------
+// ---- respons LMS: kredensial dari LMS tidak pernah tampil, tersimpan, atau tercatat -----------------------------------------
 
 function pembayaranLms(): PesanProgram
 {
@@ -372,15 +373,20 @@ function pembayaranLms(): PesanProgram
     return pesananUntukAlumni(['id_program' => $program->id, 'email' => 'peserta@example.test', 'nama' => 'Peserta Lms']);
 }
 
+/** LMS lama yang masih mengirim password awal dalam teks polos (top-level dan di dalam data). */
 function fakeLmsDenganKredensial(): void
 {
     config(['services.lms.url' => 'https://lms.example.test/api', 'services.lms.api_key' => 'kunci-uji']);
     Http::fake([
-        'lms.example.test/*' => Http::response(['success' => true, 'credentials' => ['email' => 'peserta@example.test', 'password' => 'RahasiaLms-7788']]),
+        'lms.example.test/*' => Http::response([
+            'success' => true,
+            'credentials' => ['email' => 'peserta@example.test', 'password' => 'RahasiaLms-7788'],
+            'data' => ['is_new_user' => true, 'credentials' => ['email' => 'peserta@example.test', 'password' => 'RahasiaLms-7788']],
+        ]),
     ]);
 }
 
-test('kredensial LMS tampil tersamar: input type=password dengan tombol lihat, tanpa teks polos, sekali saja', function () {
+test('kredensial dari LMS tidak pernah tampil: tidak di halaman, sesi, log aplikasi, maupun log aktivitas', function () {
     fakeLmsDenganKredensial();
     $pembayaran = pembayaranLms();
 
@@ -390,47 +396,59 @@ test('kredensial LMS tampil tersamar: input type=password dengan tombol lihat, t
             ->assertOk()->getContent();
     });
 
-    // Kredensial memang tampil (peserta harus menerimanya) ...
-    expect($html)->toContain('Kredensial User Baru')->toContain('RahasiaLms-7788');
+    // Enroll tetap berhasil dan pesannya memberi tahu admin bahwa LMS yang mengirim tautan atur password ...
+    expect($html)->toContain('Akun LMS baru dibuat untuk Peserta Lms')->toContain('Tautan atur password dikirim ke email peserta');
 
-    // ... tetapi hanya di satu tempat: nilai input TERSAMAR, bukan teks.
-    expect(substr_count($html, 'RahasiaLms-7788'))->toBe(1)
-        ->and($html)->toMatch('/<input type="password"[^>]*id="cred-password"[^>]*value="RahasiaLms-7788"|<input type="password"[^>]*value="RahasiaLms-7788"[^>]*id="cred-password"/')
-        ->and($html)->toMatch('/<input type="password"[^>]*\breadonly\b/')
-        ->and($html)->not->toMatch('/Password\s*:\s*RahasiaLms/i')
-        ->and($html)->not->toMatch('/<input(?![^>]*type="password")[^>]*RahasiaLms-7788/')
-        ->and($html)->toContain('data-password-toggle')
-        ->and($html)->toContain("copyToClipboard('cred-password'");
+    // ... tetapi password dari LMS tidak ada di mana pun: bukan teks, bukan nilai input tersamar, bukan blok kredensial.
+    expect($html)->not->toContain('RahasiaLms-7788')
+        ->not->toContain('Kredensial User Baru')
+        ->not->toContain('cred-password')
+        ->not->toContain('copyToClipboard')
+        ->not->toContain('Copy Semua')
+        ->not->toMatch('/<input[^>]*type="password"/i')
+        ->not->toContain('data-password-toggle');
 
-    // Tidak masuk log aplikasi maupun log aktivitas
-    expect($log)->not->toContain('RahasiaLms-7788')->and(isiLogAktivitas())->not->toContain('RahasiaLms-7788');
+    // Tidak masuk sesi, log aplikasi, maupun log aktivitas
+    expect(session()->has('credentials'))->toBeFalse()
+        ->and(json_encode(session()->all()))->not->toContain('RahasiaLms-7788')
+        ->and($log)->not->toContain('RahasiaLms-7788')
+        ->and(isiLogAktivitas())->not->toContain('RahasiaLms-7788');
 
-    // Flash hanya hidup satu permintaan: muat ulang halaman, kredensial hilang
+    // Muat ulang halaman: tetap tidak ada
     $lagi = $this->actingAs($this->admin)->get(route('admin.enrollment.index'))->assertOk()->getContent();
     expect($lagi)->not->toContain('RahasiaLms-7788')->not->toContain('Kredensial User Baru');
 });
 
-test('reset password LMS: kredensial tampil tersamar dan respons halamannya tidak boleh disimpan cache peramban', function () {
+test('reset password LMS: kredensial dari LMS tidak pernah tampil dan pesannya bukan "berhasil direset"', function () {
     fakeLmsDenganKredensial();
 
-    $this->actingAs($this->admin)->post(route('admin.enrollment.reset-password'), ['email' => 'peserta@example.test'])
-        ->assertRedirect();
+    $log = tangkapLogAplikasi(function () {
+        $this->actingAs($this->admin)->post(route('admin.enrollment.reset-password'), ['email' => 'peserta@example.test'])
+            ->assertRedirect()
+            ->assertSessionMissing('credentials');
+    });
 
     $res = $this->actingAs($this->admin)->get(route('admin.enrollment.index'))->assertOk();
     $html = $res->getContent();
 
-    expect($html)->toMatch('/<input type="password"[^>]*value="RahasiaLms-7788"/')
-        ->and(substr_count($html, 'RahasiaLms-7788'))->toBe(1)
-        ->and($html)->not->toMatch('/Password\s*:\s*RahasiaLms/i');
-
-    // Halaman yang memuat password tidak boleh dipulihkan dari cache/riwayat peramban (tombol kembali)
-    expect($res->headers->get('Cache-Control'))->toContain('no-store');
+    expect($html)->not->toContain('RahasiaLms-7788')
+        ->not->toMatch('/<input[^>]*type="password"/i')
+        ->not->toMatch('/Password\s*:\s*RahasiaLms/i')
+        ->and(strtolower($html))->not->toContain('berhasil direset')
+        ->and($log)->not->toContain('RahasiaLms-7788')
+        ->and(isiLogAktivitas())->not->toContain('RahasiaLms-7788');
 });
 
-test('halaman enrollment tanpa kredensial tidak membawa header no-store dan tidak error', function () {
-    $res = $this->actingAs($this->admin)->get(route('admin.enrollment.index'))->assertOk();
+test('halaman enrollment tidak lagi membawa header no-store karena tidak pernah memuat rahasia', function () {
+    $tanpa = $this->actingAs($this->admin)->get(route('admin.enrollment.index'))->assertOk();
+    expect((string) $tanpa->headers->get('Cache-Control'))->not->toContain('no-store');
 
-    expect($res->headers->get('Cache-Control'))->not->toContain('no-store');
+    // Juga tepat setelah enroll dengan respons LMS yang masih berisi kredensial
+    fakeLmsDenganKredensial();
+    $this->actingAs($this->admin)->post(route('admin.enrollment.store'), ['payment_id' => pembayaranLms()->id]);
+
+    $setelah = $this->actingAs($this->admin)->get(route('admin.enrollment.index'))->assertOk();
+    expect((string) $setelah->headers->get('Cache-Control'))->not->toContain('no-store');
 });
 
 test('reset password alumni lewat endpoint admin tidak mengembalikan kunci password', function () {

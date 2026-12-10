@@ -7,7 +7,8 @@ use Spatie\Permission\Models\Role;
 
 /**
  * R16 (LMS): permintaan ke LMS harus punya timeout 15 detik (klik enroll admin tidak menggantung),
- * dan teks "Copy Semua" di halaman enrollment harus memuat URL LMS, bukan config('app.url').
+ * dan alamat login di halaman enrollment (kartu info dan pesan "Copy Pesan untuk Peserta") harus menunjuk ke halaman
+ * login LMS, bukan config('app.url').
  */
 beforeEach(function () {
     config(['services.lms.url' => 'https://lms.example.test/api/v1', 'services.lms.api_key' => 'kunci-uji']);
@@ -75,27 +76,26 @@ function r16AdminHalamanEnrollment(): User
     return $admin;
 }
 
-test('R16: teks Copy Semua di halaman enrollment memakai URL LMS, bukan app.url', function () {
+test('R16: kartu alamat login di halaman enrollment memakai URL login LMS, bukan app.url', function () {
     config(['app.url' => 'https://web-utama.example.test']);
 
     $res = $this->actingAs(r16AdminHalamanEnrollment())
-        ->withSession(['credentials' => ['email' => 'baru@example.test', 'password' => 'rahasia123']])
         ->get(route('admin.enrollment.index'))
         ->assertOk();
 
-    $res->assertSee('lms.example.test', false);
+    $res->assertSee('Alamat login LMS untuk peserta', false);
+    $res->assertSee('<code>https://lms.example.test</code>', false);
     $res->assertDontSee('web-utama.example.test', false);
-    $res->assertSee('Silakan login di: ', false);
+    $res->assertDontSee('Copy Semua', false);
 });
 
-test('R16: tanpa URL LMS, teks Copy Semua tidak memuat baris login dan tidak error', function () {
+test('R16: tanpa URL LMS, kartu alamat login tidak tampil dan halaman tidak error', function () {
     config(['services.lms.url' => null, 'app.url' => 'https://web-utama.example.test']);
 
     $res = $this->actingAs(r16AdminHalamanEnrollment())
-        ->withSession(['credentials' => ['email' => 'baru@example.test', 'password' => 'rahasia123']])
         ->get(route('admin.enrollment.index'))
         ->assertOk();
 
     $res->assertDontSee('web-utama.example.test', false);
-    $res->assertSee('const loginUrl = null;', false);
+    $res->assertDontSee('Alamat login LMS untuk peserta', false);
 });
