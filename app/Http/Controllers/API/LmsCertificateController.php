@@ -14,6 +14,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * API Controller for LMS Certificate Integration
@@ -65,6 +66,8 @@ class LmsCertificateController extends Controller
             'predikat' => 'nullable|string',
             'predikat_en' => 'nullable|string',
             'schema_id' => 'nullable|exists:schemas,id',
+            // Kode skema bersama dengan LSP (schemas.nomor); didahulukan daripada schema_id.
+            'kode_skema' => ['nullable', 'string', 'max:255', Rule::exists('schemas', 'nomor')->whereNull('deleted_at')],
         ]);
 
         // Retry LMS bisa datang saat request pertama masih berjalan. Kunci per email + kursus membuatnya
@@ -122,7 +125,9 @@ class LmsCertificateController extends Controller
                 ]);
 
                 // Use default schema or specified one
-                $schemaId = $validated['schema_id'] ?? $this->getDefaultLmsSchema();
+                $schemaId = isset($validated['kode_skema'])
+                    ? Schema::where('nomor', $validated['kode_skema'])->orderBy('id')->value('id')
+                    : ($validated['schema_id'] ?? $this->getDefaultLmsSchema());
 
                 // Create certificate as draft first
                 $sertifikat = $this->sertifikatService->createSertifikat([

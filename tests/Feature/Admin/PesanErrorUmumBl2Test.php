@@ -42,7 +42,7 @@ class PesanErrorUmumBl2Test extends TestCase
         $this->superAdmin = User::factory()->create();
         $this->superAdmin->assignRole('super-admin');
 
-        config(['services.apl.api_key' => 'kunci-uji']);
+        config(['services.apl.api_key' => 'kunci-uji', 'services.lms.incoming_api_key' => 'kunci-uji']);
         Log::spy();
     }
 
