@@ -4,8 +4,8 @@ use App\Models\Peserta;
 
 /**
  * T3: push data peserta dari APL (POST /api/peserta/from-apl) tidak boleh menimpa peserta lain.
- * Pencarian hanya memakai kunci yang terisi (email, NIK); kiriman ulang NIK yang sama memperbarui
- * peserta itu, bukan ditolak 422.
+ * Pencarian hanya memakai kunci yang terisi (email, NIK); kiriman ulang NIK yang sama diterima
+ * (bukan 422) dan hanya melengkapi isian yang masih kosong.
  */
 beforeEach(function () {
     config(['services.apl.api_key' => 'kunci-apl-uji']);
@@ -62,7 +62,7 @@ test('T3: push dengan NIK saja tidak menimpa peserta yang email dan NIK-nya koso
     expect(Peserta::count())->toBe(2);
 });
 
-test('T3: push ulang dengan NIK yang sama memperbarui peserta, bukan 422', function () {
+test('T3: push ulang dengan NIK dan email yang sama diterima, bukan 422, tanpa mengganti data', function () {
     $pertama = t3Push(['nama' => 'Peserta B', 'email' => 'b@example.test', 'nik' => '3404010101900001']);
     $pertama->assertStatus(201);
 
@@ -70,26 +70,27 @@ test('T3: push ulang dengan NIK yang sama memperbarui peserta, bukan 422', funct
 
     $ulang->assertStatus(200)->assertJson(['success' => true, 'peserta_id' => $pertama->json('peserta_id')]);
     expect(Peserta::count())->toBe(1);
-    expect(Peserta::first()->nama)->toBe('Peserta B Revisi')
-        ->and(Peserta::first()->alamat)->toBe('Jl. Baru 9');
+    // Sejak keputusan 11 Des 2026: data yang sudah ada tidak diganti oleh kiriman LSP.
+    expect(Peserta::first()->nama)->toBe('Peserta B')
+        ->and(Peserta::first()->alamat)->toBe('Jl. Kiriman 1');
 });
 
-test('T3: push ulang dengan NIK yang sama tanpa email tetap memperbarui peserta yang sama', function () {
+test('T3: push ulang dengan NIK dan nama yang sama tanpa email mengenai peserta yang sama', function () {
     $b = t3Peserta(['nama' => 'Peserta B', 'email' => 'b@example.test', 'nik' => '3404010101900001']);
     $tanpaKunci = t3Peserta(['nama' => 'Peserta Tanpa Kunci', 'email' => null]);
 
-    $res = t3Push(['nama' => 'Peserta B Revisi', 'nik' => '3404010101900001']);
+    $res = t3Push(['nama' => 'Peserta B', 'nik' => '3404010101900001']);
 
     $res->assertStatus(200)->assertJson(['peserta_id' => $b->id]);
-    expect($b->fresh()->nama)->toBe('Peserta B Revisi')
-        ->and($b->fresh()->email)->toBe('b@example.test');
+    expect($b->fresh()->email)->toBe('b@example.test')
+        ->and(Peserta::count())->toBe(2);
     expect($tanpaKunci->fresh()->nama)->toBe('Peserta Tanpa Kunci');
 });
 
-test('T3: email cocok dengan NIK baru melengkapi NIK peserta lama', function () {
+test('T3: email dan nama cocok dengan NIK baru melengkapi NIK peserta lama', function () {
     $a = t3Peserta();
 
-    $res = t3Push(['nama' => 'Peserta A Lengkap', 'email' => 'a@example.test', 'nik' => '3404010101900002']);
+    $res = t3Push(['nama' => 'Peserta A', 'email' => 'a@example.test', 'nik' => '3404010101900002']);
 
     $res->assertStatus(200)->assertJson(['peserta_id' => $a->id]);
     expect($a->fresh()->nik)->toBe('3404010101900002')->and(Peserta::count())->toBe(1);

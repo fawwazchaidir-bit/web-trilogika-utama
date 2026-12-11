@@ -11,8 +11,9 @@ use Illuminate\Support\Facades\Validator;
 class PesertaController extends Controller
 {
     /**
-     * Field yang boleh ditulis aplikasi LSP (sumber kebenaran data APL). Status dan program_id
-     * milik web utama: tidak diterima dari LSP dan tidak pernah ditimpa.
+     * Field yang diterima dari aplikasi LSP. Dipakai penuh untuk peserta baru; pada peserta yang
+     * sudah ada hanya mengisi kolom yang masih kosong, karena datanya sudah milik web utama (nama
+     * dan NIK tampil di sertifikat). Status dan program_id tidak pernah diterima dari LSP.
      * Kontrak bersama: tests/Fixtures/apl-peserta-CONTOH.json (file yang sama ada di repo LSP).
      */
     private const FIELD_LSP = [
@@ -79,21 +80,35 @@ class PesertaController extends Controller
 
             $peserta = $cocokNik ?? $cocokEmail;
 
-            // Isian kosong tidak menghapus data yang sudah ada di web utama.
+            // Email bisa dipakai bersama dan NIK bisa salah ketik: kiriman yang tampaknya milik orang
+            // lain ditolak, bukan digabungkan ke peserta yang sudah ada.
+            if ($peserta && $galat = $this->galatBedaOrang($peserta, $request)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validation failed',
+                    'errors' => $galat,
+                ], 422);
+            }
+
             $data = collect($validator->validated())
                 ->only(self::FIELD_LSP)
                 ->filter(fn ($nilai) => $nilai !== null && $nilai !== '')
                 ->all();
 
             if ($peserta) {
-                $peserta->update($data);
+                // Hanya melengkapi yang kosong; isian yang sudah ada tidak pernah diganti.
+                $peserta->update(array_filter(
+                    $data,
+                    fn (string $kolom) => $this->belumTerisi($peserta, $kolom),
+                    ARRAY_FILTER_USE_KEY
+                ));
 
                 Log::info('Peserta updated from APL', [
                     'peserta_id' => $peserta->id,
                     'user_id' => $request->user_id
                 ]);
 
-                return $this->jawabPeserta($peserta, 'Peserta berhasil diupdate');
+                return $this->jawabPeserta($peserta, 'Peserta sudah ada; hanya isian kosong yang dilengkapi');
             }
 
             // Create new peserta
@@ -117,6 +132,52 @@ class PesertaController extends Controller
                 'message' => 'Terjadi kesalahan pada server. Silakan coba lagi.'
             ], 500);
         }
+    }
+
+    /**
+     * Galat bila kiriman tidak meyakinkan sebagai orang yang sama dengan peserta ini: NIK-nya
+     * berbeda, atau namanya berbeda padahal NIK dan email tidak sama-sama cocok.
+     *
+     * @return array<string, list<string>>|null
+     */
+    private function galatBedaOrang(Peserta $peserta, Request $request): ?array
+    {
+        $nikLama = $this->nikPolos($peserta->nik);
+        $nikBaru = $this->nikPolos($request->input('nik'));
+
+        if ($nikLama !== '' && $nikBaru !== '' && $nikLama !== $nikBaru) {
+            return ['nik' => ['NIK berbeda dengan peserta beremail sama di web utama.']];
+        }
+
+        $nikSama = $nikLama !== '' && $nikLama === $nikBaru;
+        $emailSama = $request->filled('email')
+            && strcasecmp(trim((string) $peserta->email), trim((string) $request->input('email'))) === 0;
+
+        if (! ($nikSama && $emailSama) && $this->namaPolos($peserta->nama) !== $this->namaPolos($request->input('nama'))) {
+            return ['nama' => ['Nama berbeda dengan peserta ber-NIK atau email sama di web utama.']];
+        }
+
+        return null;
+    }
+
+    /** NIK tanpa pemisah; isian asal seperti "-" menjadi kosong sehingga tidak menandai orang yang sama. */
+    private function nikPolos(?string $nik): string
+    {
+        return (string) preg_replace('/[\s.\-]+/', '', (string) $nik);
+    }
+
+    /** Nama tanpa beda huruf besar, spasi, dan tanda baca. */
+    private function namaPolos(?string $nama): string
+    {
+        return (string) preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower((string) $nama));
+    }
+
+    private function belumTerisi(Peserta $peserta, string $kolom): bool
+    {
+        $nilai = $peserta->getAttribute($kolom);
+
+        // "-" adalah alamat sementara pada peserta yang dibuat dari LMS.
+        return blank($nilai) || ($kolom === 'alamat' && trim((string) $nilai) === '-');
     }
 
     /**
