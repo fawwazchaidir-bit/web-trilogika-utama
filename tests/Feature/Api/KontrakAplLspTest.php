@@ -50,10 +50,64 @@ test('kiriman ulang tidak mengubah status dan program, dan isian kosong tidak me
         ->assertStatus(200)->assertJson(['status' => 'completed']);
 
     $peserta = Peserta::sole();
-    expect($peserta->nama)->toBe('Nama Baru')
+    expect($peserta->nama)->toBe('Peserta CONTOH')
         ->and($peserta->status)->toBe('completed')
         ->and($peserta->program_id)->toBe($program->id)
         ->and($peserta->telepon)->toBe('080000000000');
+});
+
+/** Peserta yang sudah lama ada di web utama, dengan sebagian kolom masih kosong. */
+function pesertaLama(array $ubah = []): Peserta
+{
+    return Peserta::create(array_merge([
+        'nama' => 'Peserta CONTOH', 'email' => 'peserta.contoh@example.com', 'nik' => '0000000000000000',
+        'telepon' => '081234567890', 'alamat' => '-', 'jenis_kelamin' => 'P', 'status' => 'active',
+    ], $ubah));
+}
+
+test('kiriman hanya mengisi yang kosong; isian yang sudah ada tidak diganti', function () {
+    // Tanpa NIK lama, jadi yang meyakinkan hanya email dan nama (beda huruf besar dan tanda baca).
+    $lama = pesertaLama(['nik' => null]);
+
+    kirimLsp(kontrakLsp(['nama' => 'PESERTA  CONTOH.']))->assertStatus(200)->assertJson(['peserta_id' => $lama->id]);
+
+    $baru = $lama->fresh();
+    expect(Peserta::count())->toBe(1)
+        ->and($baru->only('nama', 'telepon', 'jenis_kelamin'))
+        ->toBe(['nama' => 'Peserta CONTOH', 'telepon' => '081234567890', 'jenis_kelamin' => 'P'])
+        ->and($baru->alamat)->toBe('Alamat CONTOH')
+        ->and($baru->kode_pos)->toBe('00000')
+        ->and($baru->kode_skema)->toBe('CONTOH/001/2026');
+});
+
+test('kiriman yang tampaknya milik orang lain ditolak tanpa mengubah apa pun', function (array $diWebUtama, array $kiriman, string $isian) {
+    $lama = pesertaLama($diWebUtama);
+    $sebelum = $lama->fresh()->getAttributes();
+
+    kirimLsp(kontrakLsp($kiriman))->assertStatus(422)->assertJsonValidationErrors($isian);
+
+    expect(Peserta::count())->toBe(1)->and($lama->fresh()->getAttributes())->toBe($sebelum);
+})->with([
+    'email sama, NIK berbeda' => [[], ['nik' => '1111111111111111'], 'nik'],
+    'email sama, NIK lama kosong, nama berbeda' => [['nik' => null], ['nama' => 'Orang Lain'], 'nama'],
+    'NIK sama, email dan nama berbeda' => [[], ['email' => 'lain@example.com', 'nama' => 'Orang Lain'], 'nama'],
+    'NIK asal "-" dan email sama, nama berbeda' => [['nik' => '-'], ['nik' => '-', 'nama' => 'Orang Lain'], 'nama'],
+]);
+
+test('NIK yang sama dengan penulisan berbeda tidak dianggap berbeda', function () {
+    $lama = pesertaLama(['nik' => '0000 0000.0000-0000']);
+
+    kirimLsp(kontrakLsp())->assertStatus(200)->assertJson(['peserta_id' => $lama->id]);
+
+    expect($lama->fresh()->nik)->toBe('0000 0000.0000-0000');
+});
+
+test('NIK sama dengan nama sama tetapi email lain tetap dikenali, dan email lama dipertahankan', function () {
+    $lama = pesertaLama();
+
+    kirimLsp(kontrakLsp(['email' => 'baru@example.com']))->assertStatus(200)->assertJson(['peserta_id' => $lama->id]);
+
+    expect($lama->fresh()->email)->toBe('peserta.contoh@example.com')->and(Peserta::count())->toBe(1);
 });
 
 test('batas panjang dan jenis kelamin mengikuti LSP', function () {
