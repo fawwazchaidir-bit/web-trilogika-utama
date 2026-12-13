@@ -162,7 +162,9 @@
                 },
                 ],
                 order: [
-                    [1, 'desc'] // Default sort by No. Sertifikat
+                    // Default: No. Sertifikat menurun. Draft pengajuan (belum bernomor) tetap tampil paling atas:
+                    // ditegakkan server lewat App\Support\UrutanDaftarSertifikat.
+                    [1, 'desc']
                 ]
             });
 
