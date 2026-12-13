@@ -9,6 +9,7 @@ use App\Services\Payment\TagihanResolver;
 use App\Support\AmankanSelExcel;
 use App\Support\Rupiah;
 use Illuminate\Console\Command;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -178,6 +179,9 @@ class AuditPaidOrders extends Command
 
     private ?bool $adaTabelLog = null;
 
+    /** Sudah memperingatkan bahwa info sertifikat tidak bisa dimuat (cukup sekali per jalan). */
+    private bool $sertifikatGagal = false;
+
     /** Panggilan Midtrans yang gagal berturut-turut sampai saat ini, dan id pesanan pertama/terakhir dari rangkaian itu. */
     private int $gagalBeruntun = 0;
 
@@ -202,6 +206,7 @@ class AuditPaidOrders extends Command
         $this->tanggalAwal = $this->tanggalAkhir = null;
         $this->sudahMemanggilMidtrans = false;
         $this->adaTabelLog = null;
+        $this->sertifikatGagal = false;
         $this->gagalBeruntun = 0;
         $this->awalRangkaianGagal = $this->akhirRangkaianGagal = null;
         $this->dihentikanDini = false;
@@ -616,7 +621,7 @@ class AuditPaidOrders extends Command
      * @param  list<string>  $email
      * @return array<string, list<int>> email => daftar id program
      */
-    private function muatSertifikat(array $email): array
+    private function muatSertifikat(array $email): ?array
     {
         if ($email === []) {
             return [];
@@ -624,16 +629,30 @@ class AuditPaidOrders extends Command
 
         $hasil = [];
 
-        foreach (['e_sertifs', 'sertifikat_kompetensis'] as $tabel) {
-            $baris = DB::table($tabel)
-                ->join('pesertas', 'pesertas.id', '=', $tabel.'.peserta_id')
-                ->where($tabel.'.status', 'published')
-                ->whereIn(DB::raw('LOWER(TRIM(pesertas.email))'), $email)
-                ->get([DB::raw('LOWER(TRIM(pesertas.email)) as email_peserta'), $tabel.'.program_id']);
+        try {
+            foreach (['e_sertifs', 'sertifikat_kompetensis'] as $tabel) {
+                $baris = DB::table($tabel)
+                    ->join('pesertas', 'pesertas.id', '=', $tabel.'.peserta_id')
+                    ->where($tabel.'.status', 'published')
+                    ->whereIn(DB::raw('LOWER(TRIM(pesertas.email))'), $email)
+                    ->get([DB::raw('LOWER(TRIM(pesertas.email)) as email_peserta'), $tabel.'.program_id']);
 
-            foreach ($baris as $b) {
-                $hasil[$b->email_peserta][] = (int) $b->program_id;
+                foreach ($baris as $b) {
+                    $hasil[$b->email_peserta][] = (int) $b->program_id;
+                }
             }
+        } catch (QueryException $e) {
+            // Pesan QueryException memuat SQL dengan nilai binding (di sini email peserta). Dibiarkan lolos, pesan itu
+            // tercetak ke layar dan masuk laravel.log, padahal keluaran command tidak boleh memuat data pribadi. Info
+            // sertifikat hanya pendukung (tidak mengubah kategori), jadi kegagalannya tidak menghentikan laporan: baris
+            // CSV menulis "tidak bisa diperiksa" dan hanya kelas serta kode galat yang dicatat.
+            if (! $this->sertifikatGagal) {
+                $this->sertifikatGagal = true;
+                $this->warn('Info sertifikat tidak bisa dimuat (galat basis data '.$e->getCode().'); kolom sertifikat_terbit ditulis "tidak bisa diperiksa". Kategori tidak terpengaruh.');
+                Log::warning('Audit pesanan lunas: info sertifikat tidak bisa dimuat.', ['kelas' => $e::class, 'kode' => (string) $e->getCode()]);
+            }
+
+            return null;
         }
 
         return $hasil;
@@ -908,9 +927,13 @@ class AuditPaidOrders extends Command
         return (string) $nilai.($order->cashback_transferred ? ' (sudah ditransfer '.$this->waktu($order->cashback_transferred_at).')' : ' (belum ditransfer)');
     }
 
-    /** @param  array<string, list<int>>  $sertifikat */
-    private function teksSertifikat(PesanProgram $order, array $sertifikat): string
+    /** @param  array<string, list<int>>|null  $sertifikat  null = pengecekan sertifikat gagal (lihat muatSertifikat) */
+    private function teksSertifikat(PesanProgram $order, ?array $sertifikat): string
     {
+        if ($sertifikat === null) {
+            return 'tidak bisa diperiksa';
+        }
+
         $program = $sertifikat[$this->normalEmail($order->email)] ?? [];
 
         if ($program === []) {

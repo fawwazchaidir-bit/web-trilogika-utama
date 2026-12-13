@@ -11,6 +11,7 @@ use App\Models\PromoCode;
 use App\Models\ReferralCode;
 use App\Services\Payment\MidtransPaymentService;
 use Illuminate\Console\OutputStyle;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -1560,3 +1561,34 @@ it('berkas CSV memuat data pribadi sehingga izinnya hanya pemilik (0600), termas
 
     expect(audBerkas())->toHaveCount(2)->and($order->id)->toBeInt();
 })->skip(DIRECTORY_SEPARATOR === '\\', 'Izin berkas POSIX tidak berlaku di Windows.');
+
+it('info sertifikat yang gagal dimuat tidak menghentikan laporan dan emailnya tidak bocor lewat pesan galat SQL', function () {
+    $path = tempnam(sys_get_temp_dir(), 'aud-log-');
+    $nama = 'aud'.uniqid();
+    config(['logging.default' => $nama, 'logging.channels.'.$nama => ['driver' => 'single', 'path' => $path, 'level' => 'debug']]);
+    $this->berkasLog = $path;
+
+    $rahasia = 'sertifikat.rahasia@example.test';
+    $order = audOrderTanpaOrderId(['email' => $rahasia]);
+
+    // Kueri sertifikat gagal (mis. tabel atau kolom di produksi berbeda). Pesan QueryException memuat SQL dengan nilai
+    // binding, yaitu email peserta: tidak boleh sampai ke layar atau laravel.log.
+    DB::beforeExecuting(function (string $sql, array $bindings) {
+        if (str_contains($sql, 'e_sertifs')) {
+            throw new QueryException('testing', $sql, $bindings, new PDOException('SQLSTATE[42S02]: tabel tidak ada', 42));
+        }
+    });
+
+    [$kode, $keluaran] = audJalankan();
+
+    $log = (string) file_get_contents($path);
+    $baris = audCari($order->id);
+
+    expect($kode)->toBe(0)
+        ->and($keluaran)->toContain('Info sertifikat tidak bisa dimuat')
+        ->and($keluaran)->not->toContain($rahasia)
+        ->and($log)->toContain('info sertifikat tidak bisa dimuat')
+        ->and($log)->not->toContain($rahasia)
+        ->and($baris['kategori'])->toBe('TANPA_ORDER_ID')
+        ->and($baris['sertifikat_terbit'])->toBe('tidak bisa diperiksa');
+});
