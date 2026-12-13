@@ -1,6 +1,10 @@
 <?php
 
+use App\Actions\Checkout\CreateRegistration;
+use App\Actions\Checkout\Registration;
+use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
+use App\Services\Checkout\PricingService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Spatie\Activitylog\Models\Activity;
@@ -131,4 +135,89 @@ it('duplikat juga terdeteksi terhadap pesanan online yang belum dibayar', functi
 
     $this->actingAs($this->admin)->post(route('admin.pesan-program.store'), M::data($this->program, $jadwal, ['email' => 'ONLINE@domain-tidak-ada-xyz.test']))
         ->assertSessionHasErrors('konfirmasi_duplikat');
+});
+
+/**
+ * Cek duplikat harus atomik dengan penyimpanan (balapan: klik ganda, dua tab, retry proxy). Satu proses tidak bisa
+ * membalap dirinya sendiri, jadi permintaan pesaing disisipkan tepat SEBELUM transaksi simpan dimulai (setelah pemeriksaan
+ * awal lolos): hanya pemeriksaan ulang di dalam transaksi yang bisa menangkapnya. Buktinya di MariaDB dengan dua proses nyata
+ * (pcntl_fork) dicatat di deskripsi PR; di sini perilakunya dikunci dengan cara yang andal di SQLite.
+ */
+function sisipkanPesaingSebelumSimpan(Closure $pesaing): void
+{
+    $perantara = new class(app(PricingService::class)) extends CreateRegistration
+    {
+        public ?Closure $sebelum = null;
+
+        public function simpanDalamTransaksi(...$argumen): Registration
+        {
+            if ($this->sebelum !== null) {
+                $jalankan = $this->sebelum;
+                $this->sebelum = null;
+                $jalankan();
+            }
+
+            return parent::simpanDalamTransaksi(...$argumen);
+        }
+    };
+    $perantara->sebelum = $pesaing;
+    app()->instance(CreateRegistration::class, $perantara);
+}
+
+it('duplikat yang muncul sesudah pemeriksaan awal tetap ditolak oleh pemeriksaan ulang di dalam transaksi', function () {
+    $jadwal = M::jadwal($this->program);
+    $email = 'balapan@domain-tidak-ada-xyz.test';
+
+    sisipkanPesaingSebelumSimpan(fn () => M::pesananManual($this->admin, ['email' => $email], $this->program, $jadwal));
+
+    $this->actingAs($this->admin)->post(route('admin.pesan-program.store'), M::data($this->program, $jadwal, ['email' => $email]))
+        ->assertSessionHasErrors(['konfirmasi_duplikat' => 'Peserta dengan email ini sudah terdaftar di jadwal yang sama (status: Lunas Penuh, tanggal: 14-12-2026). Centang konfirmasi bila memang ingin menambah pendaftaran baru.']);
+
+    // Hanya pesanan pesaing yang jadi: satu pesanan, satu baris pembayaran, satu log pembuatan (omzet tidak ganda)
+    expect(PesanProgram::query()->count())->toBe(1)
+        ->and(PembayaranPesanan::query()->count())->toBe(1)
+        ->and(Activity::query()->where('event', 'pendaftar_manual_dibuat')->count())->toBe(1);
+});
+
+it('pemeriksaan ulang di dalam transaksi tidak berlaku bila admin sudah mengonfirmasi duplikat', function () {
+    $jadwal = M::jadwal($this->program);
+    $email = 'konfirmasi@domain-tidak-ada-xyz.test';
+
+    sisipkanPesaingSebelumSimpan(fn () => M::pesananManual($this->admin, ['email' => $email], $this->program, $jadwal));
+
+    $this->actingAs($this->admin)->post(route('admin.pesan-program.store'), M::data($this->program, $jadwal, ['email' => $email, 'konfirmasi_duplikat' => '1']))
+        ->assertSessionHasNoErrors();
+
+    expect(PesanProgram::query()->where('email', $email)->count())->toBe(2);
+});
+
+it('pesaing yang dibatalkan atau berada di jadwal lain tidak membuat pemeriksaan ulang menolak', function () {
+    $jadwal = M::jadwal($this->program);
+    $jadwalLain = M::jadwal($this->program);
+    $email = 'bukan-duplikat@domain-tidak-ada-xyz.test';
+
+    sisipkanPesaingSebelumSimpan(function () use ($email, $jadwal, $jadwalLain) {
+        M::pesananManual($this->admin, ['email' => $email], $this->program, $jadwalLain);
+        M::pesananManual($this->admin, ['email' => $email], $this->program, $jadwal)->forceFill(['status' => 'canceled'])->save();
+    });
+
+    $this->actingAs($this->admin)->post(route('admin.pesan-program.store'), M::data($this->program, $jadwal, ['email' => $email]))
+        ->assertSessionHasNoErrors();
+
+    expect(PesanProgram::query()->where('email', $email)->count())->toBe(3);
+});
+
+it('penolakan duplikat di dalam transaksi tidak memakai kuota kode promo', function () {
+    $jadwal = M::jadwal($this->program);
+    $email = 'kuota@domain-tidak-ada-xyz.test';
+    $promo = M::promo(['value' => 10, 'max_usage' => 1]);
+
+    sisipkanPesaingSebelumSimpan(fn () => M::pesananManual($this->admin, ['email' => $email], $this->program, $jadwal));
+
+    $this->actingAs($this->admin)->post(route('admin.pesan-program.store'), M::data($this->program, $jadwal, [
+        'email' => $email, 'promo_code' => $promo->code, 'promo_code_id' => $promo->id,
+    ]))->assertSessionHasErrors('konfirmasi_duplikat');
+
+    expect($promo->fresh()->used_count)->toBe(0)
+        ->and(PesanProgram::query()->count())->toBe(1);
 });

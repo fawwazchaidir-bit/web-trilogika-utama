@@ -93,7 +93,11 @@ class CreateManualRegistration
 
         $hargaKhusus = $this->hargaKhusus($data, $program, $quote, $superAdmin);
 
-        if (! (bool) ($data['konfirmasi_duplikat'] ?? false)) {
+        $konfirmasiDuplikat = (bool) ($data['konfirmasi_duplikat'] ?? false);
+
+        // Pemeriksaan awal di luar transaksi: gagal cepat dengan pesan yang sama tanpa menahan kunci apa pun. Yang
+        // menentukan adalah pemeriksaan ulang di dalam transaksi (sesudahKunciKode di bawah).
+        if (! $konfirmasiDuplikat) {
             $this->tolakBilaDuplikat($data, $schedule);
         }
 
@@ -104,6 +108,20 @@ class CreateManualRegistration
         $baris = null;
 
         $opsi = new OpsiSimpan(
+            // Cek duplikat harus atomik dengan penyimpanan: dua permintaan yang sama persis (klik ganda, dua tab, retry
+            // proxy) sama-sama lolos pemeriksaan awal dan membuat dua pesanan lunas (omzet ganda). Di dalam transaksi,
+            // baris jadwal dikunci (sesudah kunci baris kode, jadi urutannya selalu kode lalu jadwal), sehingga permintaan
+            // kedua menunggu yang pertama commit lalu melihat pesanannya. Tanpa konfirmasi admin saja: pendaftaran ganda
+            // yang sudah dikonfirmasi memang diizinkan dan tidak perlu diserialkan.
+            sesudahKunciKode: function (ProgramSchedule $jadwal) use ($data, $konfirmasiDuplikat): void {
+                if ($konfirmasiDuplikat) {
+                    return;
+                }
+
+                ProgramSchedule::query()->whereKey($jadwal->getKey())->lockForUpdate()->first(['id']);
+
+                $this->tolakBilaDuplikat($data, $jadwal, kunci: true);
+            },
             // Harga khusus menggantikan harga SETELAH promo/referral (kode sudah divalidasi dan dikunci di transaksi).
             // Cashback referral ikut harga akhir: dihitung ulang dengan aturan yang sama dengan alur publik (persen dari
             // harga, tidak pernah melebihi harga; harga akhir Rp0 berarti cashback 0). Tanpa ini pemilik kode dibayar
@@ -255,10 +273,13 @@ class CreateManualRegistration
      * yang ada supaya admin bisa memutuskan; isian form dipertahankan oleh pemanggil (ValidationException = withInput).
      *
      * @param  array<string, mixed>  $data
+     * @param  bool  $kunci  pemeriksaan di dalam transaksi setelah baris jadwal terkunci: locking read, supaya pesanan yang
+     *                       baru di-commit permintaan lain terbaca walau snapshot transaksi ini sudah terbentuk lebih awal
+     *                       (InnoDB REPEATABLE READ; SELECT biasa memakai snapshot lama)
      *
      * @throws ValidationException
      */
-    private function tolakBilaDuplikat(array $data, ProgramSchedule $schedule): void
+    private function tolakBilaDuplikat(array $data, ProgramSchedule $schedule, bool $kunci = false): void
     {
         $email = mb_strtolower(trim((string) $data['email']));
 
@@ -266,6 +287,7 @@ class CreateManualRegistration
             ->where('program_schedule_id', $schedule->getKey())
             ->whereRaw('LOWER(email) = ?', [$email])
             ->where('status', '!=', MidtransPaymentService::STATUS_CANCELED)
+            ->when($kunci, fn ($q) => $q->lockForUpdate())
             ->orderByDesc('id')
             ->first(['id', 'status', 'created_at']);
 

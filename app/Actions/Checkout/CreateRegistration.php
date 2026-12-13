@@ -150,6 +150,12 @@ class CreateRegistration
                 }
             }
 
+            // Pemeriksaan yang harus atomik dengan penyimpanan, SESUDAH kunci kode (urutan kunci: kode lalu jadwal);
+            // alur publik tidak punya.
+            if ($opsi?->sesudahKunciKode !== null) {
+                ($opsi->sesudahKunciKode)($schedule);
+            }
+
             // Penyesuaian harga setelah kode (harga khusus pendaftar manual); alur publik tidak punya.
             if ($opsi?->sesudahKode !== null) {
                 $quote = ($opsi->sesudahKode)($quote, $codeModel);
