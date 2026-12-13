@@ -153,6 +153,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 ### TUGAS 0.4 — Rekonsiliasi pesanan lama yang mungkin dipalsukan
 - **Estimasi:** 2–3 jam
 - **Latar:** sebelum perbaikan, siapa pun bisa menandai pesanan lunas lewat `pay-success`.
+- **Status:** command sudah dibuat: `app/Console/Commands/AuditPaidOrders.php` (`php artisan payments:audit-paid`, cara menjalankan di `CHECKLIST-TIM.md`). Sketsa di bawah hanya gambaran awal.
 - **Langkah:** buat command sekali pakai (mode laporan saja, **tidak mengubah data**):
   ```php
   // app/Console/Commands/AuditPaidOrders.php  (signature: payments:audit-paid)

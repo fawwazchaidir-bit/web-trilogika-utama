@@ -129,7 +129,7 @@ php artisan view:cache
   ```
   Rapikan manual bila ada (tidak dihapus otomatis karena menyangkut file di disk).
 - [ ] **Cek no. telepon aneh di lead Meta:** `SELECT id, no_tlp FROM fb_messages WHERE no_tlp REGEXP '[^0-9+]';` — baris itu kini hanya tampil sebagai angka di tombol WhatsApp; periksa & bersihkan yang mencurigakan.
-- [ ] **Audit pesanan "lunas" lama (TUGAS 0.4):** command `payments:audit-paid` **belum dibuat** (spesifikasi di `TUGAS-DEVELOPER.md`). Sebelum membuatnya, hasilnya baru bisa menjawab apakah ada pesanan yang pernah dipalsukan. Serahkan daftar ke Finance/CEO untuk ditindaklanjuti manual.
+- [ ] **Audit pesanan "lunas" lama (TUGAS 0.4):** command `payments:audit-paid` sudah ada (read-only: hanya membuat laporan, tidak mengubah data). Jalankan di server produksi dengan server key produksi, di luar jam ramai: `php artisan payments:audit-paid --tanpa-midtrans` (ringkasan cepat tanpa API), lalu `--limit=20` (uji), lalu tanpa opsi (semua); ulangi pesanan `GAGAL_CEK` dengan `--mulai-id=<id>`. CSV ada di `storage/app/audit/` (memuat nama, email, telepon: unduh lewat File Manager cPanel ke laptop Finance, lalu **hapus dari server**). Serahkan daftar ke Finance/CEO untuk ditindaklanjuti manual (cocokkan dengan mutasi bank/kas); perubahan status dilakukan admin lewat halaman edit pesanan, bukan oleh command.
 
 ---
 
