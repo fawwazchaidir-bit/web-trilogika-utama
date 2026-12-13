@@ -240,7 +240,7 @@ class MidtransPaymentService
             return self::RESULT_NEEDS_REVIEW;
         }
 
-        $expected = (int) round((float) $order->harga + (float) ($order->admin_fee ?? 0));
+        $expected = $this->tagihanMidtrans($order);
         $received = (int) round((float) ($transaction->gross_amount ?? 0));
 
         if ($expected !== $received) {
@@ -277,6 +277,16 @@ class MidtransPaymentService
         }
 
         return self::RESULT_PAID;
+    }
+
+    /**
+     * Nominal transaksi Midtrans yang seharusnya tercatat untuk pesanan ini: harga + biaya admin, dibulatkan ke rupiah.
+     * Untuk pesanan DP, `harga` menyimpan nominal DP (transaksi Midtrans pertama), jadi hasilnya nominal DP + biaya admin.
+     * Satu sumber rumus: dipakai pengecekan nominal markPaid dan command audit payments:audit-paid.
+     */
+    public function tagihanMidtrans(PesanProgram $order): int
+    {
+        return (int) round((float) $order->harga + (float) ($order->admin_fee ?? 0));
     }
 
     private function markFailed(PesanProgram $order): string
