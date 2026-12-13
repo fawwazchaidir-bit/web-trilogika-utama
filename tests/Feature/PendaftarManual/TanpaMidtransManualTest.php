@@ -179,6 +179,23 @@ it('butir 4: pengaman Tandai batal melewati pesanan manual yang lolos ke daftar 
         ->and(MT_Tests::$lastHttpRequest)->toBeNull();
 });
 
+it('butir 4: pengaman Tandai batal melewati pesanan manual SEBELUM sync() dipanggil (lapis pertama, bukan hanya RESULT_MANUAL)', function () {
+    // sync() sendiri sudah mengembalikan RESULT_MANUAL, dan hasil itu jatuh ke perlu_dicek yang sama dengan pengaman; tes di
+    // atas tidak bisa membedakan keduanya. Di sini sync() tidak boleh disentuh sama sekali untuk pesanan manual.
+    $manual = manualBelumBayar($this);
+    PesanProgram::query()->update(['created_at' => now()->subDays(10)]);
+
+    $this->mock(MidtransPaymentService::class, fn ($mock) => $mock->shouldNotReceive('sync'));
+
+    $periksa = new ReflectionMethod(DashboardMetrics::class, 'periksaKeMidtrans');
+    $periksa->setAccessible(true);
+    $hasil = $periksa->invoke(null, collect([PesanProgram::query()->find($manual->id)]), 5.0);
+
+    expect($hasil['perlu_dicek'])->toBe(1)
+        ->and($hasil['diperiksa'])->toBe(1)
+        ->and($hasil['aman'])->toBe([]);
+});
+
 it('butir 4: sync dan apply (webhook) pada pesanan manual mengembalikan RESULT_MANUAL tanpa mengubah baris', function () {
     $manual = manualBelumBayar($this);
     $layanan = app(MidtransPaymentService::class);
