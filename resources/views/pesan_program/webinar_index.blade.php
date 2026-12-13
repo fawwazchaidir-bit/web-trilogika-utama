@@ -33,8 +33,9 @@
                 <div class="card-header">
                     <h3>Data Pendaftaran Langsung (Webinar)</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <div class="row mb-3">
+                    <div class="row mb-3 g-2 align-items-center">
                         <div class="col-md-3">
+                            <label for="filter-lms-type" class="visually-hidden">Tipe program</label>
                             <select id="filter-lms-type" class="form-select">
                                 <option value="">Semua Tipe Program</option>
                                 <option value="lms">LMS</option>
@@ -42,17 +43,34 @@
                             </select>
                         </div>
                         <div class="col-md-3">
-                            {{-- Kartu Piutang DP di dasbor menautkan ke halaman ini dengan ?ada_sisa=1 --}}
-                            <div class="form-check mt-2">
-                                <input class="form-check-input" type="checkbox" id="filter-ada-sisa" value="1" @checked(request()->boolean('ada_sisa'))>
-                                <label class="form-check-label" for="filter-ada-sisa">Ada sisa tagihan</label>
-                            </div>
+                            {{-- Sumber pendaftaran: Online = lewat Midtrans (termasuk gratis dan data lama), Manual = diinput admin.
+                                 Kartu Belum bayar (manual) di dasbor menautkan ke sini dengan ?sumber=manual&belum_bayar=1 --}}
+                            <label for="filter-sumber" class="visually-hidden">Sumber pendaftaran</label>
+                            <select id="filter-sumber" class="form-select">
+                                <option value="">Semua Sumber</option>
+                                <option value="online" @selected(request('sumber') === 'online')>Online (Midtrans)</option>
+                                <option value="manual" @selected(request('sumber') === 'manual')>Manual</option>
+                            </select>
                         </div>
-                        <div class="col-md-6 text-end">
+                        <div class="col-md-6 d-flex flex-wrap gap-2 justify-content-md-end">
+                            <a href="{{ route('admin.pesan-program.create', ['jenis' => 'webinar']) }}" class="btn btn-primary">
+                                <i class="bi bi-plus-lg"></i> Tambah Pendaftar Manual
+                            </a>
                             <button type="button" class="btn btn-primary block" data-bs-toggle="modal"
                                 data-bs-target="#default">
                                 Export Excel
                             </button>
+                        </div>
+                        <div class="col-12 d-flex flex-wrap column-gap-4">
+                            {{-- Kartu Piutang DP di dasbor menautkan ke halaman ini dengan ?ada_sisa=1 --}}
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="filter-ada-sisa" value="1" @checked(request()->boolean('ada_sisa'))>
+                                <label class="form-check-label" for="filter-ada-sisa">Ada sisa tagihan</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="filter-belum-bayar" value="1" @checked(request()->boolean('belum_bayar'))>
+                                <label class="form-check-label" for="filter-belum-bayar">Belum bayar</label>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -138,9 +156,8 @@
                     data: function (d) {
                         d.lms_type = $('#filter-lms-type').val();
                         d.ada_sisa = $('#filter-ada-sisa').is(':checked') ? 1 : '';
-                        // Kartu Belum bayar (manual) di dasbor menautkan ke halaman ini dengan ?sumber=manual&belum_bayar=1
-                        d.sumber = @json((string) request('sumber'));
-                        d.belum_bayar = @json(request()->boolean('belum_bayar') ? 1 : '');
+                        d.sumber = $('#filter-sumber').val();
+                        d.belum_bayar = $('#filter-belum-bayar').is(':checked') ? 1 : '';
                     }
                 },
                 pageLength: 10,
@@ -170,7 +187,7 @@
                     render: function (data, type, row) {
                         return `
                                 <div class="d-flex flex-column gap-1">
-                                    <div class="d-flex gap-1 align-items-center">
+                                    <div class="d-flex flex-wrap gap-1 align-items-center">
                                         ${row.tipe_lms}
                                         ${data}
                                     </div>
@@ -190,7 +207,7 @@
             });
 
             // Reload table when filter changes
-            $('#filter-lms-type, #filter-ada-sisa').on('change', function () {
+            $('#filter-lms-type, #filter-ada-sisa, #filter-sumber, #filter-belum-bayar').on('change', function () {
                 table.ajax.reload();
             });
 

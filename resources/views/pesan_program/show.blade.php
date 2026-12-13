@@ -170,6 +170,43 @@
                 <td>:</td>
                 <td><span class="badge bg-dark" data-sumber-manual>Manual</span> <span class="text-muted">(tanpa Midtrans)</span></td>
             </tr>
+            {{-- Pembayaran manual yang berlaku (bukan refund, bukan yang dibatalkan): metode, kwitansi, dan bukti ada di barisnya.
+                 Dipakai bentuk satu baris direktif php (bukan blok): halaman ini sudah memakai bentuk satu baris di atas, dan
+                 Blade memasangkannya dengan penutup blok berikutnya sehingga isi di antaranya tidak terkompilasi. --}}
+            @php($bayarManual = $panel->riwayat->filter(fn ($b) => $b->sumber === \App\Models\PembayaranPesanan::SUMBER_MANUAL && ! $b->isVoid() && ! $b->isRefund()))
+            @php($labelMetodeManual = \App\Models\PembayaranPesanan::LABEL_METODE_MANUAL)
+            @php($bayarBukti = $bayarManual->filter(fn ($b) => filled($b->bukti_bayar)))
+            <tr>
+                <td>Metode bayar manual</td>
+                <td>:</td>
+                <td data-metode-manual>
+                    @if ($bayarManual->isEmpty())
+                        <span class="text-muted">Belum ada pembayaran yang dicatat</span>
+                    @else
+                        {{ $bayarManual->pluck('metode')->filter()->map(fn ($m) => $labelMetodeManual[$m] ?? $m)->unique()->implode(', ') ?: '-' }}
+                    @endif
+                </td>
+            </tr>
+            <tr>
+                <td>No. kwitansi</td>
+                <td>:</td>
+                <td class="text-break" data-kwitansi-manual>{{ $bayarManual->pluck('no_kwitansi')->filter()->unique()->implode(', ') ?: '-' }}</td>
+            </tr>
+            <tr>
+                <td>Bukti bayar</td>
+                <td>:</td>
+                <td data-bukti-manual>
+                    @forelse ($bayarBukti as $b)
+                        <div>
+                            <a href="{{ route('admin.pesan-program.pembayaran.bukti', [$pesanProgram, $b]) }}" target="_blank" rel="noopener">
+                                <i class="bi bi-download"></i> Unduh bukti ({{ $b->labelJenis() }}, {{ $b->dibayar_at?->translatedFormat('d M Y') }})
+                            </a>
+                        </div>
+                    @empty
+                        -
+                    @endforelse
+                </td>
+            </tr>
             <tr>
                 <td>Diinput oleh</td>
                 <td>:</td>
