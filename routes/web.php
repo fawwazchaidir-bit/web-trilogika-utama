@@ -166,7 +166,7 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
 
     // Pendaftar program (resource ini sebelumnya terdaftar dua kali)
     Route::post('pesan-program/export', [PesanProgramController::class, 'export'])->name('pesan-program.export');
-    Route::resource('pesan-program', PesanProgramController::class)->except(['create']);
+    Route::resource('pesan-program', PesanProgramController::class);
     Route::post('pesan-program/export-to-peserta/{pesanProgram}', [PesanProgramController::class, 'exportToPeserta'])->name('pesan-program.export-to-peserta');
     Route::post('pesan-program/promote-to-alumni/{pesanProgram}', [PesanProgramController::class, 'promoteToAlumni'])->name('pesan-program.promote-to-alumni');
 

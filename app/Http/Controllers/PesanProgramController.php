@@ -3,14 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Alumni\PromoteToAlumni;
+use App\Actions\Checkout\CreateManualRegistration;
 use App\DataTables\PesanProgramDataTable;
 use App\Exceptions\PembayaranDitolak;
 use App\Exports\PesanProgramExport;
 use App\Http\Controllers\Concerns\MenanganiPembayaranDitolak;
 use App\Http\Requests\Pembayaran\UbahStatusPesananRequest;
+use App\Http\Requests\StoreManualRegistrationRequest;
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\Peserta;
+use App\Models\Program;
+use App\Services\Checkout\PricingService;
 use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PanelPembayaran;
 use App\Services\Payment\PembayaranService;
@@ -60,10 +64,81 @@ class PesanProgramController extends Controller
     }
 
     /**
-     * Store a newly created resource in storage.
+     * Form "Tambah Pendaftar Manual": peserta yang membayar langsung di kantor atau lokasi (admin dan super-admin).
+     *
+     * Admin hanya mendapat jadwal yang terbuka (Program::isScheduleOpenForRegistration); super-admin mendapat semua jadwal
+     * program aktif, dengan penanda `tertutup` untuk input susulan. ?jenis=webinar menyaring ke kategori Webinar supaya
+     * tombol di halaman Webinar langsung relevan. Harga khusus (nego) hanya tampil untuk super-admin.
      */
-    public function store(Request $request)
+    public function create(Request $request)
     {
+        $superAdmin = (bool) $request->user()->hasRole('super-admin');
+        $webinar = $request->query('jenis') === 'webinar';
+
+        $programs = Program::query()
+            ->where('status', 'active')
+            ->when($webinar, fn ($q) => $q->where('category_id', self::WEBINAR_CATEGORY_ID))
+            ->with('schedules')
+            ->orderBy('title')
+            ->get()
+            ->map(function (Program $program) use ($superAdmin) {
+                $jadwal = $program->schedules
+                    ->sortByDesc('start_time')
+                    ->map(fn ($j) => [
+                        'id' => $j->id,
+                        'label' => $j->start_time?->format('d M Y H:i').' - '.$j->end_time?->format('d M Y H:i'),
+                        'tertutup' => ! $program->isScheduleOpenForRegistration($j),
+                    ])
+                    // Admin biasa hanya jadwal terbuka; super-admin semuanya (yang tertutup diberi penanda di dropdown).
+                    ->filter(fn (array $j) => $superAdmin || ! $j['tertutup'])
+                    ->values()
+                    ->all();
+
+                return [
+                    'id' => $program->id,
+                    'title' => $program->title,
+                    'harga' => (int) round((float) $program->harga),
+                    'harga_dp' => (int) round((float) $program->harga_dp),
+                    // Aturan yang sama dengan PricingService::quote: DP hanya untuk program berbayar dengan harga_dp > MIN_DP
+                    'dp_tersedia' => $program->harga > 0 && $program->harga_dp > PricingService::MIN_DP,
+                    'jadwal' => $jadwal,
+                ];
+            })
+            ->values();
+
+        return view('pesan_program.create', [
+            'programs' => $programs,
+            'superAdmin' => $superAdmin,
+            'webinar' => $webinar,
+        ]);
+    }
+
+    /**
+     * Simpan pendaftar manual. Seluruh aturan (jadwal, harga, promo, harga khusus, duplikat, pencatatan pembayaran, log)
+     * ada di CreateManualRegistration; di sini hanya memetakan hasilnya ke respons web. ValidationException (kode promo,
+     * jadwal ditutup, duplikat, dan sejenisnya) otomatis kembali ke form dengan isian lama; penolakan bisnis pencatatan
+     * pembayaran dipetakan ke field form dengan cara yang sama (tidak ada pesanan yang tersisa).
+     */
+    public function store(StoreManualRegistrationRequest $request, CreateManualRegistration $buat)
+    {
+        try {
+            $registration = $buat->handle($request->validated(), $request->codeSelection(), $request->user());
+        } catch (PembayaranDitolak $e) {
+            return $this->tanggapiPenolakan($e, url()->previous(), [
+                'nominal' => 'jenis_bayar',
+                'jenis' => 'jenis_bayar',
+                'dibayar_at' => 'tanggal_bayar',
+                'metode' => 'metode_bayar_manual',
+                'catatan' => 'catatan_admin',
+                'pesanan' => 'jenis_bayar',
+                'pembayaran' => 'jenis_bayar',
+                'sumber' => 'jenis_bayar',
+            ]);
+        }
+
+        return redirect()
+            ->route('admin.pesan-program.show', $registration->order)
+            ->with('success', 'Pendaftar manual berhasil ditambahkan. Status: '.CreateManualRegistration::labelStatus($registration->order).'.');
     }
 
     /**
