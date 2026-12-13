@@ -158,6 +158,9 @@
                             Hanya jadwal yang masih terbuka. Untuk jadwal yang sudah ditutup, hubungi super-admin.
                         @endif
                     </div>
+                    <div class="small text-warning-emphasis fw-semibold mt-1" id="peringatan-jadwal-tertutup" role="status" hidden>
+                        Jadwal yang dipilih sudah ditutup atau lewat: dicatat sebagai input susulan.
+                    </div>
                     <div class="small text-danger mt-1" id="galat-jadwal" role="alert" hidden>
                         <span id="teks-galat-jadwal"></span>
                         <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="ulang-jadwal">Coba lagi</button>
@@ -363,6 +366,13 @@
             o.textContent = teks;
             jadwal.appendChild(o);
             jadwal.disabled = nonaktif !== false;
+            perbaruiPeringatanJadwal();
+        }
+
+        // Label opsi terpotong di kotak pilihan yang sudah terpilih (kolom sempit); peringatan jadwal tertutup ditulis utuh di bawahnya.
+        function perbaruiPeringatanJadwal() {
+            var o = jadwal.options[jadwal.selectedIndex];
+            document.getElementById('peringatan-jadwal-tertutup').hidden = !(o && o.dataset.tertutup === '1');
         }
 
         function tampilGalatJadwal(pesan, bisaUlang) {
@@ -402,9 +412,11 @@
                     var o = document.createElement('option');
                     o.value = String(j.id);
                     o.textContent = (j.label_waktu || j.label) + (j.tertutup ? ' (Tertutup, input susulan)' : '');
+                    if (j.tertutup) { o.dataset.tertutup = '1'; }
                     jadwal.appendChild(o);
                 });
                 if (jadwalLama !== '') { jadwal.value = jadwalLama; }
+                perbaruiPeringatanJadwal();
                 jadwalLama = ''; // isian lama hanya dipulihkan sekali
             }).catch(function () {
                 if (nomor !== urutanMuat) { return; }
@@ -504,14 +516,30 @@
         }
 
         function statusRingkas(h) {
+            // Total Rp0 diperiksa SEBELUM status: server mencatatnya sebagai gratis dan lunas (paid_at hari ini, tanpa baris
+            // pembayaran) apa pun pilihan status; tanggal dan metode bayar yang diisi tidak dipakai.
+            if (h.total === 0) {
+                if (h.dp) { return 'Tidak bisa disimpan: harga khusus DP harus lebih dari Rp 0'; } // server menolak (min Rp1)
+                return sudahBayar()
+                    ? 'Gratis (Rp 0): dicatat lunas hari ini tanpa pembayaran manual (metode dan tanggal bayar tidak dipakai)'
+                    : 'Gratis (Rp 0): dicatat lunas tanpa pembayaran manual';
+            }
             if (!sudahBayar()) { return 'Belum bayar (tagihan ' + (h.dp ? 'DP' : 'Full') + ')'; }
-            if (h.total === 0) { return 'Gratis (Rp 0): dicatat lunas tanpa pembayaran manual'; }
             var rincian = [teksOpsi(metode), tanggal.value ? tglIndonesia(tanggal.value) : ''].filter(Boolean).join(', ');
             return (h.dp ? 'Lunas DP' : 'Lunas Penuh') + (rincian ? ' (' + rincian + ')' : '');
         }
 
+        // DP: server menolak harga khusus di luar Rp 1 sampai harga program. Diblokir juga di browser (kotak isian ditandai
+        // tidak valid) supaya DP dengan harga khusus Rp 0 tidak tampil sebagai "Gratis" lalu ditolak setelah konfirmasi.
+        function periksaKhususDp(h) {
+            if (!hargaKhusus) { return; }
+            var salah = h.dp && h.khusus !== null && h.data && (h.khusus < 1 || h.khusus > h.data.harga);
+            hargaKhusus.setCustomValidity(salah ? 'Harga khusus untuk DP harus lebih dari Rp 0 dan tidak boleh melebihi harga program (' + rp(h.data.harga) + ').' : '');
+        }
+
         function perbaruiRingkasan() {
             var h = hitung();
+            periksaKhususDp(h);
             var set = function (id, teks) { document.getElementById(id).textContent = teks; };
 
             set('ringkas-label-harga', h.dp ? 'Nominal DP' : 'Harga program');
@@ -528,7 +556,8 @@
 
             var catatan = 'Pilih program untuk melihat harga.';
             if (h.data) {
-                if (h.total === 0) { catatan = 'Total Rp 0: dicatat sebagai pendaftaran gratis, tanpa pembayaran manual.'; }
+                if (h.total === 0 && h.dp) { catatan = 'Harga khusus untuk DP harus lebih dari Rp 0. Ubah harga khusus atau pilih pembayaran Full.'; }
+                else if (h.total === 0) { catatan = 'Total Rp 0: dicatat sebagai pendaftaran gratis, tanpa pembayaran manual.'; }
                 else if (kodeTerapan && kodeTerapan.tipe === 'referral' && !h.dp) { catatan = 'Kode referral tidak memotong harga. Angka ini perkiraan; server menghitung ulang saat disimpan.'; }
                 else { catatan = 'Angka ini perkiraan; server menghitung ulang saat disimpan.'; }
             }
@@ -593,6 +622,7 @@
             muatJadwal();
             perbarui();
         });
+        jadwal.addEventListener('change', perbaruiPeringatanJadwal);
         document.getElementById('ulang-jadwal').addEventListener('click', muatJadwal);
         document.querySelectorAll('input[name="status_bayar"], input[name="jenis_bayar"]').forEach(function (r) { r.addEventListener('change', perbarui); });
         metode.addEventListener('change', perbaruiRingkasan);

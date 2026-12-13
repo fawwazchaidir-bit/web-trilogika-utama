@@ -281,3 +281,27 @@ it('tampilan manual tidak memakai HTML mentah untuk isian pengguna dan tidak mem
     $show = file_get_contents(resource_path('views/pesan_program/show.blade.php'));
     expect(substr_count($show, '{!!'))->toBe(0);
 });
+
+it('ringkasan konfirmasi memeriksa total Rp0 sebelum status belum bayar, dan DP dengan harga khusus Rp0 diblokir di browser', function () {
+    // Tidak ada infrastruktur tes JS: perilaku diverifikasi di Chromium (lihat deskripsi PR); urutan cabangnya dikunci di sini.
+    $isi = file_get_contents(resource_path('views/pesan_program/create.blade.php'));
+
+    $awal = strpos($isi, 'function statusRingkas(h)');
+    $badan = substr($isi, $awal, strpos($isi, 'function periksaKhususDp', $awal) - $awal);
+
+    expect($awal)->not->toBeFalse()
+        ->and(strpos($badan, 'h.total === 0'))->toBeLessThan(strpos($badan, 'Belum bayar (tagihan'))
+        ->and($badan)->toContain('Tidak bisa disimpan: harga khusus DP harus lebih dari Rp 0');
+
+    // Kotak harga khusus ditandai tidak valid untuk DP di luar Rp1 sampai harga program (aturan yang sama dengan server)
+    expect($isi)->toContain('function periksaKhususDp(h)')
+        ->and($isi)->toContain('hargaKhusus.setCustomValidity(')
+        ->and($isi)->toContain('periksaKhususDp(h);');
+});
+
+it('super-admin melihat peringatan jadwal tertutup utuh di bawah kotak pilihan (label di dalam kotak bisa terpotong)', function () {
+    $this->actingAs($this->superAdmin)->get(route('admin.pesan-program.create'))
+        ->assertOk()
+        ->assertSee('id="peringatan-jadwal-tertutup"', false)
+        ->assertSee('Jadwal yang dipilih sudah ditutup atau lewat: dicatat sebagai input susulan.');
+});
