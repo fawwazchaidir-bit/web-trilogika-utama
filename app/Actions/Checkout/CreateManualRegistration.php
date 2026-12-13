@@ -29,14 +29,16 @@ use Throwable;
  * CreateRegistration::simpanDalamTransaksi (yang dipakai juga alur publik); di sini hanya yang khas manual:
  *  - jadwal: admin hanya boleh jadwal terbuka, super-admin boleh jadwal tertutup/lewat (input susulan);
  *  - harga: PricingService::quoteManual (biaya admin selalu 0), promo/referral hanya FULL, lalu HARGA KHUSUS super-admin
- *    (menggantikan harga SETELAH promo; alasan wajib; dicatat sebagai harga_sistem vs harga_dipakai di log);
+ *    (menggantikan harga SETELAH promo; alasan wajib; dicatat sebagai harga_sistem vs harga_dipakai di log). Cashback
+ *    referral ikut harga akhir (dihitung ulang, Rp0 berarti 0; cashback_sistem vs cashback_dipakai di log bila berubah);
  *  - penanda: payment_type = midtrans_status = manual, payment_method null, order_id = uuid, Snap tidak pernah dipanggil;
  *  - sudah bayar: pembayaran dicatat lewat PembayaranService::catat (baris dp atau penuh, sumber manual; metode, no.
  *    kwitansi, bukti, dan catatan ada di baris itu). Status dan paid_at DITURUNKAN service, tidak ditulis di sini; kuota
  *    kode promo dihitung sekali saat lunas oleh PesanProgramObserver, seperti pesanan lain;
  *  - belum bayar: status awal process_full/process_dp tanpa baris pembayaran; total_tagihan terisi seperti pesanan publik;
  *  - total Rp0 (promo 100%, harga khusus 0): tetap payment_type free, lunas, tanpa baris pembayaran (aturan gratis yang ada);
- *  - cek duplikat email di jadwal yang sama (peringatan, bisa dikonfirmasi);
+ *  - cek duplikat email di jadwal yang sama (peringatan, bisa dikonfirmasi): diperiksa di awal (gagal cepat) dan DIULANG di
+ *    dalam transaksi sesudah baris jadwal dikunci, supaya dua permintaan serentak tidak sama-sama lolos;
  *  - AuditLog pendaftar_manual_dibuat setelah tersimpan (model PesanProgram tidak mencatat event created).
  *
  * Tidak dibungkus transaksi di sini: pengecekan kode promo ber-kuota harus memulai transaksinya dengan locking read tanpa
