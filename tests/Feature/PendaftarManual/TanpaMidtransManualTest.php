@@ -244,6 +244,26 @@ it('Meta Pixel tidak mengirim event apa pun untuk pesanan manual, tetapi tetap u
         ->and(MetaPixelHelper::initiateCheckout($online, $program))->not->toBeNull();
 });
 
+it('Meta Pixel juga tidak mengirim event untuk pesanan manual Rp0 (bertipe free, tetapi diinput admin)', function () {
+    config(['tracking.meta_pixel.enabled' => true, 'tracking.meta_pixel.allow_non_production' => true, 'tracking.meta_pixel.pixel_id' => '1234567890']);
+
+    $gratis = M::pesananManual($this->superAdmin, ['harga_khusus' => 0, 'alasan_harga_khusus' => 'Beasiswa', 'email' => 'gratis.pixel@domain-tidak-ada-xyz.test'], $this->program, $this->jadwal);
+    $program = $this->program;
+
+    // Pesanan Rp0 tetap bertipe free (aturan gratis yang ada), jadi penandanya adalah penginput (dibuat_oleh)
+    expect($gratis->payment_type)->toBe('free')
+        ->and($gratis->dibuat_oleh)->toBe($this->superAdmin->id);
+
+    expect(MetaPixelHelper::lead($gratis, $program))->toBeNull()
+        ->and(MetaPixelHelper::initiateCheckout($gratis, $program))->toBeNull()
+        ->and(MetaPixelHelper::purchase($gratis, $program))->toBeNull()
+        ->and(MetaPixelHelper::completeRegistration($gratis, $program))->toBeNull();
+
+    // Kontrol positif: pesanan gratis PUBLIK (tanpa penginput) tetap mengirim CompleteRegistration
+    $publikGratis = F::pesanan('FULL', ['payment_type' => 'free', 'status' => 'paid_full', 'harga' => 0, 'id_program' => $program->id]);
+    expect(MetaPixelHelper::completeRegistration($publikGratis, $program))->not->toBeNull();
+});
+
 it('butir 5: halaman bayar pesanan manual belum bayar tidak membuat Snap dan meminta peserta menghubungi admin', function () {
     $manual = manualBelumBayar($this);
 

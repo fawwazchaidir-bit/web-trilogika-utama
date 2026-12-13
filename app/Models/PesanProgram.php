@@ -87,6 +87,15 @@ class PesanProgram extends Model
         return $this->payment_type === MidtransPaymentService::PAYMENT_TYPE_MANUAL;
     }
 
+    /**
+     * Pesanan yang diinput admin dari panel (pendaftar manual), termasuk yang total Rp0 dan bertipe free (aturan gratis
+     * menang atas penanda manual): penandanya dibuat_oleh, yang tidak pernah terisi pada pendaftaran publik.
+     */
+    public function diinputAdmin(): bool
+    {
+        return $this->dibuat_oleh !== null;
+    }
+
     /** Hanya pesanan manual (payment_type = manual). Sumber "Manual" di filter daftar pendaftar dan agregasi dasbor. */
     public function scopeManual(Builder $query): Builder
     {
