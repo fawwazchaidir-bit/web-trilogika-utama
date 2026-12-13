@@ -92,7 +92,13 @@ class MidtransPaymentService
             ? $pesananAtauPaymentType->payment_type
             : $pesananAtauPaymentType;
 
-        return in_array($tipe, [self::PAYMENT_TYPE_FREE, self::PAYMENT_TYPE_MANUAL], true);
+        return in_array($tipe, self::PAYMENT_TYPE_TANPA_MIDTRANS, true);
+    }
+
+    /** Hasil sync()/apply() untuk pesanan yang tidak punya transaksi Midtrans (lihat tanpaMidtrans): manual atau gratis. */
+    private static function hasilTanpaMidtrans(PesanProgram $order): string
+    {
+        return $order->payment_type === self::PAYMENT_TYPE_MANUAL ? self::RESULT_MANUAL : self::RESULT_FREE;
     }
 
     /**
@@ -174,7 +180,7 @@ class MidtransPaymentService
     {
         // Pesanan gratis dan manual tidak punya transaksi di Midtrans; jangan tanya API dan jangan ubah apa pun.
         if (self::tanpaMidtrans($order)) {
-            return $order->payment_type === self::PAYMENT_TYPE_MANUAL ? self::RESULT_MANUAL : self::RESULT_FREE;
+            return self::hasilTanpaMidtrans($order);
         }
 
         if (empty($order->order_id)) {
@@ -207,7 +213,7 @@ class MidtransPaymentService
             // Dicek ulang pada baris terkunci: payload Midtrans tidak boleh menimpa pesanan gratis maupun manual
             // (apply() bisa dipanggil webhook langsung tanpa melewati sync()).
             if (self::tanpaMidtrans($locked)) {
-                return $locked->payment_type === self::PAYMENT_TYPE_MANUAL ? self::RESULT_MANUAL : self::RESULT_FREE;
+                return self::hasilTanpaMidtrans($locked);
             }
 
             $locked->payment_synced_at = now();
