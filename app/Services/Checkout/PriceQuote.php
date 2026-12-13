@@ -55,6 +55,15 @@ final class PriceQuote
         return new self($harga, $adminFee ?? $this->adminFee, $this->status, $discountAmount, $this->cashbackAmount, $this->paymentMethod);
     }
 
+    /**
+     * Harga diganti nilai lain (harga khusus super-admin pada pendaftar manual). Biaya admin, diskon, dan cashback tetap
+     * seperti semula; pemanggil menentukan sendiri apakah biaya ikut berubah.
+     */
+    public function withHarga(mixed $harga): self
+    {
+        return new self($harga, $this->adminFee, $this->status, $this->discountAmount, $this->cashbackAmount, $this->paymentMethod);
+    }
+
     public function withCashback(mixed $cashbackAmount): self
     {
         return new self($this->harga, $this->adminFee, $this->status, $this->discountAmount, $cashbackAmount, $this->paymentMethod);

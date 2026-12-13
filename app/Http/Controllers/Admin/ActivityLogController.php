@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Checkout\CreateManualRegistration;
 use App\Http\Controllers\Controller;
 use App\Models\Certificate;
 use App\Models\ESertif;
@@ -47,6 +48,8 @@ class ActivityLogController extends Controller
         'pembayaran_dicatat', 'pembayaran_dibatalkan', 'pembayaran_refund', 'pembayaran_anggap_lunas',
         'pembayaran_bukan_pelunasan', 'pembayaran_dikoreksi', 'pembayaran_dikonfirmasi', 'pembayaran_backfill',
         'status_pesanan_diturunkan', 'pesanan_dibatalkan', 'pembayaran_midtrans_perlu_ditinjau',
+        // Pendaftar manual (CreateManualRegistration::EVENT_DIBUAT)
+        'pendaftar_manual_dibuat',
     ];
 
     /**
@@ -66,6 +69,7 @@ class ActivityLogController extends Controller
         PembayaranService::EVENT_STATUS_DITURUNKAN => 'Status pesanan diturunkan',
         PembayaranService::EVENT_PESANAN_DIBATALKAN => 'Pesanan dibatalkan',
         PembayaranService::EVENT_MIDTRANS_PERLU_DITINJAU => 'Uang Midtrans perlu ditinjau',
+        CreateManualRegistration::EVENT_DIBUAT => 'Pendaftar manual dibuat',
     ];
 
     /**
