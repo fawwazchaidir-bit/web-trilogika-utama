@@ -130,7 +130,7 @@ it('kartu Belum bayar (manual): jumlah dan tagihan tanpa batas umur, tanpa pesan
     }
 });
 
-it('dashboard menampilkan kartu Belum bayar (manual) dengan tautan terfilter untuk admin dan super-admin', function () {
+it('dashboard menampilkan baris Belum bayar (manual) di widget Pendaftaran Langsung dengan tautan terfilter untuk admin dan super-admin', function () {
     manualBuat($this, 'Belum Bayar Tampil', ['status_bayar' => 'belum', 'metode_bayar_manual' => null, 'tanggal_bayar' => null]);
 
     foreach ([$this->admin, $this->superAdmin] as $pengguna) {
@@ -138,6 +138,9 @@ it('dashboard menampilkan kartu Belum bayar (manual) dengan tautan terfilter unt
             ->assertOk()
             ->assertSee('Belum bayar (manual)')
             ->assertSee('data-belum-bayar-manual', false)
+            // Baris ada di dalam widget Pendaftaran Langsung (sesudah Menggantung, sebelum widget Program Minggu Ini), bukan
+            // kartu sendiri di baris KPI: kartu ke-5 menggeser pasangan widget di bawahnya dan meninggalkan kolom kosong.
+            ->assertSeeInOrder(['Menggantung (&gt;', 'data-belum-bayar-manual-baris', 'Program Minggu Ini'], false)
             ->assertSee(e(route('admin.pesan-program.index', ['sumber' => 'manual', 'belum_bayar' => 1])), false)
             ->assertSee(e(route('admin.pesan-webinar.index', ['sumber' => 'manual', 'belum_bayar' => 1])), false);
     }

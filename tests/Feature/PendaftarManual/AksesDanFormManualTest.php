@@ -98,7 +98,7 @@ it('json-schedules ?untuk=pendaftaran: admin hanya jadwal terbuka, super-admin s
     $admin = $this->actingAs($this->admin)->getJson($url.'?untuk=pendaftaran')->assertOk()->json('data');
     expect(collect($admin)->pluck('id')->all())->toBe([$terbuka->id])
         ->and($admin[0]['tertutup'])->toBeFalse()
-        ->and($admin[0]['label_waktu'])->toContain($terbuka->start_time->format('d M Y H:i'));
+        ->and($admin[0]['label_waktu'])->toContain($terbuka->start_time->copy()->locale('id')->translatedFormat('d M Y H:i'));
 
     $super = collect($this->actingAs($this->superAdmin)->getJson($url.'?untuk=pendaftaran')->assertOk()->json('data'))->keyBy('id');
     expect($super->keys()->sort()->values()->all())->toBe(collect([$terbuka->id, $tutup->id, $lewat->id])->sort()->values()->all())

@@ -107,7 +107,7 @@ class ProgramScheduleController extends Controller
             ->map(fn ($s) => [
                 'id' => $s->id,
                 'label' => \Carbon\Carbon::parse($s->start_time)->translatedFormat('d F Y') . ' - ' . \Carbon\Carbon::parse($s->end_time)->translatedFormat('d F Y'),
-                'label_waktu' => $s->start_time?->format('d M Y H:i') . ' - ' . $s->end_time?->format('d M Y H:i'),
+                'label_waktu' => $s->start_time?->copy()->locale('id')->translatedFormat('d M Y H:i') . ' - ' . $s->end_time?->copy()->locale('id')->translatedFormat('d M Y H:i'),
                 'start_date' => $s->start_time->format('Y-m-d'),
                 'end_date' => $s->end_time->format('Y-m-d'),
                 'quota' => $s->quota,
