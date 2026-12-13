@@ -13,8 +13,10 @@ use App\Services\Checkout\PricingService;
 use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PembayaranService;
 use App\Support\AuditLog;
+use App\Support\DashboardMetrics;
 use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -186,6 +188,14 @@ class CreateManualRegistration
             }
 
             throw $e;
+        }
+
+        // Pesanan yang sudah bayar membuang cache dasbor lewat PembayaranService::catat. Belum bayar (kartu Belum bayar
+        // manual) dan gratis (kartu Gratis) tidak melewati service itu, jadi cache dilupakan di sini; kartu tagihan tidak
+        // boleh basi sampai TTL habis tepat saat admin membuka dasbor sesudah menginput. Setelah commit terluar, dan
+        // kegagalan cache tidak boleh membatalkan pesanan yang sudah tersimpan.
+        if (! $sudahBayar || $registration->isFree()) {
+            DB::afterCommit(fn () => AuditLog::tahanGagal(fn () => DashboardMetrics::lupakanCache(), 'lupakan cache dashboard setelah pendaftar manual'));
         }
 
         $this->catatLog($registration, $data, $admin, $jadwalTerbuka, $hargaSistem, $hargaKhusus, $baris, $cashbackSistem, $cashbackDipakai);

@@ -163,3 +163,24 @@ it('kunci cache dashboard tidak memakai bentuk lama tanpa belum_bayar_manual', f
 
     expect(DashboardMetrics::ringkasan('bulan-ini', false))->toHaveKey('belum_bayar_manual');
 });
+
+it('kartu dasbor langsung berubah (tanpa menunggu TTL cache) sesudah pesanan manual belum bayar dibuat', function () {
+    // Cache terisi dulu: admin membuka dasbor sebelum menginput
+    expect(DashboardMetrics::ringkasan('bulan-ini', false)['belum_bayar_manual'])->toBe(['jumlah' => 0, 'nominal' => 0.0]);
+
+    manualBuat($this, 'Belum Bayar Baru', ['status_bayar' => 'belum', 'metode_bayar_manual' => null, 'tanggal_bayar' => null]);
+
+    // Tanpa Cache::flush(): cache lama harus sudah dilupakan oleh pembuatan pesanan
+    foreach ([true, false] as $superAdmin) {
+        expect(DashboardMetrics::ringkasan('bulan-ini', $superAdmin)['belum_bayar_manual'])->toBe(['jumlah' => 1, 'nominal' => 1500000.0]);
+    }
+});
+
+it('kartu Gratis langsung berubah sesudah pesanan manual Rp0 dibuat', function () {
+    expect(DashboardMetrics::ringkasan('bulan-ini', true)['gratis'])->toBe(0);
+
+    $gratis = M::program(['harga' => 0, 'harga_dp' => 0]);
+    $this->actingAs($this->admin)->post(route('admin.pesan-program.store'), M::data($gratis, M::jadwal($gratis)))->assertSessionHasNoErrors();
+
+    expect(DashboardMetrics::ringkasan('bulan-ini', true)['gratis'])->toBe(1);
+});
