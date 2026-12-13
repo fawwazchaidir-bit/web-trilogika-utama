@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
+use Midtrans\Config as MidtransConfig;
 use Throwable;
 
 /**
@@ -59,6 +60,13 @@ use Throwable;
  *
  * Dilewati dan hanya dihitung di ringkasan: pesanan gratis (payment_type free dan tagihan Rp0) dan pesanan manual
  * (payment_type manual, dibuat admin lewat fitur Pendaftar Manual).
+ *
+ * Ketahanan run panjang (±14 ribu panggilan, belasan sampai puluhan menit lewat SSH):
+ *  - SDK Midtrans tidak punya batas waktu curl bawaan, jadi selama run dipasang CURLOPT_CONNECTTIMEOUT/CURLOPT_TIMEOUT
+ *    (dikembalikan sesudahnya). Koneksi macet menjadi GAGAL_CEK, bukan command yang menggantung.
+ *  - Bila BATAS_GAGAL_BERUNTUN panggilan Midtrans gagal berturut-turut (kunci salah, jaringan putus, batas laju), run berhenti
+ *    lebih awal dengan exit code non-nol dan petunjuk --mulai-id; mengulang ribuan panggilan yang pasti gagal tidak berguna.
+ *  - Kemajuan dicetak per potongan 100 pesanan beserta --mulai-id untuk melanjutkan bila proses terputus.
  */
 class AuditPaidOrders extends Command
 {
@@ -113,6 +121,14 @@ class AuditPaidOrders extends Command
 
     private const UKURAN_POTONGAN = 100;
 
+    /** Batas waktu curl (detik) untuk menyambung ke Midtrans dan untuk satu panggilan penuh. SDK tidak memasangnya sendiri. */
+    public const CONNECT_TIMEOUT_MIDTRANS = 5;
+
+    public const TIMEOUT_MIDTRANS = 15;
+
+    /** Jumlah panggilan Midtrans gagal berturut-turut yang menghentikan run lebih awal. */
+    public const BATAS_GAGAL_BERUNTUN = 50;
+
     /**
      * payment_type pesanan Pendaftar Manual: dibuat admin untuk peserta yang membayar langsung (tunai, transfer, EDC) dan
      * tidak punya transaksi Midtrans, jadi pesanan itu sah tanpa Midtrans (uangnya ada di riwayat pembayaran) dan hanya akan
@@ -154,6 +170,15 @@ class AuditPaidOrders extends Command
 
     private ?bool $adaTabelLog = null;
 
+    /** Panggilan Midtrans yang gagal berturut-turut sampai saat ini, dan id pesanan pertama/terakhir dari rangkaian itu. */
+    private int $gagalBeruntun = 0;
+
+    private ?int $awalRangkaianGagal = null;
+
+    private ?int $akhirRangkaianGagal = null;
+
+    private bool $dihentikanDini = false;
+
     public function handle(MidtransPaymentService $payments, TagihanResolver $resolver): int
     {
         $opsi = $this->bacaOpsi();
@@ -169,18 +194,27 @@ class AuditPaidOrders extends Command
         $this->tanggalAwal = $this->tanggalAkhir = null;
         $this->sudahMemanggilMidtrans = false;
         $this->adaTabelLog = null;
+        $this->gagalBeruntun = 0;
+        $this->awalRangkaianGagal = $this->akhirRangkaianGagal = null;
+        $this->dihentikanDini = false;
 
         $this->cetakPembuka($opsi['tanpaMidtrans']);
 
         $stem = $this->pilihNamaBerkas($opsi['sertakanOk']);
         $berkasUtama = $this->bukaCsv($stem.'.csv');
         $berkasOk = null;
+        $opsiCurlAsli = MidtransConfig::$curlOptions;
 
         try {
             $berkasOk = $opsi['sertakanOk'] ? $this->bukaCsv($stem.'-ok.csv') : null;
 
+            if (! $opsi['tanpaMidtrans']) {
+                $this->pasangBatasWaktuMidtrans();
+            }
+
             $this->telusuri($opsi, $payments, $resolver, $berkasUtama['handle'], $berkasOk['handle'] ?? null);
         } finally {
+            MidtransConfig::$curlOptions = $opsiCurlAsli;
             fclose($berkasUtama['handle']);
             if ($berkasOk !== null) {
                 fclose($berkasOk['handle']);
@@ -190,7 +224,21 @@ class AuditPaidOrders extends Command
         $this->cetakRingkasan($berkasUtama['path'], $berkasOk['path'] ?? null);
         $this->catatLog();
 
-        return self::SUCCESS;
+        // GAGAL_CEK biasa tetap exit code 0; hanya run yang berhenti sebelum selesai (laporan tidak lengkap) yang non-nol.
+        return $this->dihentikanDini ? self::FAILURE : self::SUCCESS;
+    }
+
+    /**
+     * SDK Midtrans tidak memasang batas waktu curl, jadi koneksi yang macet (half-open, server tak menjawab) menahan command
+     * tanpa batas dan PHP CLI tidak punya max_execution_time. Dipasang hanya selama run ini dan dikembalikan di finally
+     * (pola DashboardMetrics::periksaKeMidtrans). SDK mensyaratkan kunci CURLOPT_HTTPHEADER ada begitu opsi curl diisi.
+     */
+    private function pasangBatasWaktuMidtrans(): void
+    {
+        MidtransConfig::$curlOptions = array_replace([CURLOPT_HTTPHEADER => []], MidtransConfig::$curlOptions, [
+            CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_MIDTRANS,
+            CURLOPT_TIMEOUT => self::TIMEOUT_MIDTRANS,
+        ]);
     }
 
     // ------------------------------------------------------------------
@@ -327,10 +375,20 @@ class AuditPaidOrders extends Command
 
                     foreach ($kandidat as $order) {
                         $this->periksa($order, $opsi, $payments, $resolver, $info, $csvUtama, $csvOk);
+
+                        if ($this->gagalBeruntun >= self::BATAS_GAGAL_BERUNTUN) {
+                            $this->dihentikanDini = true;
+                            $berhenti = true;
+
+                            break;
+                        }
                     }
 
-                    if (! $opsi['tanpaMidtrans']) {
-                        $this->line("  ... {$this->dicek} pesanan dicek (id terakhir {$potongan->last()->getKey()})");
+                    // Hanya untuk potongan yang selesai: pada potongan terakhir (--limit atau berhenti dini) id terakhir potongan
+                    // bisa melampaui pesanan yang benar-benar dicek, dan petunjuk lanjutnya akan melewatkan pesanan.
+                    if (! $opsi['tanpaMidtrans'] && ! $berhenti) {
+                        $idTerakhir = (int) $potongan->last()->getKey();
+                        $this->line("  ... {$this->dicek} pesanan dicek (id terakhir {$idTerakhir}; bila terputus lanjutkan dengan --mulai-id=".($idTerakhir + 1).')');
                     }
                 }
 
@@ -416,6 +474,7 @@ class AuditPaidOrders extends Command
         } catch (Throwable $e) {
             $kelas = $e::class;
             $this->kelasException[$kelas] = ($this->kelasException[$kelas] ?? 0) + 1;
+            $this->catatPanggilanGagal((int) $order->getKey());
 
             return [
                 self::KATEGORI_GAGAL_CEK,
@@ -424,6 +483,9 @@ class AuditPaidOrders extends Command
             ];
         }
 
+        // Midtrans menjawab (termasuk 404): jaringan dan kunci berfungsi, rangkaian gagal berakhir.
+        $this->gagalBeruntun = 0;
+
         if ($trx === null) {
             return [self::KATEGORI_TIDAK_ADA, null, ['Midtrans menjawab 404: tidak ada transaksi untuk order_id ini.']];
         }
@@ -431,6 +493,16 @@ class AuditPaidOrders extends Command
         [$kategori, $catatan] = $this->klasifikasiRespons($trx, $tagihan);
 
         return [$kategori, $trx, $catatan];
+    }
+
+    private function catatPanggilanGagal(int $idPesanan): void
+    {
+        if ($this->gagalBeruntun === 0) {
+            $this->awalRangkaianGagal = $idPesanan;
+        }
+
+        $this->gagalBeruntun++;
+        $this->akhirRangkaianGagal = $idPesanan;
     }
 
     /** @return array{0: string, 1: list<string>} */
@@ -920,6 +992,8 @@ class AuditPaidOrders extends Command
             return;
         }
 
+        $this->line('Bila proses terputus, lanjutkan dengan --mulai-id=<angka pada baris kemajuan terakhir> (dicetak tiap '.self::UKURAN_POTONGAN.' pesanan).');
+
         if (! $produksi) {
             $this->warn('PERINGATAN: lingkungan Midtrans bukan produksi. Transaksi pesanan asli tidak ada di sandbox, sehingga hasilnya akan didominasi TIDAK_ADA_DI_MIDTRANS. Jalankan dengan server key produksi di server produksi.');
         }
@@ -936,6 +1010,13 @@ class AuditPaidOrders extends Command
             : '';
 
         $this->newLine();
+
+        if ($this->dihentikanDini) {
+            $this->warn("DIHENTIKAN LEBIH AWAL: {$this->gagalBeruntun} panggilan Midtrans gagal berturut-turut (id {$this->awalRangkaianGagal} s.d. {$this->akhirRangkaianGagal}); pesanan sesudahnya, bila ada, belum dicek.");
+            $this->warn("Periksa MIDTRANS_SERVER_KEY, lingkungan (produksi/sandbox), koneksi, atau batas laju Midtrans, lalu lanjutkan dengan --mulai-id={$this->awalRangkaianGagal}.");
+            $this->newLine();
+        }
+
         $this->line("Dicek: {$this->dicek} pesanan lunas{$rentang}");
 
         $tampil = array_filter(
@@ -1003,6 +1084,12 @@ class AuditPaidOrders extends Command
         if ($this->idGagalCek !== []) {
             $konteks['id_gagal_cek'] = array_slice($this->idGagalCek, 0, 200);
             $konteks['kelas_exception'] = $this->kelasException;
+        }
+
+        if ($this->dihentikanDini) {
+            $konteks['dihentikan_dini'] = true;
+            $konteks['gagal_beruntun'] = $this->gagalBeruntun;
+            $konteks['mulai_ulang_dari_id'] = $this->awalRangkaianGagal;
         }
 
         Log::info('payments:audit-paid selesai', $konteks);

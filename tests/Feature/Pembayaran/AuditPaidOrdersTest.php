@@ -12,11 +12,13 @@ use App\Models\ReferralCode;
 use App\Services\Payment\MidtransPaymentService;
 use Illuminate\Console\OutputStyle;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
+use Midtrans\Config as MidtransConfig;
 use Mockery\MockInterface;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
@@ -1153,4 +1155,192 @@ it('--sampai: batas hari terakhir pas (23:59:59 ikut, 00:00:00 hari berikutnya t
     audJalankan(['--sampai' => '2026-12-10']);
 
     expect(collect(audUtama())->pluck('id')->map(fn ($i) => (int) $i)->all())->toBe([$ikut->id]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Batas waktu curl, berhenti dini pada kegagalan beruntun, dan petunjuk lanjut
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Banyak pesanan lunas sekaligus (satu program, tanpa audOrder per baris supaya cepat), urut id.
+ *
+ * @return Collection<int, PesanProgram>
+ */
+function audBanyak(int $jumlah, array $atribut = []): Collection
+{
+    $program = F::program();
+    PesanProgram::factory()->count($jumlah)->create($atribut + [
+        'id_program' => $program->id, 'status' => 'paid_full', 'harga' => 1000000, 'admin_fee' => 0, 'total_tagihan' => 1000000,
+    ]);
+
+    return PesanProgram::query()->orderBy('id')->get();
+}
+
+it('memasang batas waktu curl hanya selama run Midtrans lalu mengembalikan konfigurasi SDK', function () {
+    $asli = MidtransConfig::$curlOptions;
+    MidtransConfig::$curlOptions = [CURLOPT_HTTPHEADER => ['X-Uji: 1'], CURLOPT_SSL_VERIFYPEER => true];
+    $awal = MidtransConfig::$curlOptions;
+    $terlihat = [];
+
+    try {
+        $a = audOrder();
+        $b = audOrder();
+
+        $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) use (&$terlihat, $a) {
+            $mock->shouldReceive('fetchStatus')->andReturnUsing(function (string $orderId) use (&$terlihat, $a) {
+                $terlihat[] = MidtransConfig::$curlOptions;
+
+                return $orderId === $a->order_id ? (object) audSettlement() : throw new RuntimeException('cURL error 28: timeout', 28);
+            });
+        });
+
+        [$kode] = audJalankan();
+
+        expect($kode)->toBe(0)->and($terlihat)->toHaveCount(2);
+
+        foreach ($terlihat as $opsi) {
+            // SDK Midtrans tanpa timeout bawaan: koneksi macet menahan command tanpa batas
+            expect($opsi[CURLOPT_CONNECTTIMEOUT])->toBe(AuditPaidOrders::CONNECT_TIMEOUT_MIDTRANS)
+                ->and($opsi[CURLOPT_TIMEOUT])->toBe(AuditPaidOrders::TIMEOUT_MIDTRANS)
+                // opsi lain tetap ada, dan kunci CURLOPT_HTTPHEADER wajib ada begitu opsi curl diisi (syarat SDK)
+                ->and($opsi[CURLOPT_HTTPHEADER])->toBe(['X-Uji: 1'])
+                ->and($opsi[CURLOPT_SSL_VERIFYPEER])->toBeTrue();
+        }
+
+        expect(MidtransConfig::$curlOptions)->toBe($awal);
+    } finally {
+        MidtransConfig::$curlOptions = $asli;
+    }
+});
+
+it('konfigurasi curl SDK tetap kosong bila tidak ada konfigurasi awal, dan dikembalikan walau run berhenti oleh galat tak terduga', function () {
+    $asli = MidtransConfig::$curlOptions;
+    MidtransConfig::$curlOptions = [];
+
+    try {
+        audOrder();
+        $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('tagihanMidtrans')->andThrow(new LogicException('galat tak terduga'));
+        });
+
+        expect(fn () => audJalankan())->toThrow(LogicException::class, 'galat tak terduga')
+            ->and(MidtransConfig::$curlOptions)->toBe([]);
+    } finally {
+        MidtransConfig::$curlOptions = $asli;
+    }
+});
+
+it('--tanpa-midtrans tidak menyentuh konfigurasi curl SDK', function () {
+    $asli = MidtransConfig::$curlOptions;
+    MidtransConfig::$curlOptions = [CURLOPT_TIMEOUT => 99, CURLOPT_HTTPHEADER => []];
+
+    try {
+        audOrder();
+        audLarangMidtrans();
+
+        audJalankan(['--tanpa-midtrans' => true]);
+
+        expect(MidtransConfig::$curlOptions)->toBe([CURLOPT_TIMEOUT => 99, CURLOPT_HTTPHEADER => []]);
+    } finally {
+        MidtransConfig::$curlOptions = $asli;
+    }
+});
+
+it('berhenti lebih awal bila panggilan Midtrans gagal berturut-turut (kunci salah, jaringan, batas laju): exit non-nol, ringkasan, petunjuk lanjut', function () {
+    $batas = AuditPaidOrders::BATAS_GAGAL_BERUNTUN;
+    $o = audBanyak($batas + 5);
+    $panggilan = audFake($o->mapWithKeys(fn ($p) => [$p->order_id => new RuntimeException('Midtrans Error (401): Unauthorized', 401)])->all());
+
+    [$kode, $keluaran] = audJalankan();
+
+    expect($kode)->toBe(1)
+        ->and($panggilan)->toHaveCount($batas)
+        ->and($keluaran)->toContain('DIHENTIKAN LEBIH AWAL: '.$batas.' panggilan Midtrans gagal berturut-turut (id '.$o[0]->id.' s.d. '.$o[$batas - 1]->id.')')
+        ->and($keluaran)->toContain('lanjutkan dengan --mulai-id='.$o[0]->id)
+        ->and($keluaran)->toContain('Dicek: '.$batas.' pesanan lunas')
+        ->and($keluaran)->toContain(audKolom('GAGAL_CEK', $batas))
+        ->and($keluaran)->toContain('File: ')
+        ->and(audUtama())->toHaveCount($batas);
+});
+
+it('rangkaian gagal dimulai ulang oleh panggilan yang berhasil (termasuk 404), jadi kegagalan sporadis tidak menghentikan run', function () {
+    $batas = AuditPaidOrders::BATAS_GAGAL_BERUNTUN;
+    $o = audBanyak(3 * ($batas - 1) + 2);
+    $peta = [];
+
+    foreach ($o as $i => $pesanan) {
+        $peta[$pesanan->order_id] = match (true) {
+            $i === $batas - 1 => null, // 404 sesudah (batas - 1) kegagalan
+            $i === 2 * ($batas - 1) + 1 => audSettlement(), // settlement sesudah (batas - 1) kegagalan lagi
+            default => new RuntimeException('putus'),
+        };
+    }
+    $panggilan = audFake($peta);
+
+    [$kode, $keluaran] = audJalankan();
+
+    expect($kode)->toBe(0)
+        ->and($panggilan)->toHaveCount($o->count())
+        ->and($keluaran)->toContain('Dicek: '.$o->count().' pesanan lunas')
+        ->and($keluaran)->not->toContain('DIHENTIKAN LEBIH AWAL');
+});
+
+it('pesanan yang tidak memanggil Midtrans tidak mereset rangkaian gagal', function () {
+    $batas = AuditPaidOrders::BATAS_GAGAL_BERUNTUN;
+    $o = audBanyak($batas + 5);
+    // pesanan ke-batas (indeks batas - 1) tidak punya order_id: tidak memanggil Midtrans dan tidak memutus rangkaian
+    DB::table('pesan_programs')->where('id', $o[$batas - 1]->id)->update(['order_id' => null]);
+    $peta = $o->mapWithKeys(fn ($p) => [$p->order_id => new RuntimeException('putus')])->all();
+    $panggilan = audFake($peta);
+
+    [$kode, $keluaran] = audJalankan();
+
+    // batas panggilan gagal tercapai pada pesanan indeks batas (satu pesanan tanpa order_id terlewati di tengah)
+    expect($kode)->toBe(1)
+        ->and($panggilan)->toHaveCount($batas)
+        ->and($keluaran)->toContain('DIHENTIKAN LEBIH AWAL')
+        ->and($keluaran)->toContain('Dicek: '.($batas + 1).' pesanan lunas');
+});
+
+it('berhenti dini juga tercatat di laravel.log tanpa data pribadi', function () {
+    $path = tempnam(sys_get_temp_dir(), 'aud-log-');
+    $nama = 'aud'.uniqid();
+    config(['logging.default' => $nama, 'logging.channels.'.$nama => ['driver' => 'single', 'path' => $path, 'level' => 'debug']]);
+    $this->berkasLog = $path;
+
+    $batas = AuditPaidOrders::BATAS_GAGAL_BERUNTUN;
+    $o = audBanyak($batas);
+    audFake($o->mapWithKeys(fn ($p) => [$p->order_id => new RuntimeException('Midtrans Error (429): Too Many Requests', 429)])->all());
+
+    audJalankan();
+
+    $log = (string) file_get_contents($path);
+    expect($log)->toContain('payments:audit-paid selesai')
+        ->and($log)->toContain('dihentikan_dini')
+        ->and($log)->not->toContain($o[0]->email);
+});
+
+it('baris kemajuan memuat id terakhir dan petunjuk --mulai-id bila proses terputus (hanya untuk potongan yang selesai)', function () {
+    $o = audBanyak(105);
+    DB::table('pesan_programs')->update(['order_id' => null]);
+
+    [, $keluaran] = audJalankan();
+
+    expect($keluaran)->toContain('Bila proses terputus, lanjutkan dengan --mulai-id=')
+        ->and($keluaran)->toContain('... 100 pesanan dicek (id terakhir '.$o[99]->id.'; bila terputus lanjutkan dengan --mulai-id='.($o[99]->id + 1).')')
+        ->and($keluaran)->toContain('... 105 pesanan dicek (id terakhir '.$o[104]->id.'; bila terputus lanjutkan dengan --mulai-id='.($o[104]->id + 1).')');
+
+    // --limit menghentikan run di tengah potongan: tidak ada baris kemajuan yang menunjuk id di luar yang sudah dicek
+    Storage::fake('local');
+    [, $terbatas] = audJalankan(['--limit' => 3]);
+    expect($terbatas)->toContain('Dicek: 3 pesanan lunas')->and($terbatas)->not->toContain('id terakhir');
+});
+
+it('--tanpa-midtrans tidak mencetak baris kemajuan maupun petunjuk lanjut', function () {
+    audBanyak(3);
+    audLarangMidtrans();
+
+    [, $keluaran] = audJalankan(['--tanpa-midtrans' => true]);
+
+    expect($keluaran)->not->toContain('id terakhir')->and($keluaran)->not->toContain('Bila proses terputus');
 });
