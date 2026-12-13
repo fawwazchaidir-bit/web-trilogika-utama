@@ -270,7 +270,7 @@ class CreateManualRegistration
 
         $rincian = [
             'pesan_program_id' => $order->getKey(),
-            'order_id' => $order->order_id,
+            'order_id' => (string) $order->order_id,
             'program_id' => $registration->program->getKey(),
             'program' => $registration->program->title,
             'program_schedule_id' => $schedule->getKey(),

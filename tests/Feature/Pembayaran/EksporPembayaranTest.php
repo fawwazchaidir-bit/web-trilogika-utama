@@ -105,7 +105,7 @@ it('sheet Pendaftar: kolom lama tetap di tempatnya dan kolom pembayaran hanya di
     $judul = (new PesanProgramExport('2026-11-01', '2026-11-30'))->headings();
 
     expect(array_slice($judul, 0, 22))->toBe($lamaJudul)
-        ->and(array_slice($judul, 22))->toBe(['Total Tagihan', 'Total Dibayar', 'Sisa Tagihan', 'Tanggal Lunas Penuh']);
+        ->and(array_slice($judul, 22, 4))->toBe(['Total Tagihan', 'Total Dibayar', 'Sisa Tagihan', 'Tanggal Lunas Penuh']);
 });
 
 it('sheet Pendaftar memuat total tagihan, dibayar, sisa, dan lunas_at per pesanan', function () {

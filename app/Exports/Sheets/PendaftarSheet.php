@@ -2,6 +2,7 @@
 
 namespace App\Exports\Sheets;
 
+use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Services\Payment\PanelPembayaran;
 use App\Support\AmankanSelExcel;
@@ -31,7 +32,9 @@ use Maatwebsite\Excel\Concerns\WithTitle;
  *  - sisa_tagihan: total_tagihan - total_dibayar; 0 untuk pesanan canceled (tidak ada yang ditagih), sehingga jumlah
  *    kolom ini pada baris berstatus paid_dp sama dengan kartu Piutang DP di dashboard;
  *  - lunas_at: tanggal pembayaran yang membuat pesanan lunas penuh. Berbeda dari "Tanggal Lunas" lama (paid_at) yang
- *    berarti tanggal pembayaran PERTAMA.
+ *    berarti tanggal pembayaran PERTAMA;
+ *  - sumber (online/manual), metode_bayar_manual, no_kwitansi, diinput_oleh: pendaftar manual. Metode dan no. kwitansi
+ *    diambil dari baris pembayaran manual yang berlaku (bukan kolom pesanan); kosong untuk pesanan tanpa pembayaran manual.
  */
 class PendaftarSheet implements FromQuery, WithHeadings, WithMapping, WithStrictNullComparison, WithTitle
 {
@@ -64,6 +67,11 @@ class PendaftarSheet implements FromQuery, WithHeadings, WithMapping, WithStrict
         'Total Dibayar',
         'Sisa Tagihan',
         'Tanggal Lunas Penuh',
+        // Pendaftar manual (kolom baru, ditambahkan di ujung)
+        'Sumber',
+        'Metode Bayar Manual',
+        'No Kwitansi',
+        'Diinput Oleh',
     ];
 
     /**
@@ -72,6 +80,9 @@ class PendaftarSheet implements FromQuery, WithHeadings, WithMapping, WithStrict
      * penulisan ringkasan pembayaran di luar PembayaranService, padahal di sini hanya kunci kolom ekspor.
      */
     private const KUNCI_RIWAYAT = ['total_tagihan', 'total_dibayar', 'sisa_tagihan', 'lunas_at'];
+
+    /** Pemisah bila satu pesanan punya beberapa pembayaran manual (mis. DP tunai lalu pelunasan transfer). */
+    private const PEMISAH = ', ';
 
     public function __construct(protected $startDate, protected $endDate) {}
 
@@ -83,7 +94,8 @@ class PendaftarSheet implements FromQuery, WithHeadings, WithMapping, WithStrict
     public function query(): Builder
     {
         return PesanProgram::query()
-            ->with('program')
+            // pembayaran manual yang berlaku saja (metode dan no. kwitansi diambil dari sini), tanpa N+1
+            ->with(['program', 'pembuat:id,name', 'pembayaran' => fn ($q) => $q->where('sumber', PembayaranPesanan::SUMBER_MANUAL)->berlaku()->orderBy('dibayar_at')->orderBy('id')])
             ->whereBetween('created_at', [
                 Carbon::parse($this->startDate)->startOfDay(),
                 Carbon::parse($this->endDate)->endOfDay(),
@@ -143,6 +155,20 @@ class PendaftarSheet implements FromQuery, WithHeadings, WithMapping, WithStrict
             $angka['dibayar'],
             $data->status === 'canceled' ? 0 : $angka['sisa'],
             $data->lunas_at,
-        ]);
+        ]) + [
+            // online = lewat Midtrans (termasuk gratis dan data lama), manual = diinput admin dari panel
+            'sumber' => $data->isManual() ? 'manual' : 'online',
+            'metode_bayar_manual' => $this->gabung($data->pembayaran->pluck('metode')->map(fn ($m) => PembayaranPesanan::LABEL_METODE_MANUAL[$m] ?? $m)),
+            'no_kwitansi' => $this->gabung($data->pembayaran->pluck('no_kwitansi')),
+            'diinput_oleh' => $data->pembuat?->name,
+        ];
+    }
+
+    /** Nilai unik yang terisi, dipisah koma; null bila tidak ada. */
+    private function gabung(Collection $nilai): ?string
+    {
+        $gabungan = $nilai->filter(fn ($n) => filled($n))->unique()->implode(self::PEMISAH);
+
+        return $gabungan === '' ? null : $gabungan;
     }
 }
