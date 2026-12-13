@@ -26,9 +26,33 @@ class ProgramSchedule extends Model
         'end_time' => 'datetime',
     ];
 
+    /** Catatan jadwal bawaan program LMS (App\Actions\Program\CreateDefaultSchedule dan perintah AddSchedulesToLmsPrograms). */
+    public const CATATAN_SELF_PACED = 'Online Self-Paced Learning - Belajar Mandiri';
+
+    /**
+     * Rentang (hari) terpanjang untuk sebuah kelas berjadwal. Jadwal yang lebih panjang dari ini bukan kelas
+     * yang berlangsung pekan tertentu, melainkan belajar mandiri yang selalu terbuka (jadwal bawaan LMS: 10 tahun).
+     */
+    public const BATAS_HARI_KELAS_BERJADWAL = 366;
+
     public function program()
     {
         return $this->belongsTo(Program::class, 'program_id');
+    }
+
+    /**
+     * Jadwal belajar mandiri (self-paced), bukan kelas yang berlangsung pada pekan tertentu: bercatatan self-paced
+     * (jadwal bawaan program LMS) atau berentang lebih panjang dari BATAS_HARI_KELAS_BERJADWAL. Jadwal seperti ini
+     * "berjalan" setiap pekan, jadi tidak ikut dihitung sebagai jadwal minggu ini di dashboard.
+     */
+    public function isSelfPaced(): bool
+    {
+        if (is_string($this->notes) && stripos($this->notes, 'self-paced') !== false) {
+            return true;
+        }
+
+        return $this->start_time !== null && $this->end_time !== null
+            && $this->start_time->diffInDays($this->end_time) > self::BATAS_HARI_KELAS_BERJADWAL;
     }
 
     /**
