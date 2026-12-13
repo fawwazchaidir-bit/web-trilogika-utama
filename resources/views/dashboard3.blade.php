@@ -261,6 +261,22 @@
                             </div>
                         </div>
 
+                        {{-- Belum bayar (manual): pesanan yang diinput admin untuk peserta yang bayar langsung dan belum melunasi.
+                             Daftar tagihan untuk admin; tidak pernah menggantung dan tidak ikut Tandai batal. Tautan ke daftar
+                             pendaftar yang difilter (sumber manual + belum bayar). --}}
+                        <div class="col-6 col-lg-3 col-md-6 mb-4">
+                            <div class="card h-100">
+                                <div class="card-body px-4 py-4-5">
+                                    <h6 class="text-muted font-semibold" title="Pesanan manual (diinput admin) yang belum dibayar, berapa pun umurnya">Belum bayar (manual)</h6>
+                                    <h4 class="font-extrabold mb-1" data-belum-bayar-manual>{{ number_format($metrik['belum_bayar_manual']['jumlah'], 0, ',', '.') }}</h4>
+                                    <small class="text-muted d-block">tagihan Rp {{ number_format($metrik['belum_bayar_manual']['nominal'], 0, ',', '.') }}</small>
+                                    <a href="{{ route('admin.pesan-program.index', ['sumber' => 'manual', 'belum_bayar' => 1]) }}" class="small">Daftar PBK</a>
+                                    <span class="text-muted small">&middot;</span>
+                                    <a href="{{ route('admin.pesan-webinar.index', ['sumber' => 'manual', 'belum_bayar' => 1]) }}" class="small">Webinar</a>
+                                </div>
+                            </div>
+                        </div>
+
                         {{-- Widget 1: Pendaftaran Langsung --}}
                         <div class="col-12 col-lg-6 mb-4">
                             <div class="card h-100">

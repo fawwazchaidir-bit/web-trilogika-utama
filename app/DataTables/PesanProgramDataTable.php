@@ -143,6 +143,20 @@ class PesanProgramDataTable
             $query->adaSisaTagihan();
         }
 
+        // Filter sumber (?sumber=online|manual): online = Midtrans (termasuk gratis dan data lama), manual = diinput admin.
+        // Nilai lain = semua. Kartu "Belum bayar (manual)" di dasbor memakainya bersama ?belum_bayar=1.
+        $sumber = request()->input('sumber');
+        if ($sumber === 'manual') {
+            $query->manual();
+        } elseif ($sumber === 'online') {
+            $query->online();
+        }
+
+        // Filter "Belum bayar" (?belum_bayar=1): status process_*; definisi sama dengan kartu di dasbor.
+        if (request()->boolean('belum_bayar')) {
+            $query->whereIn('pesan_programs.status', MidtransPaymentService::PENDING_STATUSES);
+        }
+
         // Paging, pencarian, dan sorting dikerjakan di SQL (LIMIT/OFFSET), bukan di PHP.
         return datatables()->eloquent($query)
             ->addIndexColumn()

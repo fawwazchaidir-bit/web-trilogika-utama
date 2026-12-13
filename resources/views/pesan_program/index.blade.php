@@ -140,6 +140,9 @@
                     data: function (d) {
                         d.lms_type = $('#filter-lms-type').val();
                         d.ada_sisa = $('#filter-ada-sisa').is(':checked') ? 1 : '';
+                        // Kartu Belum bayar (manual) di dasbor menautkan ke halaman ini dengan ?sumber=manual&belum_bayar=1
+                        d.sumber = @json((string) request('sumber'));
+                        d.belum_bayar = @json(request()->boolean('belum_bayar') ? 1 : '');
                     }
                 },
                 pageLength: 10,
