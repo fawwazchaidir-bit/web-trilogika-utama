@@ -12,9 +12,10 @@ use Closure;
 final class OpsiSimpan
 {
     /**
-     * @param  Closure|null  $sesudahKode  dipanggil dengan quote SETELAH promo/referral diterapkan; mengembalikan quote
-     *                                     akhir (mis. harga khusus). Quote akhir inilah yang menentukan harga, total tagihan,
-     *                                     dan apakah pesanan gratis.
+     * @param  Closure|null  $sesudahKode  dipanggil dengan (PriceQuote SETELAH promo/referral diterapkan, model kode yang
+     *                                     dipakai atau null); mengembalikan quote akhir (mis. harga khusus, beserta cashback
+     *                                     referral yang dihitung ulang dari harga akhir). Quote akhir inilah yang menentukan
+     *                                     harga, total tagihan, dan apakah pesanan gratis.
      * @param  Closure|null  $isiTambahan  dipanggil dengan (PesanProgram, PriceQuote akhir) SEBELUM pesanan pertama kali
      *                                     disimpan dan SEBELUM aturan pesanan gratis, sehingga total Rp0 tetap menang atas
      *                                     isian tambahan (payment_type free).

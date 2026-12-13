@@ -2,6 +2,8 @@
 
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
+use App\Models\ReferralCode;
+use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Spatie\Activitylog\Models\Activity;
@@ -142,4 +144,92 @@ it('harga khusus yang tidak dipakai tidak menyimpan alasan', function () {
     kirimKhusus($this, $this->superAdmin, ['alasan_harga_khusus' => 'Alasan tanpa harga'])->assertSessionHasNoErrors();
 
     expect(PesanProgram::query()->sole()->alasan_harga_khusus)->toBeNull();
+});
+
+/**
+ * Cashback referral mengikuti HARGA AKHIR (sesudah harga khusus), dengan aturan yang sama dengan alur publik:
+ * ReferralCode::calculateDiscount (persen dari harga, tidak pernah melebihi harga). Harga akhir 0 berarti cashback 0.
+ */
+function referralUji(array $o = []): ReferralCode
+{
+    $pemilik = User::factory()->create();
+
+    return ReferralCode::create($o + [
+        'code' => 'REFALUMNI', 'name' => 'Referral Alumni', 'type' => 'cashback', 'value' => 10, 'is_percentage' => true,
+        'is_active' => true, 'max_usage' => null, 'used_count' => 0, 'created_by' => $pemilik->id, 'user_id' => $pemilik->id,
+    ]);
+}
+
+it('cashback referral dihitung ulang dari harga khusus, dan log memuat cashback lama vs baru', function () {
+    $referral = referralUji();
+
+    kirimKhusus($this, $this->superAdmin, [
+        'promo_code' => $referral->code, 'referral_code_id' => $referral->id,
+        'harga_khusus' => 700000, 'alasan_harga_khusus' => 'Nego dengan HRD instansi',
+    ])->assertSessionHasNoErrors();
+
+    $pesanan = PesanProgram::query()->sole();
+    $log = Activity::query()->where('event', 'pendaftar_manual_dibuat')->sole();
+
+    // 10% dari Rp700.000 (harga yang benar-benar dibayar), bukan 10% dari harga program Rp1.500.000 (Rp150.000)
+    expect((float) $pesanan->harga)->toBe(700000.0)
+        ->and((float) $pesanan->cashback_amount)->toBe(70000.0)
+        ->and($pesanan->referral_code_id)->toBe($referral->id)
+        ->and($log->properties['cashback_sistem'])->toBe(150000)
+        ->and($log->properties['cashback_dipakai'])->toBe(70000);
+});
+
+it('cashback referral menjadi 0 bila harga khusus Rp0 (pesanan gratis tidak membawa cashback)', function () {
+    $referral = referralUji();
+
+    kirimKhusus($this, $this->superAdmin, [
+        'promo_code' => $referral->code, 'referral_code_id' => $referral->id,
+        'harga_khusus' => 0, 'alasan_harga_khusus' => 'Beasiswa penuh',
+    ])->assertSessionHasNoErrors();
+
+    $pesanan = PesanProgram::query()->sole();
+    $log = Activity::query()->where('event', 'pendaftar_manual_dibuat')->sole();
+
+    expect($pesanan->payment_type)->toBe('free')
+        ->and((float) $pesanan->harga)->toBe(0.0)
+        ->and((float) $pesanan->cashback_amount)->toBe(0.0)
+        ->and($log->properties['cashback_sistem'])->toBe(150000)
+        ->and($log->properties['cashback_dipakai'])->toBe(0);
+});
+
+it('cashback referral nominal tetap tidak pernah melebihi harga khusus (aturan yang sama dengan alur publik)', function () {
+    $referral = referralUji(['value' => 200000, 'is_percentage' => false]);
+
+    kirimKhusus($this, $this->superAdmin, [
+        'promo_code' => $referral->code, 'referral_code_id' => $referral->id,
+        'harga_khusus' => 150000, 'alasan_harga_khusus' => 'Nego',
+    ])->assertSessionHasNoErrors();
+
+    expect((float) PesanProgram::query()->sole()->cashback_amount)->toBe(150000.0);
+});
+
+it('cashback referral tidak berubah (dan log tidak memuatnya) bila harga khusus tidak dipakai', function () {
+    $referral = referralUji();
+
+    kirimKhusus($this, $this->superAdmin, ['promo_code' => $referral->code, 'referral_code_id' => $referral->id])->assertSessionHasNoErrors();
+
+    $log = Activity::query()->where('event', 'pendaftar_manual_dibuat')->sole();
+
+    expect((float) PesanProgram::query()->sole()->cashback_amount)->toBe(150000.0)
+        ->and($log->properties->has('cashback_sistem'))->toBeFalse();
+});
+
+it('cashback referral yang tidak berubah oleh harga khusus tidak dicatat sebagai perubahan di log', function () {
+    $referral = referralUji(['value' => 100, 'is_percentage' => true]);
+
+    // 100% dari harga program Rp1.500.000 = Rp1.500.000; harga khusus Rp1.500.000 (sama) tidak mengubah cashback
+    kirimKhusus($this, $this->superAdmin, [
+        'promo_code' => $referral->code, 'referral_code_id' => $referral->id,
+        'harga_khusus' => 1500000, 'alasan_harga_khusus' => 'Sama dengan harga sistem',
+    ])->assertSessionHasNoErrors();
+
+    $log = Activity::query()->where('event', 'pendaftar_manual_dibuat')->sole();
+
+    expect((float) PesanProgram::query()->sole()->cashback_amount)->toBe(1500000.0)
+        ->and($log->properties->has('cashback_sistem'))->toBeFalse();
 });

@@ -6,6 +6,7 @@ use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\Program;
 use App\Models\ProgramSchedule;
+use App\Models\ReferralCode;
 use App\Models\User;
 use App\Services\Checkout\PriceQuote;
 use App\Services\Checkout\PricingService;
@@ -13,6 +14,7 @@ use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PembayaranService;
 use App\Support\AuditLog;
 use App\Support\Rupiah;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -97,14 +99,34 @@ class CreateManualRegistration
 
         $sudahBayar = ($data['status_bayar'] ?? null) === 'sudah';
         $hargaSistem = null;
+        $cashbackSistem = null;
+        $cashbackDipakai = null;
         $baris = null;
 
         $opsi = new OpsiSimpan(
             // Harga khusus menggantikan harga SETELAH promo/referral (kode sudah divalidasi dan dikunci di transaksi).
-            sesudahKode: function (PriceQuote $setelahKode) use ($hargaKhusus, &$hargaSistem): PriceQuote {
+            // Cashback referral ikut harga akhir: dihitung ulang dengan aturan yang sama dengan alur publik (persen dari
+            // harga, tidak pernah melebihi harga; harga akhir Rp0 berarti cashback 0). Tanpa ini pemilik kode dibayar
+            // cashback dari harga sistem untuk uang yang tidak pernah masuk.
+            sesudahKode: function (PriceQuote $setelahKode, ?Model $kodeDipakai) use ($hargaKhusus, &$hargaSistem, &$cashbackSistem, &$cashbackDipakai): PriceQuote {
                 $hargaSistem = $this->rupiah($setelahKode->harga);
 
-                return $hargaKhusus === null ? $setelahKode : $setelahKode->withHarga($hargaKhusus);
+                if ($hargaKhusus === null) {
+                    return $setelahKode;
+                }
+
+                $akhir = $setelahKode->withHarga($hargaKhusus);
+
+                if ($kodeDipakai instanceof ReferralCode) {
+                    $akhir = $this->pricing->applyReferral($akhir, $kodeDipakai);
+
+                    if ($this->rupiah($akhir->cashbackAmount) !== $this->rupiah($setelahKode->cashbackAmount)) {
+                        $cashbackSistem = $this->rupiah($setelahKode->cashbackAmount);
+                        $cashbackDipakai = $this->rupiah($akhir->cashbackAmount);
+                    }
+                }
+
+                return $akhir;
             },
             isiTambahan: function (PesanProgram $order) use ($data, $admin, $hargaKhusus): void {
                 $order->forceFill([
@@ -148,7 +170,7 @@ class CreateManualRegistration
             throw $e;
         }
 
-        $this->catatLog($registration, $data, $admin, $jadwalTerbuka, $hargaSistem, $hargaKhusus, $baris);
+        $this->catatLog($registration, $data, $admin, $jadwalTerbuka, $hargaSistem, $hargaKhusus, $baris, $cashbackSistem, $cashbackDipakai);
 
         return $registration;
     }
@@ -263,7 +285,7 @@ class CreateManualRegistration
      *
      * @param  array<string, mixed>  $data
      */
-    private function catatLog(Registration $registration, array $data, User $admin, bool $jadwalTerbuka, ?int $hargaSistem, ?int $hargaKhusus, ?PembayaranPesanan $baris): void
+    private function catatLog(Registration $registration, array $data, User $admin, bool $jadwalTerbuka, ?int $hargaSistem, ?int $hargaKhusus, ?PembayaranPesanan $baris, ?int $cashbackSistem, ?int $cashbackDipakai): void
     {
         $order = $registration->order;
         $schedule = $registration->schedule;
@@ -299,6 +321,11 @@ class CreateManualRegistration
                 'harga_dipakai' => $hargaKhusus,
                 'alasan_harga_khusus' => $this->teks($data['alasan_harga_khusus'] ?? null),
             ];
+
+            // Cashback referral hanya dicatat bila harga khusus mengubahnya (lama dari harga sistem, baru dari harga dipakai).
+            if ($cashbackDipakai !== null) {
+                $rincian += ['cashback_sistem' => $cashbackSistem, 'cashback_dipakai' => $cashbackDipakai];
+            }
         }
 
         AuditLog::record(self::EVENT_DIBUAT, $order, $rincian, 'admin', $admin);

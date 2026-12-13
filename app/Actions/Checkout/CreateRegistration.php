@@ -124,6 +124,7 @@ class CreateRegistration
         return DB::transaction(function () use ($data, $program, $schedule, $paymentMethod, $quote, $useCode, $needsLock, $isPromo, $findCode, $opsi) {
             $promoCodeId = null;
             $referralCodeId = null;
+            $codeModel = null;
 
             if ($useCode) {
                 // Kode (teks) wajib dikirim dan harus cocok dengan ID hasil validasi,
@@ -151,7 +152,7 @@ class CreateRegistration
 
             // Penyesuaian harga setelah kode (harga khusus pendaftar manual); alur publik tidak punya.
             if ($opsi?->sesudahKode !== null) {
-                $quote = ($opsi->sesudahKode)($quote);
+                $quote = ($opsi->sesudahKode)($quote, $codeModel);
             }
 
             $order = $this->saveOrder($data, $schedule->id, $paymentMethod, $quote, $promoCodeId, $referralCodeId, $program, $opsi?->isiTambahan);
