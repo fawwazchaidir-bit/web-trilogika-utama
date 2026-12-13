@@ -34,6 +34,8 @@ use Tests\Support\PembayaranFixtures as F;
 beforeEach(function () {
     Carbon::setTestNow(Carbon::parse('2026-12-13 15:30:00', config('app.timezone')));
     Storage::fake('local');
+    // 'public' juga dipalsukan: asersi "tidak ditulis ke public" tidak boleh bergantung pada isi storage/app/public mesin dev
+    Storage::fake('public');
     Sleep::fake();
 
     config([
@@ -1411,3 +1413,150 @@ it('tanpa catatan tidak ada baris OK dengan catatan, dan NOMINAL_BEDA ber-catata
     expect($keluaran)->toContain(audKolom('OK', 1))->and($keluaran)->toContain(audKolom('NOMINAL_BEDA', 1))
         ->and($keluaran)->not->toContain('OK dengan catatan');
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Pengunci info pendukung dan pengerasan berkas (cabang yang sebelumnya lolos uji mutasi)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Sertifikat TERBIT (e_sertifs atau sertifikat_kompetensis) untuk satu peserta, mengembalikan id peserta. */
+function audSertifikat(string $tabel, string $emailPeserta, int $idProgram, string $status = 'published'): int
+{
+    static $urut = 0;
+    $urut++;
+
+    $peserta = DB::table('pesertas')->insertGetId(['nama' => 'Peserta Sertifikat', 'email' => $emailPeserta, 'alamat' => 'Jl. A', 'created_at' => now(), 'updated_at' => now()]);
+    $skema = DB::table('schemas')->insertGetId(['jenis' => 'x', 'nomor' => (string) $urut, 'judul' => 'Skema '.$urut, 'created_at' => now(), 'updated_at' => now()]);
+    DB::table($tabel)->insert([
+        'peserta_id' => $peserta, 'program_id' => $idProgram, 'schema_id' => $skema, 'no_sertifikat' => 'NO-'.$tabel.'-'.$urut,
+        'status' => $status, 'tanggal_terbit' => '2026-12-01', 'uuid' => 'uuid-'.$tabel.'-'.$urut, 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    return $peserta;
+}
+
+it('sertifikat_terbit membedakan program ini, program lain, sertifikat kompetensi, dan yang masih draft', function () {
+    $programLain = Program::create(['title' => 'Program Lain', 'harga' => 1000000, 'content' => 'x', 'status' => 'active']);
+
+    $lain = audOrderTanpaOrderId(['email' => 'sertif.lain@example.test']);
+    $kompetensi = audOrderTanpaOrderId(['email' => 'kompetensi@example.test']);
+    $draft = audOrderTanpaOrderId(['email' => 'draft@example.test']);
+    $tanpa = audOrderTanpaOrderId(['email' => 'belum.ada@example.test']);
+
+    audSertifikat('e_sertifs', 'sertif.lain@example.test', $programLain->id);
+    audSertifikat('sertifikat_kompetensis', 'kompetensi@example.test', $kompetensi->id_program);
+    audSertifikat('e_sertifs', 'draft@example.test', $draft->id_program, 'draft');
+
+    audJalankan();
+
+    expect(audCari($lain->id)['sertifikat_terbit'])->toBe('ya (program lain)')
+        ->and(audCari($kompetensi->id)['sertifikat_terbit'])->toBe('ya (program ini)')
+        ->and(audCari($draft->id)['sertifikat_terbit'])->toBe('tidak')
+        ->and(audCari($tanpa->id)['sertifikat_terbit'])->toBe('tidak');
+});
+
+it('sertifikat dicocokkan lewat email tanpa membedakan huruf besar/kecil dan spasi di tepi (pesertas.email dan pesanan)', function () {
+    $order = audOrderTanpaOrderId(['email' => '  Sertif.Besar@Example.Test ']);
+    audSertifikat('e_sertifs', '  SERTIF.besar@example.test  ', $order->id_program);
+
+    audJalankan();
+
+    expect(audCari($order->id)['sertifikat_terbit'])->toBe('ya (program ini)');
+});
+
+it('ledger_ringkas: refund mengurangi total aktif, baris void tidak dihitung', function () {
+    $order = audOrderTanpaOrderId();
+    PembayaranPesanan::factory()->penuh(1000000)->create(['pesan_program_id' => $order->id]);
+    PembayaranPesanan::factory()->refund(200000)->create(['pesan_program_id' => $order->id, 'catatan' => 'Peserta mundur']);
+    PembayaranPesanan::factory()->penuh(999000)->dibatalkan()->create(['pesan_program_id' => $order->id]);
+
+    audJalankan();
+
+    $ledger = audCari($order->id)['ledger_ringkas'];
+
+    expect($ledger)->toContain('manual 2x Rp 800.000')
+        ->and($ledger)->toContain('jenis penuh+refund')
+        ->and($ledger)->toContain('aktif Rp 800.000')
+        ->and($ledger)->toContain('void 1x');
+});
+
+it('cashback_dihitung kosong bila tidak ada kode referral atau nilainya nol', function () {
+    $referral = ReferralCode::create(['code' => 'REFKOSONG', 'name' => 'Ref Uji', 'type' => 'cashback', 'value' => 50000, 'is_percentage' => false, 'is_active' => true]);
+
+    $tanpaReferral = audOrderTanpaOrderId(['cashback_amount' => 50000]);
+    $nol = audOrderTanpaOrderId(['referral_code_id' => $referral->id, 'cashback_amount' => 0]);
+    $ada = audOrderTanpaOrderId(['referral_code_id' => $referral->id, 'cashback_amount' => 50000]);
+    $belum = audOrderTanpaOrderId(['referral_code_id' => $referral->id, 'cashback_amount' => 25000, 'cashback_transferred' => false]);
+
+    audJalankan();
+
+    expect(audCari($tanpaReferral->id)['cashback_dihitung'])->toBe('')
+        ->and(audCari($nol->id)['cashback_dihitung'])->toBe('')
+        ->and(audCari($ada->id)['cashback_dihitung'])->toBe('50000 (belum ditransfer)')
+        ->and(audCari($belum->id)['cashback_dihitung'])->toBe('25000 (belum ditransfer)');
+});
+
+it('catatan "dulunya DP lalu dilunasi" hanya untuk pesanan lunas penuh yang total tagihannya melebihi nominal Midtrans', function () {
+    $dp = audOrder(['status' => 'paid_dp', 'harga' => 500000, 'admin_fee' => 4440, 'total_tagihan' => 1500000, 'total_dibayar' => 500000]);
+    $dpLama = audOrder(['status' => 'dp', 'harga' => 500000, 'admin_fee' => 4440, 'total_tagihan' => 1500000]);
+    $penuhBiasa = audOrder(['status' => 'paid_full', 'harga' => 1000000, 'total_tagihan' => 1000000]);
+    $fullLama = audOrder(['status' => 'full', 'harga' => 500000, 'admin_fee' => 4440, 'total_tagihan' => 1500000]);
+    $lunasDariDp = audOrder(['status' => 'paid_full', 'harga' => 500000, 'admin_fee' => 4440, 'total_tagihan' => 1500000]);
+
+    // semua NOMINAL_BEDA supaya barisnya ada di CSV utama
+    audFake(collect([$dp, $dpLama, $penuhBiasa, $fullLama, $lunasDariDp])->mapWithKeys(fn ($o) => [$o->order_id => audSettlement(['gross_amount' => '1.00'])])->all());
+
+    audJalankan();
+
+    foreach ([$dp, $dpLama, $penuhBiasa] as $tanpaCatatan) {
+        expect(audCari($tanpaCatatan->id)['kategori'])->toBe('NOMINAL_BEDA')
+            ->and(audCari($tanpaCatatan->id)['catatan'])->not->toContain('dulunya DP')
+            ->and(audCari($tanpaCatatan->id)['catatan'])->not->toContain('Total tagihan Rp');
+    }
+
+    foreach ([$fullLama, $lunasDariDp] as $denganCatatan) {
+        expect(audCari($denganCatatan->id)['catatan'])->toContain('dulunya DP lalu dilunasi lewat jalur lain')
+            ->and(audCari($denganCatatan->id)['catatan'])->toContain('Total tagihan Rp 1.500.000');
+    }
+});
+
+it('kolom uuid dan order_id terpisah di CSV, dan order_id kosong untuk TANPA_ORDER_ID', function () {
+    $beda = audOrder();
+    DB::table('pesan_programs')->where('id', $beda->id)->update(['order_id' => 'ORD-BEDA-123']);
+    $tanpa = audOrderTanpaOrderId();
+    audFake(['ORD-BEDA-123' => audSettlement(['gross_amount' => '1.00'])]);
+
+    audJalankan();
+
+    $a = audCari($beda->id);
+    $b = audCari($tanpa->id);
+
+    expect($beda->uuid)->not->toBe('ORD-BEDA-123')
+        ->and($a['uuid'])->toBe($beda->uuid)
+        ->and($a['order_id'])->toBe('ORD-BEDA-123')
+        ->and($b['uuid'])->toBe($tanpa->uuid)
+        ->and($b['order_id'])->toBe('');
+});
+
+it('pesan exception panjang dipotong di catatan CSV (teks mentah SDK bisa memuat badan respons)', function () {
+    $order = audOrder();
+    audFake([$order->order_id => new RuntimeException(str_repeat('A', 500))]);
+
+    audJalankan();
+
+    $catatan = audCari($order->id)['catatan'];
+
+    expect($catatan)->toContain(str_repeat('A', 200).'...')
+        ->and($catatan)->not->toContain(str_repeat('A', 201));
+});
+
+it('berkas CSV memuat data pribadi sehingga izinnya hanya pemilik (0600), termasuk berkas OK', function () {
+    $order = audOrderTanpaOrderId();
+
+    audJalankan(['--sertakan-ok' => true]);
+
+    foreach (audBerkas() as $berkas) {
+        expect(substr(sprintf('%o', fileperms(Storage::disk('local')->path($berkas))), -4))->toBe('0600');
+    }
+
+    expect(audBerkas())->toHaveCount(2)->and($order->id)->toBeInt();
+})->skip(DIRECTORY_SEPARATOR === '\\', 'Izin berkas POSIX tidak berlaku di Windows.');
