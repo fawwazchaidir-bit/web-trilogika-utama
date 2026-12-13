@@ -215,3 +215,30 @@ it('penolakan service lewat HTTP kembali ke form dengan pesan di field tanggal d
         ->assertSessionHasErrors(['tanggal_bayar' => 'Tanggal bayar tidak boleh di masa depan.'])
         ->assertSessionHasInput('nama', 'Isian Lama Tetap');
 });
+
+it('isian bertipe array pada program, jadwal, atau kode ditolak sebagai galat validasi, bukan 500', function (string $kolom, mixed $nilai, array $tambahan) {
+    $promo = M::promo(['value' => 10]);
+
+    $kirim = fn (array $o) => $this->actingAs($this->admin)->post(route('admin.pesan-program.store'), M::data($this->program, $this->jadwal, $o));
+
+    // promo_code_id yang SAH bersama promo_code[] / id program nyata dalam array: dulu 500 (Array to string conversion)
+    $tambahanNyata = $tambahan === ['promo' => true] ? ['promo_code_id' => $promo->id] : [];
+    $kirim([$kolom => $nilai === 'ID_PROGRAM' ? [$this->program->id] : ($nilai === 'ID_JADWAL' ? [$this->jadwal->id] : $nilai)] + $tambahanNyata)
+        ->assertStatus(302)
+        ->assertSessionHasErrors($kolom);
+
+    expect(PesanProgram::query()->count())->toBe(0);
+})->with([
+    'promo_code[] dengan promo_code_id sah' => ['promo_code', ['x'], ['promo' => true]],
+    'id_program[] berisi id nyata' => ['id_program', 'ID_PROGRAM', []],
+    'program_schedule_id[] berisi id nyata' => ['program_schedule_id', 'ID_JADWAL', []],
+    'promo_code_id[]' => ['promo_code_id', ['1'], []],
+    'referral_code_id[]' => ['referral_code_id', ['1'], []],
+]);
+
+it('isian array lewat JSON mengembalikan 422', function () {
+    $this->actingAs($this->admin)
+        ->postJson(route('admin.pesan-program.store'), M::data($this->program, $this->jadwal, ['id_program' => [$this->program->id]]))
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('id_program');
+});

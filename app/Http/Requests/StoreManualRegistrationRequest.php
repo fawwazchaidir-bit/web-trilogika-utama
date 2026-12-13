@@ -69,7 +69,16 @@ class StoreManualRegistrationRequest extends StoreRegistrationRequest
         $peserta['jenis_kelamin'] = ['required', Rule::in(array_keys(self::JENIS_KELAMIN))];
         $peserta['pendidikan'] = ['required', Rule::in(self::PENDIDIKAN)];
 
+        // Tipe diperiksa sebelum exists/dipakai: tanpa ini parameter bertipe array (id_program[], promo_code[]) lolos
+        // validasi lalu memicu 500 di action (Array to string conversion / Program::find(array) mengembalikan Collection).
+        // Hanya request manual; request publik tidak diubah.
+        $peserta['id_program'] = ['required', 'integer', 'exists:programs,id'];
+        $peserta['program_schedule_id'] = ['required', 'integer', 'exists:program_schedules,id'];
+
         return $peserta + [
+            'promo_code' => ['nullable', 'string', 'max:255'],
+            'promo_code_id' => ['nullable', 'integer'],
+            'referral_code_id' => ['nullable', 'integer'],
             'jenis_bayar' => ['required', Rule::in(self::JENIS_BAYAR)],
             'status_bayar' => ['required', Rule::in(self::STATUS_BAYAR)],
             'metode_bayar_manual' => ['required_if:status_bayar,sudah', 'nullable', 'string', Rule::in(PembayaranPesanan::METODE_MANUAL)],
@@ -93,6 +102,12 @@ class StoreManualRegistrationRequest extends StoreRegistrationRequest
         return parent::messages() + [
             'jenis_kelamin.in' => 'Jenis Kelamin tidak valid. Pilih Laki-laki atau Perempuan.',
             'pendidikan.in' => 'Pendidikan Terakhir tidak valid. Pilih salah satu dari daftar.',
+            'id_program.integer' => 'Program tidak valid.',
+            'program_schedule_id.integer' => 'Jadwal tidak valid.',
+            'promo_code.string' => 'Kode promo atau referral tidak valid.',
+            'promo_code.max' => 'Kode promo atau referral maksimal :max karakter.',
+            'promo_code_id.integer' => 'Kode promo tidak valid, silakan terapkan ulang.',
+            'referral_code_id.integer' => 'Kode referral tidak valid, silakan terapkan ulang.',
             'jenis_bayar.required' => 'Jenis pembayaran wajib dipilih.',
             'jenis_bayar.in' => 'Jenis pembayaran tidak valid (Full atau DP).',
             'status_bayar.required' => 'Status pembayaran wajib dipilih.',
