@@ -1079,3 +1079,78 @@ it('tidak memanggil sync/apply/catat dan hanya fetchStatus pada service Midtrans
 
     expect($panggilan)->toBe([$order->order_id]);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Ketahanan terhadap respons Midtrans yang bentuknya tak lazim dan batas tanggal
+// ---------------------------------------------------------------------------------------------------------------------
+
+dataset('audit respons bukan teks', [
+    'transaction_status array' => [audSettlement(['transaction_status' => ['settlement']]), 'transaction_status', ''],
+    'transaction_status objek' => [audSettlement(['transaction_status' => (object) ['a' => 1]]), 'transaction_status', ''],
+    'fraud_status array pada settlement' => [audSettlement(['fraud_status' => ['accept']]), 'fraud_status', 'settlement'],
+    'fraud_status objek pada capture' => [audSettlement(['transaction_status' => 'capture', 'fraud_status' => (object) ['a' => 1]]), 'fraud_status', 'capture'],
+]);
+
+it('respons Midtrans dengan status/fraud_status bukan teks menjadi GAGAL_CEK, command tidak berhenti dan pesanan sesudahnya tetap dicek', function (array $respon, string $kolom, string $statusTerbaca) {
+    $sebelum = audOrder();
+    $aneh = audOrder();
+    $sesudah = audOrder();
+    $panggilan = audFake([
+        $sebelum->order_id => audSettlement(['gross_amount' => '1500000.00']),
+        $aneh->order_id => $respon,
+        $sesudah->order_id => audSettlement(['gross_amount' => '1500000.00']),
+    ]);
+
+    [$kode, $keluaran] = audJalankan();
+
+    $baris = audCari($aneh->id);
+
+    expect($kode)->toBe(0)
+        ->and($baris['kategori'])->toBe('GAGAL_CEK')
+        ->and($baris['catatan'])->toContain($kolom)->and($baris['catatan'])->toContain('tidak bisa dinilai')
+        ->and($baris['midtrans_status'])->toBe($statusTerbaca)
+        ->and($keluaran)->toContain(audKolom('GAGAL_CEK', 1).'   (ulangi: --mulai-id='.$aneh->id.')')
+        ->and($keluaran)->toContain(audKolom('NOMINAL_BEDA', 2).'   Rp 2.000.000')
+        ->and($panggilan->getArrayCopy())->toBe([$sebelum->order_id, $aneh->order_id, $sesudah->order_id])
+        ->and(audCari($sesudah->id)['kategori'])->toBe('NOMINAL_BEDA');
+})->with('audit respons bukan teks');
+
+it('payment_type dan settlement_time bukan teks hanya dikosongkan di CSV, kategori tetap dari status dan nominal', function () {
+    $a = audOrder();
+    $b = audOrder();
+    audFake([
+        $a->order_id => audSettlement(['gross_amount' => '1500000.00', 'payment_type' => ['qris'], 'settlement_time' => ['2026-12-05']]),
+        // settlement_time tak terbaca: dipakai transaction_time yang terbaca
+        $b->order_id => audSettlement(['gross_amount' => '1500000.00', 'payment_type' => (object) ['x' => 1], 'settlement_time' => (object) ['y' => 2], 'transaction_time' => '2026-12-04 09:00:00']),
+    ]);
+
+    [$kode] = audJalankan();
+
+    expect($kode)->toBe(0)
+        ->and(audCari($a->id)['kategori'])->toBe('NOMINAL_BEDA')
+        ->and(audCari($a->id)['midtrans_tipe'])->toBe('')
+        ->and(audCari($a->id)['midtrans_waktu'])->toBe('')
+        ->and(audCari($b->id)['kategori'])->toBe('NOMINAL_BEDA')
+        ->and(audCari($b->id)['midtrans_tipe'])->toBe('')
+        ->and(audCari($b->id)['midtrans_waktu'])->toBe('2026-12-04 09:00:00');
+});
+
+it('--sampai tahun 9999 (idiom tanpa batas atas) tetap menyertakan pesanan, tidak menghasilkan laporan kosong yang menyesatkan', function () {
+    $lama = audOrderTanpaOrderId(['created_at' => '2020-01-15 08:00:00']);
+    $baru = audOrderTanpaOrderId(['created_at' => '2026-12-13 15:00:00']);
+
+    [$kode, $keluaran] = audJalankan(['--sampai' => '9999-12-31']);
+
+    expect($kode)->toBe(0)
+        ->and($keluaran)->toContain('Dicek: 2 pesanan lunas')
+        ->and(collect(audUtama())->pluck('id')->map(fn ($i) => (int) $i)->all())->toBe([$lama->id, $baru->id]);
+});
+
+it('--sampai: batas hari terakhir pas (23:59:59 ikut, 00:00:00 hari berikutnya tidak)', function () {
+    $ikut = audOrderTanpaOrderId(['created_at' => '2026-12-10 23:59:59']);
+    audOrderTanpaOrderId(['created_at' => '2026-12-11 00:00:00']);
+
+    audJalankan(['--sampai' => '2026-12-10']);
+
+    expect(collect(audUtama())->pluck('id')->map(fn ($i) => (int) $i)->all())->toBe([$ikut->id]);
+});

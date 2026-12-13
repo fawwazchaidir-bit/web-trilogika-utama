@@ -200,7 +200,7 @@ class AuditPaidOrders extends Command
     /**
      * null bila ada opsi yang tidak valid (pesan galat sudah dicetak).
      *
-     * @return array{dari: ?Carbon, sampaiEksklusif: ?Carbon, mulaiId: int, limit: ?int, jeda: int, tanpaMidtrans: bool, sertakanOk: bool}|null
+     * @return array{dari: ?Carbon, sampaiAkhirHari: ?Carbon, mulaiId: int, limit: ?int, jeda: int, tanpaMidtrans: bool, sertakanOk: bool}|null
      */
     private function bacaOpsi(): ?array
     {
@@ -226,7 +226,9 @@ class AuditPaidOrders extends Command
 
         return [
             'dari' => $dari,
-            'sampaiEksklusif' => $sampai?->copy()->addDay(),
+            // Akhir hari (23:59:59), bukan awal hari berikutnya: --sampai=9999-12-31 + 1 hari menjadi tahun 10000 yang tidak
+            // terbaca MariaDB (perbandingan salah, laporan kosong tanpa galat). Kolom created_at berpresisi detik.
+            'sampaiAkhirHari' => $sampai?->copy()->endOfDay(),
             'mulaiId' => $mulaiId,
             'limit' => $limit,
             'jeda' => $jeda,
@@ -281,7 +283,7 @@ class AuditPaidOrders extends Command
     // ------------------------------------------------------------------
 
     /**
-     * @param  array{dari: ?Carbon, sampaiEksklusif: ?Carbon, mulaiId: int, limit: ?int, jeda: int, tanpaMidtrans: bool, sertakanOk: bool}  $opsi
+     * @param  array{dari: ?Carbon, sampaiAkhirHari: ?Carbon, mulaiId: int, limit: ?int, jeda: int, tanpaMidtrans: bool, sertakanOk: bool}  $opsi
      * @param  resource  $csvUtama
      * @param  resource|null  $csvOk
      */
@@ -293,7 +295,7 @@ class AuditPaidOrders extends Command
             ->whereIn('status', MidtransPaymentService::PAID_STATUSES)
             ->where('id', '>=', $opsi['mulaiId'])
             ->when($opsi['dari'], fn ($q, $dari) => $q->where('created_at', '>=', $dari->toDateTimeString()))
-            ->when($opsi['sampaiEksklusif'], fn ($q, $batas) => $q->where('created_at', '<', $batas->toDateTimeString()))
+            ->when($opsi['sampaiAkhirHari'], fn ($q, $batas) => $q->where('created_at', '<=', $batas->toDateTimeString()))
             ->chunkById(self::UKURAN_POTONGAN, function (Collection $potongan) use ($opsi, $payments, $resolver, $limit, $csvUtama, $csvOk) {
                 if ($limit !== null && $this->dicek >= $limit) {
                     return false;
@@ -434,6 +436,17 @@ class AuditPaidOrders extends Command
     /** @return array{0: string, 1: list<string>} */
     private function klasifikasiRespons(object $trx, int $tagihan): array
     {
+        // Status dan fraud_status yang bukan teks (array/objek dari proxy atau galat di sisi Midtrans) tidak bisa dinilai dan
+        // tidak boleh dilempar sebagai exception ke atas (satu respons aneh menghentikan seluruh run): GAGAL_CEK. Jangan
+        // dianggap kosong, sebab fraud_status kosong dibaca "tanpa fraud" dan capture-nya jadi lolos.
+        foreach (['transaction_status', 'fraud_status'] as $kolom) {
+            $nilai = $trx->{$kolom} ?? null;
+
+            if ($nilai !== null && ! is_scalar($nilai)) {
+                return [self::KATEGORI_GAGAL_CEK, ["Respons Midtrans: {$kolom} bukan teks (".get_debug_type($nilai).'); tidak bisa dinilai. Jalankan ulang untuk id ini.']];
+            }
+        }
+
         $status = strtolower(trim((string) ($trx->transaction_status ?? '')));
         $fraud = strtolower(trim((string) ($trx->fraud_status ?? '')));
         $ket = $this->potong($this->bersih($status), 40);
@@ -642,10 +655,10 @@ class AuditPaidOrders extends Command
             $tagihan,
             $order->order_id,
             $kategori,
-            $trx !== null ? $this->bersih((string) ($trx->transaction_status ?? '')) : '',
+            $trx !== null ? $this->teksRespons($trx, 'transaction_status') : '',
             $gross,
-            $trx !== null ? $this->bersih((string) ($trx->payment_type ?? '')) : '',
-            $trx !== null ? $this->bersih((string) ($trx->settlement_time ?? $trx->transaction_time ?? '')) : '',
+            $trx !== null ? $this->teksRespons($trx, 'payment_type') : '',
+            $trx !== null ? $this->teksRespons($trx, 'settlement_time', 'transaction_time') : '',
             $ringkasLedger,
             $this->teksKode($order->promo_code_id ? $info['promo']->get($order->promo_code_id) : null, $order->promo_code_id, $order->code_usage_counted_at),
             $this->teksKode($order->referral_code_id ? $info['referral']->get($order->referral_code_id) : null, $order->referral_code_id, $order->code_usage_counted_at),
@@ -998,6 +1011,23 @@ class AuditPaidOrders extends Command
     // ------------------------------------------------------------------
     // Pembantu teks
     // ------------------------------------------------------------------
+
+    /**
+     * Teks dari kolom respons Midtrans untuk sel CSV: nilai pertama yang ada dan berupa skalar. Array/objek (respons tak lazim)
+     * dikosongkan, karena dikonversi ke teks melempar exception dan menghentikan seluruh run.
+     */
+    private function teksRespons(object $trx, string ...$kunci): string
+    {
+        foreach ($kunci as $kunciIni) {
+            $nilai = $trx->{$kunciIni} ?? null;
+
+            if (is_scalar($nilai)) {
+                return $this->bersih((string) $nilai);
+            }
+        }
+
+        return '';
+    }
 
     private function waktu(mixed $nilai): string
     {
