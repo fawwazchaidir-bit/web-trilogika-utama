@@ -64,7 +64,7 @@ it('butir 11: alumni ditolak (403) untuk create dan store, dan tidak ada pesanan
     expect(PesanProgram::query()->count())->toBe(0);
 });
 
-it('admin melihat form create tanpa bagian harga khusus dan hanya dengan jadwal terbuka', function () {
+it('admin melihat form create tanpa bagian harga khusus; jadwalnya dimuat dari route json-schedules', function () {
     $program = M::program(['title' => 'Program Dengan Dua Jadwal']);
     M::jadwal($program, 'terbuka');
     M::jadwal($program, 'tutup');
@@ -76,28 +76,58 @@ it('admin melihat form create tanpa bagian harga khusus dan hanya dengan jadwal 
         ->assertSee('Program Dengan Dua Jadwal')
         ->getContent();
 
-    expect(substr_count($html, 'data-program="'.$program->id.'"'))->toBe(1)
-        ->and($html)->not->toContain('Tertutup, input susulan')
+    // Jadwal tidak dirender di halaman: browser memuatnya lewat route admin.program.schedules.json setelah program dipilih.
+    expect($html)->not->toContain('Tertutup, input susulan</option>')
         ->and($html)->not->toContain('data-bagian-harga-khusus')
         ->and($html)->not->toContain('name="harga_khusus"')
         ->and($html)->toContain('name="id_program"')
+        ->and($html)->toContain('name="program_schedule_id"')
         ->and($html)->toContain('name="metode_bayar_manual"')
-        ->and($html)->toContain('name="bukti_bayar"');
+        ->and($html)->toContain('name="bukti_bayar"')
+        ->and($html)->toContain('?untuk=pendaftaran')
+        ->and($html)->toContain(str_replace('/', '\\/', route('admin.program.schedules.json', ['program' => '__PROGRAM__'])));
 });
 
-it('super-admin melihat semua jadwal dengan penanda tertutup dan bagian harga khusus', function () {
+it('json-schedules ?untuk=pendaftaran: admin hanya jadwal terbuka, super-admin semuanya dengan penanda tertutup', function () {
+    $program = M::program();
+    $terbuka = M::jadwal($program, 'terbuka');
+    $tutup = M::jadwal($program, 'tutup');
+    $lewat = M::jadwal($program, 'lewat');
+    $url = route('admin.program.schedules.json', $program);
+
+    $admin = $this->actingAs($this->admin)->getJson($url.'?untuk=pendaftaran')->assertOk()->json('data');
+    expect(collect($admin)->pluck('id')->all())->toBe([$terbuka->id])
+        ->and($admin[0]['tertutup'])->toBeFalse()
+        ->and($admin[0]['label_waktu'])->toContain($terbuka->start_time->format('d M Y H:i'));
+
+    $super = collect($this->actingAs($this->superAdmin)->getJson($url.'?untuk=pendaftaran')->assertOk()->json('data'))->keyBy('id');
+    expect($super->keys()->sort()->values()->all())->toBe(collect([$terbuka->id, $tutup->id, $lewat->id])->sort()->values()->all())
+        ->and($super[$terbuka->id]['tertutup'])->toBeFalse()
+        ->and($super[$tutup->id]['tertutup'])->toBeTrue()
+        ->and($super[$lewat->id]['tertutup'])->toBeTrue();
+});
+
+it('json-schedules tanpa ?untuk tetap memuat semua jadwal bukan draft (halaman peserta tidak berubah), kini dengan penanda tertutup', function () {
+    $program = M::program();
+    $terbuka = M::jadwal($program, 'terbuka');
+    $tutup = M::jadwal($program, 'tutup');
+
+    $data = collect($this->actingAs($this->admin)->getJson(route('admin.program.schedules.json', $program))->assertOk()->json('data'))->keyBy('id');
+
+    expect($data->keys()->sort()->values()->all())->toBe(collect([$terbuka->id, $tutup->id])->sort()->values()->all())
+        ->and($data[$tutup->id])->toHaveKeys(['id', 'label', 'start_date', 'end_date', 'quota', 'tertutup']);
+});
+
+it('super-admin melihat bagian harga khusus di form create', function () {
     $program = M::program(['title' => 'Program Dengan Tiga Jadwal']);
     M::jadwal($program, 'terbuka');
-    M::jadwal($program, 'tutup');
-    M::jadwal($program, 'lewat');
 
     $html = $this->actingAs($this->superAdmin)->get(route('admin.pesan-program.create'))->assertOk()->getContent();
 
-    expect(substr_count($html, 'data-program="'.$program->id.'"'))->toBe(3)
-        ->and(substr_count($html, '(Tertutup, input susulan)'))->toBe(2)
-        ->and($html)->toContain('data-bagian-harga-khusus')
+    expect($html)->toContain('data-bagian-harga-khusus')
         ->and($html)->toContain('name="harga_khusus"')
-        ->and($html)->toContain('name="alasan_harga_khusus"');
+        ->and($html)->toContain('name="alasan_harga_khusus"')
+        ->and($html)->toContain('id="pakai_harga_khusus"');
 });
 
 it('program nonaktif tidak ditawarkan di form', function () {

@@ -66,9 +66,10 @@ class PesanProgramController extends Controller
     /**
      * Form "Tambah Pendaftar Manual": peserta yang membayar langsung di kantor atau lokasi (admin dan super-admin).
      *
-     * Admin hanya mendapat jadwal yang terbuka (Program::isScheduleOpenForRegistration); super-admin mendapat semua jadwal
-     * program aktif, dengan penanda `tertutup` untuk input susulan. ?jenis=webinar menyaring ke kategori Webinar supaya
-     * tombol di halaman Webinar langsung relevan. Harga khusus (nego) hanya tampil untuk super-admin.
+     * Hanya program aktif yang ditawarkan; ?jenis=webinar menyaring ke kategori Webinar supaya tombol di halaman Webinar
+     * langsung relevan. Jadwal dimuat browser setelah program dipilih lewat route admin.program.schedules.json
+     * (?untuk=pendaftaran): admin biasa hanya mendapat jadwal terbuka, super-admin semuanya dengan penanda `tertutup`
+     * (input susulan). Harga khusus (nego) hanya tampil untuk super-admin.
      */
     public function create(Request $request)
     {
@@ -78,32 +79,16 @@ class PesanProgramController extends Controller
         $programs = Program::query()
             ->where('status', 'active')
             ->when($webinar, fn ($q) => $q->where('category_id', self::WEBINAR_CATEGORY_ID))
-            ->with('schedules')
             ->orderBy('title')
-            ->get()
-            ->map(function (Program $program) use ($superAdmin) {
-                $jadwal = $program->schedules
-                    ->sortByDesc('start_time')
-                    ->map(fn ($j) => [
-                        'id' => $j->id,
-                        'label' => $j->start_time?->format('d M Y H:i').' - '.$j->end_time?->format('d M Y H:i'),
-                        'tertutup' => ! $program->isScheduleOpenForRegistration($j),
-                    ])
-                    // Admin biasa hanya jadwal terbuka; super-admin semuanya (yang tertutup diberi penanda di dropdown).
-                    ->filter(fn (array $j) => $superAdmin || ! $j['tertutup'])
-                    ->values()
-                    ->all();
-
-                return [
-                    'id' => $program->id,
-                    'title' => $program->title,
-                    'harga' => (int) round((float) $program->harga),
-                    'harga_dp' => (int) round((float) $program->harga_dp),
-                    // Aturan yang sama dengan PricingService::quote: DP hanya untuk program berbayar dengan harga_dp > MIN_DP
-                    'dp_tersedia' => $program->harga > 0 && $program->harga_dp > PricingService::MIN_DP,
-                    'jadwal' => $jadwal,
-                ];
-            })
+            ->get(['id', 'title', 'harga', 'harga_dp'])
+            ->map(fn (Program $program) => [
+                'id' => $program->id,
+                'title' => $program->title,
+                'harga' => (int) round((float) $program->harga),
+                'harga_dp' => (int) round((float) $program->harga_dp),
+                // Aturan yang sama dengan PricingService::quote: DP hanya untuk program berbayar dengan harga_dp > MIN_DP
+                'dp_tersedia' => $program->harga > 0 && $program->harga_dp > PricingService::MIN_DP,
+            ])
             ->values();
 
         return view('pesan_program.create', [

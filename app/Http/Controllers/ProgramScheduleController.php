@@ -85,24 +85,36 @@ class ProgramScheduleController extends Controller
 
     /**
      * Get schedules for a program (JSON).
+     *
+     * Dipakai halaman peserta (semua jadwal bukan draft) dan form "Tambah Pendaftar Manual". Field `tertutup` (jadwal tidak
+     * lagi menerima pendaftaran: ditutup, lewat, atau programnya nonaktif; aturan Program::isScheduleOpenForRegistration)
+     * dan `label_waktu` (dengan jam) hanya MENAMBAH isi respons. Dengan ?untuk=pendaftaran, jadwal tertutup hanya
+     * dikembalikan untuk super-admin (input susulan); admin biasa tidak melihatnya. Server tetap menolak jadwal tertutup
+     * dari admin biasa saat menyimpan, jadi penyaringan ini kenyamanan tampilan, bukan satu-satunya pengaman.
      */
-    public function getSchedules(Program $program)
+    public function getSchedules(Request $request, Program $program)
     {
+        $untukPendaftaran = $request->query('untuk') === 'pendaftaran';
+        $superAdmin = (bool) $request->user()?->hasRole('super-admin');
+
         $schedules = $program->schedules()
             ->where('status', '!=', 'draft') // Only active/open schedules? Or all? Let's show all for admin.
             ->orderByDesc('start_time')
-            ->get(['id', 'start_time', 'end_time', 'quota', 'status']);
+            ->get(['id', 'program_id', 'start_time', 'end_time', 'quota', 'status']);
 
         // Format dates for display
-        $data = $schedules->map(function ($s) {
-            return [
+        $data = $schedules
+            ->map(fn ($s) => [
                 'id' => $s->id,
                 'label' => \Carbon\Carbon::parse($s->start_time)->translatedFormat('d F Y') . ' - ' . \Carbon\Carbon::parse($s->end_time)->translatedFormat('d F Y'),
+                'label_waktu' => $s->start_time?->format('d M Y H:i') . ' - ' . $s->end_time?->format('d M Y H:i'),
                 'start_date' => $s->start_time->format('Y-m-d'),
                 'end_date' => $s->end_time->format('Y-m-d'),
                 'quota' => $s->quota,
-            ];
-        });
+                'tertutup' => ! $program->isScheduleOpenForRegistration($s),
+            ])
+            ->when($untukPendaftaran && ! $superAdmin, fn ($koleksi) => $koleksi->reject(fn (array $j) => $j['tertutup']))
+            ->values();
 
         return response()->json([
             'success' => true,
