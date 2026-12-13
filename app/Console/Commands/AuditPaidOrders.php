@@ -51,6 +51,11 @@ use Throwable;
  *                               BUKAN berarti tidak dibayar; ulangi nanti.
  *  - BELUM_DICEK                hanya dengan --tanpa-midtrans: pesanan ber-order_id yang tidak ditanyakan ke Midtrans.
  *
+ * "OK dengan catatan": kategori OK tetap OK (aturan dokumen), tetapi bila Midtrans hanya membuktikan sebagian (DP yang
+ * dilunasi lewat jalur lain, harga program naik) atau buku pembayaran memuat transaksi Midtrans lain yang tidak diaudit,
+ * barisnya diberi catatan. Baris OK tidak ditulis ke CSV utama, jadi ringkasan di layar menyebut jumlahnya (sub-baris di
+ * bawah OK) supaya tidak lolos sebagai "sah, tidak perlu tindakan"; daftarnya ada di berkas OK (--sertakan-ok).
+ *
  * Tagihan yang diharapkan = MidtransPaymentService::tagihanMidtrans() (rumus yang sama dengan pengecekan nominal
  * markPaid). Untuk pesanan DP, kolom `harga` menyimpan NOMINAL DP (transaksi Midtrans pertama) dan biaya admin dihitung
  * dari nominal itu (CreateRegistration/PricingService), sehingga tagihan DP = nominal DP + biaya admin, persis yang dikirim
@@ -162,6 +167,9 @@ class AuditPaidOrders extends Command
 
     private int $dicek = 0;
 
+    /** Pesanan OK yang barisnya membawa catatan bukti (DP dilunasi lewat jalur lain, transaksi Midtrans lain, dsb.). */
+    private int $okDenganCatatan = 0;
+
     private ?string $tanggalAwal = null;
 
     private ?string $tanggalAkhir = null;
@@ -190,7 +198,7 @@ class AuditPaidOrders extends Command
         $this->tally = array_fill_keys(self::URUTAN_KATEGORI, ['jumlah' => 0, 'nilai' => 0]);
         $this->idGagalCek = [];
         $this->kelasException = [];
-        $this->gratisDilewati = $this->manualDilewati = $this->dicek = 0;
+        $this->gratisDilewati = $this->manualDilewati = $this->dicek = $this->okDenganCatatan = 0;
         $this->tanggalAwal = $this->tanggalAkhir = null;
         $this->sudahMemanggilMidtrans = false;
         $this->adaTabelLog = null;
@@ -438,7 +446,11 @@ class AuditPaidOrders extends Command
             $this->tanggalAkhir = $this->tanggalAkhir === null || $tanggal > $this->tanggalAkhir ? $tanggal : $this->tanggalAkhir;
         }
 
-        $baris = $this->susunBaris($order, $tagihan, $kategori, $trx, $catatan, $info, $resolver);
+        [$baris, $adaCatatanBukti] = $this->susunBaris($order, $tagihan, $kategori, $trx, $catatan, $info, $resolver);
+
+        if ($kategori === self::KATEGORI_OK && $adaCatatanBukti) {
+            $this->okDenganCatatan++;
+        }
 
         if ($kategori !== self::KATEGORI_OK) {
             $this->tulisCsv($csvUtama, $baris);
@@ -693,7 +705,7 @@ class AuditPaidOrders extends Command
     /**
      * @param  list<string>  $catatan
      * @param  array<string, mixed>  $info
-     * @return list<mixed>
+     * @return array{0: list<mixed>, 1: bool} baris CSV, dan apakah ada catatan bukti (catatanTambahan) pada baris ini
      */
     private function susunBaris(PesanProgram $order, int $tagihan, string $kategori, ?object $trx, array $catatan, array $info, TagihanResolver $resolver): array
     {
@@ -703,11 +715,9 @@ class AuditPaidOrders extends Command
 
         [$ringkasLedger, $trxLain] = $this->ringkasLedger($ledger, (string) $order->order_id);
 
-        $catatan = array_merge(
-            $catatan,
-            $this->catatanTambahan($order, $tagihan, $trxLain, $program, $resolver),
-            $this->ringkasLog($info['log'][$id] ?? []),
-        );
+        $tambahan = $this->catatanTambahan($order, $tagihan, $trxLain, $program, $resolver);
+
+        $catatan = array_merge($catatan, $tambahan, $this->ringkasLog($info['log'][$id] ?? []));
 
         $gross = $trx !== null && is_numeric($trx->gross_amount ?? null) ? (int) round((float) $trx->gross_amount) : '';
 
@@ -740,7 +750,7 @@ class AuditPaidOrders extends Command
             implode(' | ', array_filter($catatan, fn ($c) => $c !== '')),
         ];
 
-        return AmankanSelExcel::baris($baris);
+        return [AmankanSelExcel::baris($baris), $tambahan !== []];
     }
 
     /**
@@ -1040,6 +1050,10 @@ class AuditPaidOrders extends Command
             }
 
             $this->line(sprintf('%-25s%6d   Rp %s', $kategori, $jumlah, str_pad($this->angka($this->tally[$kategori]['nilai']), $lebarAngka, ' ', STR_PAD_LEFT)));
+
+            if ($kategori === self::KATEGORI_OK && $this->okDenganCatatan > 0) {
+                $this->line(sprintf('%-25s%6d   %s', '  OK dengan catatan', $this->okDenganCatatan, $this->petunjukOkDenganCatatan($pathOk)));
+            }
         }
 
         $this->line(sprintf('%-25s%6d', 'Gratis dilewati', $this->gratisDilewati));
@@ -1058,6 +1072,16 @@ class AuditPaidOrders extends Command
         }
 
         $this->line('Berkas memuat nama, email, dan telepon (semua kategori kecuali OK): unduh lewat File Manager, lalu hapus dari server.');
+    }
+
+    /** Penjelasan sub-baris "OK dengan catatan": Midtrans hanya membuktikan sebagian, dan di mana daftarnya. */
+    private function petunjukOkDenganCatatan(?string $pathOk): string
+    {
+        $arah = $pathOk !== null
+            ? 'lihat File OK di bawah'
+            : 'baris OK tidak ditulis ke CSV, ulangi dengan --sertakan-ok untuk daftarnya';
+
+        return '(Midtrans hanya membuktikan sebagian: DP lalu dilunasi lewat jalur lain, atau ada transaksi Midtrans lain; '.$arah.')';
     }
 
     /** Path relatif terhadap folder aplikasi bila bisa (mis. storage/app/audit/audit-paid-20261213-1530.csv). */
@@ -1079,6 +1103,7 @@ class AuditPaidOrders extends Command
             'kategori' => $ringkasan,
             'gratis_dilewati' => $this->gratisDilewati,
             'manual_dilewati' => $this->manualDilewati,
+            'ok_dengan_catatan' => $this->okDenganCatatan,
         ];
 
         if ($this->idGagalCek !== []) {

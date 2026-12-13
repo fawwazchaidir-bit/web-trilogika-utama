@@ -1344,3 +1344,70 @@ it('--tanpa-midtrans tidak mencetak baris kemajuan maupun petunjuk lanjut', func
 
     expect($keluaran)->not->toContain('id terakhir')->and($keluaran)->not->toContain('Bila proses terputus');
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// OK dengan catatan: bukti Midtrans yang hanya sebagian harus terlihat di ringkasan layar (jalan produksi tanpa --sertakan-ok)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Tiga OK (satu DP yang dilunasi lewat jalur lain, satu dengan transaksi Midtrans lain, satu polos) dan satu NOMINAL_BEDA. */
+function audSiapkanOkDenganCatatan(): array
+{
+    $dpLunas = audOrder(['status' => 'paid_full', 'harga' => 500000, 'admin_fee' => 4440, 'total_tagihan' => 1500000]);
+    $trxLain = audOrder();
+    PembayaranPesanan::factory()->midtrans($trxLain->order_id)->create(['pesan_program_id' => $trxLain->id]);
+    PembayaranPesanan::factory()->midtrans('trx-kedua-123')->pelunasan(500000)->create(['pesan_program_id' => $trxLain->id]);
+    $polos = audOrder();
+    $beda = audOrder(['status' => 'paid_full', 'harga' => 500000, 'admin_fee' => 4440, 'total_tagihan' => 1500000]);
+
+    audFake([
+        $dpLunas->order_id => audSettlement(['gross_amount' => '504440.00']),
+        $trxLain->order_id => audSettlement(),
+        $polos->order_id => audSettlement(),
+        $beda->order_id => audSettlement(['gross_amount' => '1504440.00']),
+    ]);
+
+    return [$dpLunas, $trxLain, $polos, $beda];
+}
+
+it('ringkasan menyebut OK dengan catatan walau baris OK tidak ditulis ke CSV (jalan default produksi)', function () {
+    $path = tempnam(sys_get_temp_dir(), 'aud-log-');
+    $nama = 'aud'.uniqid();
+    config(['logging.default' => $nama, 'logging.channels.'.$nama => ['driver' => 'single', 'path' => $path, 'level' => 'debug']]);
+    $this->berkasLog = $path;
+    [$dpLunas, , , $beda] = audSiapkanOkDenganCatatan();
+
+    [$kode, $keluaran] = audJalankan();
+
+    expect($kode)->toBe(0)
+        ->and($keluaran)->toContain(audKolom('OK', 3))
+        // aturan dokumen tetap: baris OK tidak ada di CSV utama dan tidak ada berkas OK tanpa --sertakan-ok
+        ->and(collect(audUtama())->pluck('id')->map(fn ($i) => (int) $i)->all())->toBe([$beda->id])
+        ->and(audBerkas())->toHaveCount(1)
+        ->and(audCari($dpLunas->id))->toBeNull()
+        // tetapi Finance diberi tahu 2 dari 3 OK tidak sepenuhnya dibuktikan Midtrans, dan bagaimana melihat daftarnya
+        ->and($keluaran)->toMatch('/^  OK dengan catatan\s+2\s+\(.*DP.*transaksi Midtrans lain.*tidak ditulis.*--sertakan-ok/m')
+        ->and((string) file_get_contents($path))->toContain('"ok_dengan_catatan":2');
+});
+
+it('dengan --sertakan-ok ringkasan OK dengan catatan menunjuk berkas OK, dan baris OK memuat catatannya', function () {
+    [$dpLunas, $trxLain, $polos] = audSiapkanOkDenganCatatan();
+
+    [, $keluaran] = audJalankan(['--sertakan-ok' => true]);
+
+    expect($keluaran)->toMatch('/^  OK dengan catatan\s+2\s+\(.*lihat File OK/m')
+        ->and($keluaran)->not->toContain('tidak ditulis')
+        ->and(audCari($dpLunas->id)['catatan'])->toContain('Total tagihan Rp 1.500.000')
+        ->and(audCari($trxLain->id)['catatan'])->toContain('transaksi Midtrans lain (trx-kedua-123)')
+        ->and(audCari($polos->id)['catatan'])->toBe('');
+});
+
+it('tanpa catatan tidak ada baris OK dengan catatan, dan NOMINAL_BEDA ber-catatan tidak dihitung sebagai OK', function () {
+    $a = audOrder();
+    $b = audOrder(['status' => 'paid_full', 'harga' => 500000, 'admin_fee' => 4440, 'total_tagihan' => 1500000]);
+    audFake([$a->order_id => audSettlement(), $b->order_id => audSettlement(['gross_amount' => '1504440.00'])]);
+
+    [, $keluaran] = audJalankan();
+
+    expect($keluaran)->toContain(audKolom('OK', 1))->and($keluaran)->toContain(audKolom('NOMINAL_BEDA', 1))
+        ->and($keluaran)->not->toContain('OK dengan catatan');
+});
