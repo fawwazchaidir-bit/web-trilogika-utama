@@ -999,13 +999,19 @@ class DashboardMetrics
     /**
      * Jadwal berjalan minggu ini: status open ATAU closed (kelas yang pendaftarannya sudah
      * ditutup tetap berjalan), beserta jumlah peserta lunas dan gratis per jadwal.
+     *
+     * Yang TIDAK dihitung: jadwal belajar mandiri (self-paced; jadwal bawaan program LMS berlaku 10 tahun sehingga
+     * "berjalan" setiap pekan dan dulu memenuhi daftar, mendorong kelas yang sungguh berlangsung keluar) dan jadwal
+     * milik program yang sudah dihapus. Mengembalikan SEMUA jadwal yang memenuhi syarat, urut menurut waktu mulai;
+     * pembatasan baris tampilan (dan petunjuk "+N lainnya") dilakukan view.
      */
     public static function jadwalMingguIni(): Collection
     {
         $awal = now()->startOfWeek();
         $akhir = now()->endOfWeek();
 
-        $jadwal = ProgramSchedule::with('program')
+        $jadwal = ProgramSchedule::with('program:id,title')
+            ->whereHas('program')
             ->whereIn('status', self::JADWAL_BERJALAN)
             ->where(function ($q) use ($awal, $akhir) {
                 $q->whereBetween('start_time', [$awal, $akhir])
@@ -1016,8 +1022,10 @@ class DashboardMetrics
                     });
             })
             ->orderBy('start_time', 'asc')
-            ->limit(5)
-            ->get();
+            ->orderBy('id', 'asc')
+            ->get()
+            ->reject(fn (ProgramSchedule $j) => $j->isSelfPaced())
+            ->values();
 
         $ids = $jadwal->pluck('id');
         $lunas = self::lunas()->whereIn('program_schedule_id', $ids)

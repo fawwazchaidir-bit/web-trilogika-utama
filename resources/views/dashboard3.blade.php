@@ -363,7 +363,8 @@
                                                     </tr>
                                                 </thead>
                                                 <tbody>
-                                                    @foreach($programsThisWeek as $schedule)
+                                                    {{-- Tampil 5 baris; sisanya diringkas "+N jadwal lainnya" di bawah tabel --}}
+                                                    @foreach($programsThisWeek->take(5) as $schedule)
                                                         <tr>
                                                             <td>{{ Str::limit($schedule->program->title ?? '-', 20) }}</td>
                                                             <td>
@@ -388,8 +389,12 @@
                                                 </tbody>
                                             </table>
                                         </div>
+                                        @if ($programsThisWeek->count() > 5)
+                                            <p class="text-muted small mb-0 mt-2">+{{ $programsThisWeek->count() - 5 }} jadwal lainnya minggu ini.
+                                                <a href="{{ route('admin.program.index') }}">Lihat semua program</a></p>
+                                        @endif
                                     @else
-                                        <p class="text-muted mb-0">Tidak ada jadwal program berjalan minggu ini.</p>
+                                        <p class="text-muted mb-0">Tidak ada kelas berjadwal minggu ini. Program belajar mandiri (self-paced) tidak dihitung.</p>
                                     @endif
                                 </div>
                             </div>
