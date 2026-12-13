@@ -101,8 +101,8 @@ class PesanProgramDataTable
                 </div>');
     }
 
-    /** Penanda pendaftar manual di kolom status. Teks statis (tidak memuat isian pengguna), jadi aman sebagai HTML mentah. */
-    private const BADGE_MANUAL = '<span class="badge bg-dark" title="Pendaftar manual: diinput admin, tanpa Midtrans">Manual</span>';
+    /** Penanda pendaftar manual di kolom status (warna tema Mazer: bg-dark di tema ini nyaris putih, tidak terbaca). Teks statis (tidak memuat isian pengguna), jadi aman sebagai HTML mentah. */
+    private const BADGE_MANUAL = '<span class="badge bg-light-primary text-primary border border-primary" title="Pendaftar manual: diinput admin, tanpa Midtrans">Manual</span>';
 
     /** Badge status pesanan (logika lama, tidak berubah). */
     private static function badgeStatus(PesanProgram $data): string

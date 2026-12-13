@@ -450,6 +450,10 @@
                 if (r.status === 429) {
                     kode.classList.add('is-invalid');
                     setUmpanKode('Terlalu banyak percobaan kode. Tunggu sebentar, lalu coba lagi.', true);
+                } else if (r.status === 419 || r.status === 401) {
+                    setUmpanKode('Sesi habis. Muat ulang halaman (isian form bisa hilang, salin dulu bila perlu), lalu coba lagi.', true);
+                } else if (r.status >= 500) {
+                    setUmpanKode('Server sedang bermasalah saat memeriksa kode. Coba lagi sebentar lagi.', true);
                 } else if (hasil.valid === true) {
                     var promo = hasil.type === 'promo';
                     if (promo) { idPromo.value = hasil.promo.id; } else { idReferral.value = hasil.referral.id; }
@@ -646,7 +650,6 @@
             return Swal.fire({
                 title: 'Simpan pendaftar manual?',
                 html: ringkasanKonfirmasi(),
-                icon: 'question',
                 showCancelButton: true,
                 confirmButtonText: 'Ya, simpan',
                 cancelButtonText: 'Periksa lagi'
@@ -663,7 +666,9 @@
             konfirmasi().then(function (lanjut) {
                 if (!lanjut) { return; }
                 form.dataset.dikonfirmasi = '1';
-                if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); }
+                // Ditunda satu putaran: bila pustaka konfirmasi tidak ada, janji ini selesai SELAGI peristiwa submit pertama
+                // masih berjalan, dan requestSubmit() yang dipanggil saat itu diabaikan peramban.
+                setTimeout(function () { if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); } }, 0);
             });
         });
         window.addEventListener('pageshow', function (event) { if (event.persisted) { delete form.dataset.dikonfirmasi; } });

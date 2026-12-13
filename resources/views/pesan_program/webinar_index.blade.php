@@ -61,7 +61,7 @@
                                 Export Excel
                             </button>
                         </div>
-                        <div class="col-12 d-flex flex-wrap column-gap-4">
+                        <div class="col-12 d-flex flex-wrap gap-3">
                             {{-- Kartu Piutang DP di dasbor menautkan ke halaman ini dengan ?ada_sisa=1 --}}
                             <div class="form-check">
                                 <input class="form-check-input" type="checkbox" id="filter-ada-sisa" value="1" @checked(request()->boolean('ada_sisa'))>

@@ -25,6 +25,8 @@
     @unless ($modalDibukaUlang)
         @include('pesan_program.partials.error-pembayaran', ['kunci' => array_merge(['pesanan', 'pembayaran', 'sumber'], old('_form') === 'batalkan' ? ['alasan'] : [])])
     @endunless
+    {{-- Pembungkus responsif: email panjang atau ID order tanpa spasi melebarkan tabel melewati layar 390px --}}
+    <div class="table-responsive">
     <table class="table">
         <tr>
             <td colspan="3">
@@ -168,7 +170,7 @@
             <tr>
                 <td>Sumber</td>
                 <td>:</td>
-                <td><span class="badge bg-dark" data-sumber-manual>Manual</span> <span class="text-muted">(tanpa Midtrans)</span></td>
+                <td><span class="badge bg-light-primary text-primary border border-primary" data-sumber-manual>Manual</span> <span class="text-muted">(tanpa Midtrans)</span></td>
             </tr>
             {{-- Pembayaran manual yang berlaku (bukan refund, bukan yang dibatalkan): metode, kwitansi, dan bukti ada di barisnya.
                  Dipakai bentuk satu baris direktif php (bukan blok): halaman ini sudah memakai bentuk satu baris di atas, dan
@@ -207,26 +209,12 @@
                     @endforelse
                 </td>
             </tr>
-            <tr>
-                <td>Diinput oleh</td>
-                <td>:</td>
-                <td>{{ $pesanProgram->pembuat?->name ?? '-' }}</td>
-            </tr>
-            @if (filled($pesanProgram->catatan_admin))
-                <tr>
-                    <td>Catatan admin</td>
-                    <td>:</td>
-                    <td>{!! nl2br(e($pesanProgram->catatan_admin)) !!}</td>
-                </tr>
-            @endif
-            @if (filled($pesanProgram->alasan_harga_khusus))
-                <tr>
-                    <td>Alasan harga khusus</td>
-                    <td>:</td>
-                    <td>{{ $pesanProgram->alasan_harga_khusus }}</td>
-                </tr>
-            @endif
+            @include('pesan_program.partials.info-input-admin', ['pesanProgram' => $pesanProgram])
         @else
+        @if ($pesanProgram->dibuat_oleh !== null)
+            {{-- Pendaftaran gratis (Rp 0) yang diinput admin lewat form manual tetap bertipe free (aturan gratis), tetapi pencatatnya tetap tampil --}}
+            @include('pesan_program.partials.info-input-admin', ['pesanProgram' => $pesanProgram])
+        @endif
         <tr>
             <td>Midtrans Status</td>
             <td>:</td>
@@ -260,6 +248,7 @@
         @endif
 
     </table>
+    </div>
 
     {{-- Riwayat pembayaran: ringkasan tagihan, daftar pembayaran, dan aksi (catat, batalkan, refund, anggap lunas) --}}
     @include('pesan_program.partials.panel-pembayaran', ['pesanProgram' => $pesanProgram, 'panel' => $panel])

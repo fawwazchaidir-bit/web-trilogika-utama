@@ -138,7 +138,7 @@ it('kolom status DataTable memberi badge Manual untuk pesanan manual saja, apa p
     $baris = tampilanBarisDt($this);
 
     foreach (['Manual Lunas', 'Manual Belum', 'Manual Batal'] as $nama) {
-        expect($baris[$nama]['status'])->toContain('>Manual</span>')->and($baris[$nama]['status'])->toContain('badge bg-dark');
+        expect($baris[$nama]['status'])->toContain('>Manual</span>')->and($baris[$nama]['status'])->toContain('badge bg-light-primary');
     }
     foreach (['Online Lunas', 'Online Menunggu'] as $nama) {
         expect($baris[$nama]['status'])->not->toContain('Manual');
@@ -220,8 +220,23 @@ it('detail pesanan manual: isian pengguna di-escape (catatan, kwitansi, nama pen
         ->and($html)->not->toContain('<b>KW</b>')
         ->and($html)->toContain('&lt;b&gt;KW&lt;/b&gt;')
         ->and($html)->toContain('&lt;script&gt;alert(')
-        // baris baru pada catatan tampil sebagai <br>
-        ->and($html)->toMatch('/baris dua/');
+        // baris baru pada catatan dipertahankan lewat CSS (white-space: pre-line), bukan HTML mentah
+        ->and($html)->toContain('white-space: pre-line')
+        ->and($html)->toMatch('/&lt;\/script&gt;\s*baris dua/');
+});
+
+it('detail pendaftaran gratis (Rp 0) yang diinput admin tetap menampilkan penginput dan catatannya, tetap bertipe free', function () {
+    $gratis = M::pesananManual($this->superAdmin, [
+        'email' => 'gratis.tampil@domain-tidak-ada-xyz.test', 'harga_khusus' => 0, 'alasan_harga_khusus' => 'Beasiswa', 'catatan_admin' => 'Peserta beasiswa',
+    ], $this->program, $this->jadwal);
+
+    expect($gratis->payment_type)->toBe(MidtransPaymentService::PAYMENT_TYPE_FREE)->and($gratis->dibuat_oleh)->toBe($this->superAdmin->id);
+
+    $this->actingAs($this->admin)->get(route('admin.pesan-program.show', $gratis))->assertOk()
+        ->assertSee('Diinput oleh')
+        ->assertSee($this->superAdmin->name)
+        ->assertSee('Peserta beasiswa')
+        ->assertSee('Beasiswa');
 });
 
 it('detail pesanan online tetap menampilkan Midtrans Status dan tanpa baris metode bayar manual', function () {
@@ -253,4 +268,16 @@ it('halaman edit pesanan online tetap menampilkan Midtrans Status', function () 
 
 it('kolom ekspor sumber, metode, no. kwitansi, dan diinput oleh tersedia di sheet Pendaftar (urutan di ujung)', function () {
     expect(array_slice(\App\Exports\Sheets\PendaftarSheet::HEADINGS, -4))->toBe(['Sumber', 'Metode Bayar Manual', 'No Kwitansi', 'Diinput Oleh']);
+});
+
+it('tampilan manual tidak memakai HTML mentah untuk isian pengguna dan tidak memakai confirm() bawaan peramban', function () {
+    foreach (['create.blade.php', 'partials/info-input-admin.blade.php'] as $berkas) {
+        $isi = file_get_contents(resource_path('views/pesan_program/'.$berkas));
+
+        expect($isi)->not->toContain('{!!')->and($isi)->not->toContain('confirm(');
+    }
+
+    // Blok manual di detail pesanan juga bebas {!! !!}
+    $show = file_get_contents(resource_path('views/pesan_program/show.blade.php'));
+    expect(substr_count($show, '{!!'))->toBe(0);
 });

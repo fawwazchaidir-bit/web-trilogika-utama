@@ -26,7 +26,7 @@
                 <div class="col-12 mb-2">
                     @if ($pesanProgram->isManual())
                         {{-- Pesanan manual tidak punya transaksi di Midtrans (API tidak dipanggil); $status berisi labelnya --}}
-                        <p>Sumber: <span class="badge text-bg-dark" data-sumber-manual>{{ $status }}</span></p>
+                        <p>Sumber: <span class="badge bg-light-primary text-primary border border-primary" data-sumber-manual>{{ $status }}</span></p>
                     @else
                         <p>Midtrans Status:  <span class="badge text-bg-info">{{ $status }}</span></p>
                     @endif
