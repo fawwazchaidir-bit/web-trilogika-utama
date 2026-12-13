@@ -436,6 +436,15 @@ class DashboardMetrics
 
                 $hasil['diperiksa']++;
 
+                // Pengaman: pesanan manual (diinput admin, bayar langsung) tidak punya transaksi Midtrans dan tidak boleh
+                // dibatalkan massal. menggantung() sudah mengecualikannya; ini menjaga bila ada yang lolos ke kandidat.
+                // Dihitung "dilewati" (perlu_dicek), tidak ditanyakan ke Midtrans, tidak masuk daftar aman.
+                if ($pesanan->isManual()) {
+                    $hasil['perlu_dicek']++;
+
+                    continue;
+                }
+
                 try {
                     $status = $layanan->sync($pesanan);
                 } catch (\Throwable $e) {

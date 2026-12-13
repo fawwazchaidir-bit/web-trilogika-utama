@@ -240,10 +240,16 @@ class MetaPixelHelper
         return $order->payment_type === MidtransPaymentService::PAYMENT_TYPE_FREE;
     }
 
-    /** Syarat dasar semua event: pesanan sudah tersimpan dan pixel aktif untuk program ini. */
+    /**
+     * Syarat dasar semua event: pesanan sudah tersimpan dan pixel aktif untuk program ini. Pesanan manual (diinput admin
+     * untuk peserta yang bayar langsung di kantor/lokasi) bukan konversi iklan, jadi tidak pernah mengirim event apa pun
+     * (Lead, InitiateCheckout, Purchase, CompleteRegistration).
+     */
     private static function dapatDikirim(PesanProgram $order, Program $program): bool
     {
-        return $order->getKey() !== null && self::pixelIdFor($program) !== null;
+        return $order->getKey() !== null
+            && ! $order->isManual()
+            && self::pixelIdFor($program) !== null;
     }
 
     /** Syarat InitiateCheckout/Purchase: berbayar, masih menunggu pembayaran, dan bernilai > 0. */

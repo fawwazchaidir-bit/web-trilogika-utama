@@ -146,14 +146,16 @@ class PesanProgramController extends Controller
      */
     public function show(PesanProgram $pesanProgram)
     {
-        // Eager load schedule relationship
-        $pesanProgram->load('schedule', 'program');
+        // Eager load schedule relationship (pembuat: admin yang menginput pendaftar manual)
+        $pesanProgram->load('schedule', 'program', 'pembuat');
 
         // Sinkronkan status ke Midtrans setiap kali detail dibuka, sehingga
         // admin tidak perlu verifikasi manual bila webhook terlambat.
         // Cek ke Midtrans hanya selama pembayaran belum final; pesanan yang
         // sudah lunas/batal tidak perlu memanggil API eksternal tiap dibuka.
-        if (in_array($pesanProgram->status, \App\Services\Payment\MidtransPaymentService::PENDING_STATUSES, true)) {
+        // Pesanan manual (dan gratis) tidak punya transaksi di Midtrans: tidak pernah dicek ke sana.
+        if (in_array($pesanProgram->status, \App\Services\Payment\MidtransPaymentService::PENDING_STATUSES, true)
+            && ! MidtransPaymentService::tanpaMidtrans($pesanProgram)) {
             app(\App\Services\Payment\MidtransPaymentService::class)->sync($pesanProgram);
         }
         $midtransStatus = $pesanProgram->midtrans_status ?? 'empty';
@@ -179,6 +181,9 @@ class PesanProgramController extends Controller
         if ($pesanProgram->payment_type === MidtransPaymentService::PAYMENT_TYPE_FREE) {
             // Pesanan gratis (Rp0) tidak punya transaksi di Midtrans
             $status = MidtransPaymentService::PAYMENT_TYPE_FREE;
+        } elseif ($pesanProgram->isManual()) {
+            // Pesanan manual (dibuat admin) juga tidak punya transaksi di Midtrans: API tidak dipanggil
+            $status = 'Manual (tanpa Midtrans)';
         } else {
             try {
                 // fetchStatus: null bila transaksi belum ada di Midtrans (404); error jaringan/otentikasi dilempar.

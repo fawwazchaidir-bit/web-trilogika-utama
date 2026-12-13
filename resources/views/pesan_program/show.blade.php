@@ -163,6 +163,33 @@
                 @endif
             </td>
         </tr>
+        @if ($pesanProgram->isManual())
+            {{-- Pesanan manual tidak punya transaksi Midtrans: informasi Midtrans disembunyikan, diganti sumber dan pencatat --}}
+            <tr>
+                <td>Sumber</td>
+                <td>:</td>
+                <td><span class="badge bg-dark" data-sumber-manual>Manual</span> <span class="text-muted">(tanpa Midtrans)</span></td>
+            </tr>
+            <tr>
+                <td>Diinput oleh</td>
+                <td>:</td>
+                <td>{{ $pesanProgram->pembuat?->name ?? '-' }}</td>
+            </tr>
+            @if (filled($pesanProgram->catatan_admin))
+                <tr>
+                    <td>Catatan admin</td>
+                    <td>:</td>
+                    <td>{!! nl2br(e($pesanProgram->catatan_admin)) !!}</td>
+                </tr>
+            @endif
+            @if (filled($pesanProgram->alasan_harga_khusus))
+                <tr>
+                    <td>Alasan harga khusus</td>
+                    <td>:</td>
+                    <td>{{ $pesanProgram->alasan_harga_khusus }}</td>
+                </tr>
+            @endif
+        @else
         <tr>
             <td>Midtrans Status</td>
             <td>:</td>
@@ -193,6 +220,7 @@
                 @endswitch
             </td>
         </tr>
+        @endif
 
     </table>
 
