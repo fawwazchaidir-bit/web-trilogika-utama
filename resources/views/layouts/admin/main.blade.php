@@ -11,6 +11,7 @@
         </header>
 
         @include('partials.flash-akun-google')
+        @include('partials.flash-peringatan')
         @php($isiHalaman = $__env->yieldContent('content'))
         @include('partials.admin-error-global', ['isiHalaman' => $isiHalaman])
         {!! $isiHalaman !!}
