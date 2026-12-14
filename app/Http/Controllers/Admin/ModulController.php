@@ -16,7 +16,11 @@ use Illuminate\View\View;
  */
 class ModulController extends Controller
 {
-    /** Panjang maksimal alasan, dihitung per karakter (multibyte). Harus sama dengan maxlength di form. */
+    /**
+     * Panjang maksimal alasan, dihitung per karakter (multibyte). Form sengaja tanpa atribut maxlength: peramban
+     * menghitung dalam satuan UTF-16 (emoji = 2) dan akan memotong lebih awal. Batas ini dijaga skrip dialog (lewat
+     * data-maks, dihitung per karakter) dan validasi server di update(); jangan menambahkan maxlength.
+     */
     public const ALASAN_MAKS = 200;
 
     public function index(): View
