@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Setting;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -28,6 +29,9 @@ final class FiturModul
 
     /** Awalan kunci Setting milik modul ini. Jangan memakainya untuk pengaturan lain. */
     public const AWALAN_KUNCI = 'fitur_';
+
+    /** Berapa kali DB::transaction mencoba ulang transaksi atur() yang jadi korban deadlock InnoDB. */
+    private const PERCOBAAN_TRANSAKSI = 3;
 
     /**
      * Daftar modul yang bisa di-ON/OFF: kunci => [label, deskripsi, keterangan tambahan saat nonaktif (opsional)].
@@ -83,6 +87,14 @@ final class FiturModul
      * Nyalakan atau matikan modul. Tidak berbuat apa-apa (dan tidak mencatat log) bila keadaannya sudah sama, supaya
      * "nonaktif sejak" tidak bergeser oleh permintaan ganda atau dua super-admin yang menekan tombol bersamaan.
      *
+     * Serentak: pembacaan status di dalam transaksi mengunci barisnya (FOR UPDATE), jadi pemanggil kedua menunggu yang
+     * pertama selesai lalu melihat keadaan barunya dan tidak mencatat log kedua. Bila barisnya belum ada, kunci jatuh
+     * pada celah indeks: kedua pemanggil bisa sampai ke INSERT, InnoDB menjadikan salah satunya korban deadlock, dan
+     * DB::transaction mengulangnya sehingga baris pemenang terlihat. Bila INSERT tetap kalah oleh batas unik pada kunci
+     * (UniqueConstraintViolationException; di bawah REPEATABLE READ pembacaan ulang pun tidak melihat baris pemenang),
+     * transaksi diulang sekali dari awal. Di luar cakupan: isolasi READ COMMITTED (tanpa kunci celah) pada pengaturan
+     * pertama kali, tempat kedua pemanggil masih bisa sama-sama mencatat log.
+     *
      * @return bool true bila status benar-benar berubah
      */
     public static function atur(string $modul, bool $aktif, User $oleh, ?string $alasan = null): bool
@@ -92,8 +104,8 @@ final class FiturModul
         $alasan = $alasan === null || trim($alasan) === '' ? null : trim($alasan);
         $label = self::label($modul);
 
-        $berubah = DB::transaction(function () use ($modul, $aktif, $oleh, $label): bool {
-            if (self::bacaAktif($modul) === $aktif) {
+        $ubah = function () use ($modul, $aktif, $oleh, $label): bool {
+            if (self::bacaAktif($modul, kunciBaris: true) === $aktif) {
                 return false;
             }
 
@@ -102,7 +114,14 @@ final class FiturModul
             self::tulis(self::kunciSetting($modul, 'diubah_at'), now()->toIso8601String(), 'text', "Waktu terakhir fitur {$label} diubah");
 
             return true;
-        });
+        };
+
+        try {
+            $berubah = DB::transaction($ubah, self::PERCOBAAN_TRANSAKSI);
+        } catch (UniqueConstraintViolationException) {
+            // Kalah balapan INSERT baris pertama: ulangi dari awal (transaksi baru, snapshot baru). Kalah lagi = galat sungguhan.
+            $berubah = DB::transaction($ubah, self::PERCOBAAN_TRANSAKSI);
+        }
 
         // Dilupakan setelah transaksi selesai. Event model Setting juga melupakannya, tetapi hanya bila ada baris yang
         // ditulis: saat status sudah sama (tidak ada penulisan), forget inilah yang memulihkan cache usang.
@@ -227,10 +246,18 @@ final class FiturModul
         }
     }
 
-    /** Nilai dari database (bukan cache); bawaan true bila belum diatur. */
-    private static function bacaAktif(string $modul): bool
+    /**
+     * Nilai dari database (bukan cache); bawaan true bila belum diatur. $kunciBaris (hanya di dalam transaksi atur())
+     * membaca dengan FOR UPDATE: pembaca lain menunggu transaksi ini selesai dan membaca keadaan terbarunya, bukan
+     * snapshot lama.
+     */
+    private static function bacaAktif(string $modul, bool $kunciBaris = false): bool
     {
-        return self::tafsirAktif(Setting::getValue(self::kunciSetting($modul)));
+        if (! $kunciBaris) {
+            return self::tafsirAktif(Setting::getValue(self::kunciSetting($modul)));
+        }
+
+        return self::tafsirAktif(Setting::query()->where('key', self::kunciSetting($modul))->lockForUpdate()->value('value'));
     }
 
     /** Hanya nilai yang jelas bermakna "mati" ('0', 'false', 'off', 'no') yang menonaktifkan; selain itu = bawaan aktif. */

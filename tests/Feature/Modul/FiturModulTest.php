@@ -3,8 +3,12 @@
 use App\Models\Setting;
 use App\Models\User;
 use App\Support\FiturModul;
+use Illuminate\Database\Events\TransactionRolledBack;
+use Illuminate\Database\Query\Grammars\MySqlGrammar;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\ModulFixtures as F;
 
@@ -248,4 +252,99 @@ test('R-DOK-3: atur() yang tidak mengubah apa pun tetap memulihkan cache usang (
 
     expect(Cache::has(FiturModul::kunciCache('surat')))->toBeFalse()
         ->and(FiturModul::aktif('surat'))->toBeFalse();
+});
+
+/**
+ * Menirukan atur() yang kalah balapan INSERT baris pertama: INSERT-nya ditolak batas unik pada kunci dan, seperti di
+ * MariaDB dengan REPEATABLE READ, pembacaan ulang tidak melihat baris pemenang, jadi UniqueConstraintViolationException
+ * lolos dari updateOrCreate. $kalahBerapaKali = berapa kali INSERT pertama atur() ditolak. $nilaiPemenang bukan null =
+ * baris pemenang (nilai itu) muncul sesudah transaksi yang kalah dibatalkan, jadi hanya terlihat oleh transaksi ulang.
+ */
+function fmKalahBalapanInsert(int $kalahBerapaKali, ?string $nilaiPemenang = null): void
+{
+    $kalah = 0;
+
+    Setting::creating(function (Setting $baris) use (&$kalah, $kalahBerapaKali) {
+        if ($baris->key === 'fitur_surat_aktif' && $kalah < $kalahBerapaKali) {
+            $kalah++;
+
+            throw new UniqueConstraintViolationException(DB::getDefaultConnection(), 'insert into "settings"', [], new PDOException('UNIQUE constraint failed: settings.key'));
+        }
+    });
+
+    if ($nilaiPemenang !== null) {
+        $sudah = false;
+        $dasar = DB::transactionLevel();
+
+        // Hanya saat transaksi atur() itu sendiri batal (level kembali ke dasar), bukan savepoint create() di dalamnya.
+        Event::listen(TransactionRolledBack::class, function () use (&$sudah, $dasar, $nilaiPemenang) {
+            if ($sudah || DB::transactionLevel() !== $dasar) {
+                return;
+            }
+            $sudah = true;
+
+            $waktu = now()->toDateTimeString();
+            foreach (['fitur_surat_aktif' => [$nilaiPemenang, 'boolean'], 'fitur_surat_diubah_oleh' => ['1', 'integer'], 'fitur_surat_diubah_at' => [now()->toIso8601String(), 'text']] as $kunci => [$nilai, $tipe]) {
+                DB::table('settings')->insert(['key' => $kunci, 'value' => $nilai, 'type' => $tipe, 'created_at' => $waktu, 'updated_at' => $waktu]);
+            }
+        });
+    }
+}
+
+test('AKS-2: atur() yang kalah balapan INSERT baris pertama mengulang transaksinya sekali, bukan 500', function () {
+    fmKalahBalapanInsert(1);
+
+    expect(FiturModul::atur('surat', false, $this->superAdmin, 'Kalah balapan'))->toBeTrue()
+        ->and(Setting::getValue('fitur_surat_aktif'))->toBe('0')
+        ->and(Setting::where('key', 'fitur_surat_aktif')->count())->toBe(1)
+        ->and(Activity::where('event', 'fitur_modul_diubah')->count())->toBe(1)
+        ->and(FiturModul::aktif('surat'))->toBeFalse();
+});
+
+test('AKS-2: bila pemenang sudah mematikan, atur() yang kalah melihatnya pada ulangan, tidak mengubah dan tidak mencatat log kedua', function () {
+    fmKalahBalapanInsert(1, '0');
+
+    expect(FiturModul::atur('surat', false, $this->superAdmin, 'Kalah balapan'))->toBeFalse()
+        ->and(Setting::getValue('fitur_surat_aktif'))->toBe('0')
+        ->and(Setting::where('key', 'fitur_surat_aktif')->count())->toBe(1)
+        ->and(Activity::where('event', 'fitur_modul_diubah')->count())->toBe(0)
+        ->and(FiturModul::aktif('surat'))->toBeFalse();
+});
+
+test('AKS-2: kalah balapan dua kali berturut-turut adalah galat sungguhan, tidak diulang tanpa batas', function () {
+    fmKalahBalapanInsert(2);
+
+    expect(fn () => FiturModul::atur('surat', false, $this->superAdmin, 'Kalah terus'))->toThrow(UniqueConstraintViolationException::class);
+
+    expect(Setting::where('key', 'like', 'fitur_%')->count())->toBe(0)
+        ->and(FiturModul::aktif('surat'))->toBeTrue();
+});
+
+test('AKS-2: galat lain saat menulis tidak ikut ditelan oleh ulangan balapan', function () {
+    // Hanya sekali: ulangan yang menelan galat apa pun akan lolos pada percobaan kedua dan tes ini merah.
+    $sudah = false;
+    Setting::creating(function () use (&$sudah) {
+        if (! $sudah) {
+            $sudah = true;
+
+            throw new RuntimeException('disk penuh');
+        }
+    });
+
+    expect(fn () => FiturModul::atur('surat', false, $this->superAdmin, 'Uji'))->toThrow(RuntimeException::class, 'disk penuh');
+
+    expect(Setting::where('key', 'like', 'fitur_%')->count())->toBe(0)
+        ->and(Activity::where('event', 'fitur_modul_diubah')->count())->toBe(0);
+});
+
+test('AKS-2: pembacaan status di dalam atur() terkunci (FOR UPDATE) supaya atur() serentak bergiliran; aktif() tidak mengunci', function () {
+    // SQLite mengabaikan FOR UPDATE, jadi SQL diperiksa dengan tata bahasa MySQL/MariaDB (produksi) lewat pretend: tidak dieksekusi.
+    DB::connection()->setQueryGrammar((new MySqlGrammar)->setConnection(DB::connection()));
+
+    $atur = collect(DB::pretend(fn () => FiturModul::atur('surat', false, $this->superAdmin, 'Uji')))->pluck('query');
+    expect($atur->first())->toBe("select `value` from `settings` where `key` = 'fitur_surat_aktif' limit 1 for update");
+
+    $aktif = collect(DB::pretend(fn () => FiturModul::aktif('surat')))->pluck('query');
+    expect($aktif)->not->toBeEmpty()
+        ->and($aktif->filter(fn ($sql) => str_contains($sql, 'for update')))->toBeEmpty();
 });
