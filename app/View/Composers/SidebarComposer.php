@@ -3,6 +3,7 @@
 namespace App\View\Composers;
 
 use App\Models\PembayaranPesanan;
+use App\Support\FiturModul;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Throwable;
@@ -12,8 +13,9 @@ use Throwable;
  *
  * Status aktif murni pencocokan path /admin/...; disediakan sebagai $sidebarActive ke layouts.admin.sidebar.
  *
- * Satu-satunya pembacaan database: angka badge menu Pembayaran > Perlu Rekonsiliasi ($jumlahPerluRekonsiliasi),
- * hanya untuk super-admin. Dihitung di sini, bukan di Blade, supaya view sidebar tetap bebas query.
+ * Pembacaan database: angka badge menu Pembayaran > Perlu Rekonsiliasi ($jumlahPerluRekonsiliasi), hanya untuk
+ * super-admin, dan status aktif modul bertombol ON/OFF ($fiturAktif, ber-cache). Dihitung di sini, bukan di Blade,
+ * supaya view sidebar tetap bebas query.
  */
 class SidebarComposer
 {
@@ -28,7 +30,7 @@ class SidebarComposer
         'fb' => ['admin/fbAds*', 'admin/fbMessage*'],
         'promoReferral' => ['admin/promo-code*', 'admin/referral-code*', 'admin/cashback-report*'],
         'sertifikasi' => ['admin/peserta*', 'admin/esertif*', 'admin/sertifikat-kompetensi*', 'admin/surat*'],
-        'setting' => ['admin/schema*', 'admin/user*', 'admin/data-sertifikasi*', 'admin/activity-log*'],
+        'setting' => ['admin/schema*', 'admin/user*', 'admin/data-sertifikasi*', 'admin/activity-log*', 'admin/modul*'],
         'pembayaran' => ['admin/pembayaran*'],
     ];
 
@@ -37,7 +39,31 @@ class SidebarComposer
     public function compose(View $view): void
     {
         $view->with('sidebarActive', $this->activeGroups())
-            ->with('jumlahPerluRekonsiliasi', $this->jumlahPerluRekonsiliasi());
+            ->with('jumlahPerluRekonsiliasi', $this->jumlahPerluRekonsiliasi())
+            ->with('fiturAktif', $this->fiturAktif());
+    }
+
+    /**
+     * Status aktif tiap modul bertombol ON/OFF (FiturModul), kunci = nama modul, mis. $fiturAktif['surat']. Satu
+     * pembacaan ber-cache per modul (FiturModul::aktif): dua halaman admin berurutan tidak menyentuh tabel settings
+     * lagi. Sidebar hanya membaca nilai ini, tidak memanggil FiturModul sendiri. Gagal membaca dianggap aktif (bawaan):
+     * menu tetap tampil, sedangkan penolakan yang sebenarnya dilakukan middleware fitur:{modul}.
+     *
+     * @return array<string, bool>
+     */
+    private function fiturAktif(): array
+    {
+        $hasil = [];
+
+        foreach (array_keys(FiturModul::DAFTAR) as $modul) {
+            try {
+                $hasil[$modul] = FiturModul::aktif($modul);
+            } catch (Throwable) {
+                $hasil[$modul] = true;
+            }
+        }
+
+        return $hasil;
     }
 
     /**

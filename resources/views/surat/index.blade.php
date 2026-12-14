@@ -37,11 +37,16 @@
                 <div class="card-header">
                     <h3>Daftar Surat</h3>
                     <hr style="border: 2px solid #94bde9;">
-                    <a href="{{ route('admin.surat.create') }}" class="btn btn-primary">
-                        <i class="bi bi-plus-circle"></i> Buat Surat Baru
-                    </a>
+                    {{-- Mode arsip (fitur Surat nonaktif): pembuatan surat dilakukan di Portal, tombol dan banner mengikuti. --}}
+                    @unless ($modeArsip ?? false)
+                        <a href="{{ route('admin.surat.create') }}" class="btn btn-primary">
+                            <i class="bi bi-plus-circle"></i> Buat Surat Baru
+                        </a>
+                    @endunless
                 </div>
                 <div class="card-body">
+                    @include('surat.partials.banner-arsip')
+
                     @if (session('success'))
                         <div class="alert alert-success alert-dismissible fade show" role="alert">
                             {{ session('success') }}

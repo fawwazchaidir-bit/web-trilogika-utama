@@ -8,6 +8,7 @@ use App\Rules\NotLeakedPassword;
 use App\Services\Payment\MidtransPaymentService;
 use App\Support\ActivityLoggerAman;
 use App\View\Composers\SidebarComposer;
+use App\View\Composers\SuratArsipComposer;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -96,6 +97,7 @@ class AppServiceProvider extends ServiceProvider
         });
 
         View::composer('layouts.admin.sidebar', SidebarComposer::class);
+        View::composer(['surat.index', 'surat.show', 'surat.partials.actions', SuratArsipComposer::VIEW_BANNER], SuratArsipComposer::class);
 
         MidtransPaymentService::configure();
 

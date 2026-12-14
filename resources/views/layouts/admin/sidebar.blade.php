@@ -189,9 +189,12 @@
                         <li class="submenu-item {{ request()->is('admin/sertifikat-kompetensi*') ? 'active' : '' }}">
                             <a href="{{ route('admin.sertifikat-kompetensi.index') }}">Sertifikat Kompetensi</a>
                         </li>
-                        <li class="submenu-item {{ request()->is('admin/surat*') ? 'active' : '' }}">
-                            <a href="{{ route('admin.surat.index') }}">Surat Digital</a>
-                        </li>
+                        {{-- Tombol ON/OFF modul: saat Surat Digital nonaktif, admin tidak melihat menunya (super-admin tetap, sebagai arsip). --}}
+                        @if ($fiturAktif['surat'] ?? true)
+                            <li class="submenu-item {{ request()->is('admin/surat*') ? 'active' : '' }}">
+                                <a href="{{ route('admin.surat.index') }}">Surat Digital</a>
+                            </li>
+                        @endif
                     </ul>
                 </li>
 
@@ -352,8 +355,13 @@
                         <li class="submenu-item {{ request()->is('admin/sertifikat-kompetensi*') ? 'active' : '' }}">
                             <a href="{{ route('admin.sertifikat-kompetensi.index') }}">Sertifikat Kompetensi</a>
                         </li>
+                        {{-- Super-admin selalu melihat menu ini; saat nonaktif tampil sebagai arsip baca-saja. --}}
                         <li class="submenu-item {{ request()->is('admin/surat*') ? 'active' : '' }}">
-                            <a href="{{ route('admin.surat.index') }}">Surat Digital</a>
+                            @if ($fiturAktif['surat'] ?? true)
+                                <a href="{{ route('admin.surat.index') }}">Surat Digital</a>
+                            @else
+                                <a href="{{ route('admin.surat.index') }}">Surat Digital (arsip) <span class="badge bg-secondary" data-badge-modul-nonaktif="surat">nonaktif</span></a>
+                            @endif
                         </li>
                     </ul>
                 </li>
@@ -384,6 +392,9 @@
                         </li>
                         <li class="submenu-item {{ request()->is('admin/activity-log*') ? 'active' : '' }}">
                             <a href="{{ route('admin.activity-log.index') }}">Log Aktivitas</a>
+                        </li>
+                        <li class="submenu-item {{ request()->is('admin/modul*') ? 'active' : '' }}">
+                            <a href="{{ route('admin.modul.index') }}">Modul &amp; Fitur</a>
                         </li>
                     </ul>
                 </li>
