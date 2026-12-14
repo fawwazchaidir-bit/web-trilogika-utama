@@ -38,6 +38,7 @@ use App\Http\Controllers\PromoCodeController;
 use App\Http\Controllers\CashbackReportController;
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\EnrollmentController;
+use App\Http\Controllers\Admin\ModulController;
 use App\Http\Controllers\Alumni\AlumniController;
 use App\Http\Controllers\SuratController;
 use App\Http\Controllers\SuratPublicController;
@@ -283,6 +284,10 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
 
         // Log aktivitas (hanya-baca, super-admin)
         Route::get('activity-log', [ActivityLogController::class, 'index'])->name('activity-log.index');
+
+        // Modul & Fitur: tombol ON/OFF fitur (FiturModul). Modul di luar daftar dijawab 404 oleh controller.
+        Route::get('modul', [ModulController::class, 'index'])->name('modul.index');
+        Route::post('modul/{modul}', [ModulController::class, 'update'])->name('modul.update');
 
         // Dashboard: tandai batal massal pesanan menggantung (dicek ke Midtrans dulu)
         Route::post('dashboard/tandai-batal-menggantung', [DashboardController::class, 'tandaiBatalMenggantung'])->name('dashboard.tandai-batal-menggantung');
