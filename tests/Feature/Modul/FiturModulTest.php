@@ -1,0 +1,187 @@
+<?php
+
+use App\Models\Setting;
+use App\Models\User;
+use App\Support\FiturModul;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Spatie\Activitylog\Models\Activity;
+use Tests\Support\ModulFixtures as F;
+
+/**
+ * Inti tombol ON/OFF modul: App\Support\FiturModul. Bawaan aktif, atur() langsung terbaca, cache menyimpan nilai false
+ * dengan benar, modul tak dikenal melempar exception tanpa pernah membentuk kunci cache dari masukan pengguna.
+ * (Dokumen TUGAS-DEVELOPER-TOGGLE-FITUR-SURAT.md bagian 3 butir 1, 8, 11; keputusan K7.)
+ */
+beforeEach(function () {
+    $this->superAdmin = F::superAdmin();
+});
+
+/** Hitung kueri ke tabel settings selama $kerjakan berjalan. */
+function fmKueriSettings(Closure $kerjakan): int
+{
+    $jumlah = 0;
+    DB::listen(function ($kueri) use (&$jumlah) {
+        if (preg_match('/[`"\[]settings[`"\]]/', $kueri->sql) === 1) {
+            $jumlah++;
+        }
+    });
+
+    $kerjakan();
+
+    return $jumlah;
+}
+
+test('butir 1: tanpa pengaturan tersimpan modul aktif dan tidak ada baris yang ditulis', function () {
+    expect(Setting::count())->toBe(0)
+        ->and(FiturModul::aktif(FiturModul::SURAT))->toBeTrue()
+        ->and(Setting::count())->toBe(0);
+});
+
+test('butir 8: atur() langsung terbaca aktif() tanpa menunggu, bolak-balik', function () {
+    expect(FiturModul::aktif('surat'))->toBeTrue(); // mengisi cache dengan true
+
+    expect(FiturModul::atur('surat', false, $this->superAdmin, 'Pindah ke Portal'))->toBeTrue();
+    expect(FiturModul::aktif('surat'))->toBeFalse();
+
+    expect(FiturModul::atur('surat', true, $this->superAdmin))->toBeTrue();
+    expect(FiturModul::aktif('surat'))->toBeTrue();
+});
+
+test('K7: nilai false (nonaktif) tersimpan di cache sebagai false dan terbaca tanpa kueri, bukan dianggap miss', function () {
+    FiturModul::atur('surat', false, $this->superAdmin, 'Uji');
+
+    expect(FiturModul::aktif('surat'))->toBeFalse(); // pengisian cache
+    expect(Cache::has(FiturModul::kunciCache('surat')))->toBeTrue()
+        ->and(Cache::get(FiturModul::kunciCache('surat')))->toBeFalse();
+
+    $kueri = fmKueriSettings(function () {
+        expect(FiturModul::aktif('surat'))->toBeFalse()
+            ->and(FiturModul::aktif('surat'))->toBeFalse();
+    });
+    expect($kueri)->toBe(0);
+});
+
+test('K7: nilai true juga dibaca dari cache pada panggilan kedua (nol kueri settings)', function () {
+    expect(FiturModul::aktif('surat'))->toBeTrue();
+
+    expect(fmKueriSettings(fn () => FiturModul::aktif('surat')))->toBe(0);
+});
+
+test('atur() menyimpan kunci fitur_{modul}_aktif (boolean 1/0), diubah_oleh, dan diubah_at', function () {
+    FiturModul::atur('surat', false, $this->superAdmin, 'Uji');
+
+    $aktif = Setting::where('key', 'fitur_surat_aktif')->firstOrFail();
+    expect($aktif->value)->toBe('0')->and($aktif->type)->toBe('boolean');
+
+    expect(Setting::getValue('fitur_surat_diubah_oleh'))->toBe((string) $this->superAdmin->id)
+        ->and(Carbon\Carbon::parse(Setting::getValue('fitur_surat_diubah_at')))->toBeInstanceOf(Carbon\Carbon::class);
+
+    FiturModul::atur('surat', true, $this->superAdmin);
+    expect(Setting::getValue('fitur_surat_aktif'))->toBe('1');
+});
+
+test('info(): aktif, tanggal berbahasa Indonesia, dan nama pelaku', function () {
+    Illuminate\Support\Carbon::setTestNow(Illuminate\Support\Carbon::parse('2026-12-14 09:30:00', 'Asia/Jakarta'));
+
+    $sebelum = FiturModul::info('surat');
+    expect($sebelum)->toMatchArray(['aktif' => true, 'diubah_at' => null, 'diubah_at_teks' => null, 'diubah_oleh' => null]);
+
+    FiturModul::atur('surat', false, $this->superAdmin, 'Uji');
+    $info = FiturModul::info('surat');
+
+    expect($info['aktif'])->toBeFalse()
+        ->and($info['diubah_at_teks'])->toBe('14 Desember 2026')
+        ->and($info['diubah_oleh'])->toBe(F::NAMA_SUPER_ADMIN)
+        ->and($info['diubah_at']->toDateString())->toBe('2026-12-14');
+
+    Illuminate\Support\Carbon::setTestNow();
+});
+
+test('info(): nama pelaku null bila akunnya sudah dihapus (banner memakai "super-admin")', function () {
+    FiturModul::atur('surat', false, $this->superAdmin, 'Uji');
+    // Hapus langsung agar urutan FK tidak jadi soal: yang diuji hanya pembacaan nama.
+    DB::table('users')->where('id', $this->superAdmin->id)->delete();
+
+    expect(FiturModul::info('surat'))->toMatchArray(['aktif' => false, 'diubah_oleh' => null]);
+});
+
+test('atur() idempoten: keadaan yang sama tidak menggeser "sejak", tidak menulis ulang, tidak mencatat log', function () {
+    expect(FiturModul::atur('surat', true, $this->superAdmin))->toBeFalse() // sudah aktif (bawaan)
+        ->and(Setting::count())->toBe(0);
+
+    FiturModul::atur('surat', false, $this->superAdmin, 'Pertama');
+    $at = Setting::getValue('fitur_surat_diubah_at');
+    $log = Activity::where('event', 'fitur_modul_diubah')->count();
+
+    $lain = F::superAdmin();
+    $this->travel(2)->hours();
+    expect(FiturModul::atur('surat', false, $lain, 'Kedua'))->toBeFalse();
+
+    expect(Setting::getValue('fitur_surat_diubah_at'))->toBe($at)
+        ->and(Setting::getValue('fitur_surat_diubah_oleh'))->toBe((string) $this->superAdmin->id)
+        ->and(Activity::where('event', 'fitur_modul_diubah')->count())->toBe($log);
+});
+
+test('butir 11: modul tak dikenal melempar InvalidArgumentException di semua pintu, tanpa membentuk kunci cache', function (string $modul) {
+    $pintu = [
+        'aktif' => fn () => FiturModul::aktif($modul),
+        'atur' => fn () => FiturModul::atur($modul, false, $this->superAdmin),
+        'info' => fn () => FiturModul::info($modul),
+        'label' => fn () => FiturModul::label($modul),
+        'kunciSetting' => fn () => FiturModul::kunciSetting($modul),
+        'kunciCache' => fn () => FiturModul::kunciCache($modul),
+    ];
+
+    foreach ($pintu as $nama => $panggil) {
+        expect($panggil)->toThrow(InvalidArgumentException::class, 'Modul fitur tidak dikenal');
+    }
+
+    expect(FiturModul::dikenal($modul))->toBeFalse()
+        ->and(Cache::has("fitur_modul:{$modul}"))->toBeFalse()
+        ->and(Setting::count())->toBe(0);
+})->with(['tidak-ada', 'SURAT', 'surat ', '', 'surat:../../x']);
+
+test('DAFTAR: setiap modul punya label dan deskripsi (bentuk kunci => [label, deskripsi, keterangan opsional])', function () {
+    expect(FiturModul::DAFTAR)->toHaveKey('surat');
+
+    foreach (FiturModul::DAFTAR as $kunci => $entri) {
+        expect($entri[0])->toBeString()->not->toBe('')
+            ->and($entri[1])->toBeString()->not->toBe('')
+            ->and(count($entri))->toBeLessThanOrEqual(3)
+            ->and(FiturModul::label($kunci))->toBe($entri[0])
+            ->and(FiturModul::deskripsi($kunci))->toBe($entri[1]);
+    }
+
+    expect(FiturModul::DAFTAR['surat'][0])->toBe('Surat Digital');
+});
+
+test('K6: pesan penolakan dibuat generik dari label, dengan keterangan tambahan hanya untuk halaman', function () {
+    expect(FiturModul::pesanNonaktif('surat'))->toBe(F::PESAN_JSON)
+        ->and(FiturModul::pesanNonaktifHalaman('surat'))->toBe(F::PESAN_HALAMAN);
+});
+
+test('nilai tersimpan yang tak jelas bermakna aktif (bawaan); hanya nilai yang jelas "mati" menonaktifkan', function (?string $nilai, bool $diharapkan) {
+    Setting::updateOrCreate(['key' => 'fitur_surat_aktif'], ['value' => $nilai, 'type' => 'boolean']);
+    Cache::forget('fitur_modul:surat');
+
+    expect(FiturModul::aktif('surat'))->toBe($diharapkan)
+        ->and(FiturModul::info('surat')['aktif'])->toBe($diharapkan);
+})->with([
+    '1' => ['1', true],
+    '0' => ['0', false],
+    'false' => ['false', false],
+    'off' => ['off', false],
+    'null' => [null, true],
+    'kosong' => ['', true],
+    'sampah' => ['abc', true],
+]);
+
+test('hanya super-admin yang bisa mengubah lewat halaman, tetapi atur() sendiri menerima User mana pun (pagar ada di route)', function () {
+    // Penegasan batas tanggung jawab: FiturModul tidak memeriksa peran; route admin.modul.* yang menjaganya.
+    $admin = F::admin();
+
+    expect(FiturModul::atur('surat', false, $admin, 'Uji'))->toBeTrue()
+        ->and(Setting::getValue('fitur_surat_diubah_oleh'))->toBe((string) $admin->id)
+        ->and($admin)->toBeInstanceOf(User::class);
+});
