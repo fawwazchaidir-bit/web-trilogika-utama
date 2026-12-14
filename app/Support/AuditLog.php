@@ -49,6 +49,7 @@ final class AuditLog
         'sertifikat_pejabat_nama',
         'sertifikat_pejabat_instansi',
         'referral_cashback_percentage',
+        'fitur_surat_aktif',
     ];
 
     /** Pengganti nilai yang disamarkan. */

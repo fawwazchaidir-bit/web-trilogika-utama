@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\AuditsChanges;
 use App\Support\AuditLog;
+use App\Support\FiturModul;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -36,6 +37,18 @@ class Setting extends Model
     ];
 
     /**
+     * Cache status modul (FiturModul::aktif) harus ikut usang saat barisnya berubah, apa pun jalur penulisnya
+     * (tinker, kode lain): kunci fitur_* di luar FiturModul::atur() tidak boleh meninggalkan nilai lama di cache.
+     */
+    protected static function booted(): void
+    {
+        $lupakan = fn (Setting $setting) => FiturModul::lupakanUntukKunciSetting($setting->key, $setting->getOriginal('key'));
+
+        static::saved($lupakan);
+        static::deleted($lupakan);
+    }
+
+    /**
      * Get setting value by key
      * 
      * @param string $key
@@ -64,6 +77,11 @@ class Setting extends Model
      */
     public static function setValue($key, $value, $type = 'text', $description = null)
     {
+        // Kunci fitur_* (tombol ON/OFF modul) hanya boleh ditulis lewat FiturModul::atur(), yang mencatat jejak audit.
+        if (str_starts_with((string) $key, FiturModul::AWALAN_KUNCI)) {
+            throw new \InvalidArgumentException('Kunci berawalan "'.FiturModul::AWALAN_KUNCI.'" hanya boleh ditulis lewat FiturModul::atur().');
+        }
+
         $setting = self::updateOrCreate(
             ['key' => $key],
             [
