@@ -348,3 +348,32 @@ test('AKS-2: pembacaan status di dalam atur() terkunci (FOR UPDATE) supaya atur(
     expect($aktif)->not->toBeEmpty()
         ->and($aktif->filter(fn ($sql) => str_contains($sql, 'for update')))->toBeEmpty();
 });
+
+test('R-DOK-4: atur() memangkas spasi di alasan sendiri (jalur tinker/command tanpa TrimStrings); alasan kosong atau spasi saja = null', function () {
+    FiturModul::atur('surat', false, $this->superAdmin, "  Pindah ke Portal \n");
+    FiturModul::atur('surat', true, $this->superAdmin, " \t ");
+
+    $log = Activity::where('event', 'fitur_modul_diubah')->orderBy('id')->get();
+
+    expect($log)->toHaveCount(2)
+        ->and($log[0]->properties['alasan'])->toBe('Pindah ke Portal')
+        ->and($log[1]->properties['alasan'])->toBeNull();
+});
+
+test('R-DOK-4: pelaku eksplisit tercatat sebagai causer, bukan user yang kebetulan login dan bukan kosong (tinker/command)', function () {
+    // Tanpa siapa pun login (tinker, command): causer tetap pelaku yang diberikan.
+    expect(auth()->check())->toBeFalse();
+    FiturModul::atur('surat', false, $this->superAdmin, 'Dari tinker');
+
+    $tanpaLogin = Activity::where('event', 'fitur_modul_diubah')->latest('id')->firstOrFail();
+    expect($tanpaLogin->causer_id)->toBe($this->superAdmin->id)
+        ->and($tanpaLogin->causer_type)->toBe(User::class);
+
+    // Ada yang login (admin lain): causer tetap pelaku yang diberikan, bukan yang login.
+    $lain = F::admin();
+    $this->actingAs($lain);
+    FiturModul::atur('surat', true, $this->superAdmin, 'Dari kode lain');
+
+    $denganLogin = Activity::where('event', 'fitur_modul_diubah')->latest('id')->firstOrFail();
+    expect($denganLogin->causer_id)->toBe($this->superAdmin->id)->not->toBe($lain->id);
+});

@@ -293,6 +293,18 @@ test('halaman Modul: kartu nonaktif punya saklar tidak tercentang, status "Nonak
     Carbon::setTestNow();
 });
 
+test('R-DOK-1: lencana status kartu: Aktif hijau saat aktif, Nonaktif abu-abu saat nonaktif (tidak terbalik)', function () {
+    $lencana = fn (string $html) => preg_match_all('~<span class="(badge [^"]*)" data-status-badge>\s*([^<]*?)\s*</span>~', $html, $m, PREG_SET_ORDER) ? array_map(fn ($c) => [$c[1], $c[2]], $m) : [];
+
+    $aktif = $this->actingAs($this->superAdmin)->get(route('admin.modul.index'))->assertOk()->getContent();
+    expect($lencana($aktif))->toBe([['badge bg-success', 'Aktif']]);
+
+    FiturModul::atur('surat', false, $this->superAdmin, 'Uji');
+
+    $nonaktif = $this->actingAs($this->superAdmin)->get(route('admin.modul.index'))->assertOk()->getContent();
+    expect($lencana($nonaktif))->toBe([['badge bg-secondary', 'Nonaktif']]);
+});
+
 test('halaman Modul tahan gagal: form biasa (tanpa skrip) tersedia dengan alasan wajib dan tombol, saklar tersembunyi lewat CSS', function () {
     $html = $this->actingAs($this->superAdmin)->get(route('admin.modul.index'))->assertOk()->getContent();
 

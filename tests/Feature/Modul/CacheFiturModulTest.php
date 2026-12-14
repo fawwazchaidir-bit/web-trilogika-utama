@@ -101,3 +101,34 @@ test('K7: cache disimpan dengan kunci fitur_modul:{modul} dan tanpa kedaluwarsa 
     expect(Cache::has('fitur_modul:surat'))->toBeFalse();
     expect(FiturModul::aktif('surat'))->toBeFalse()->and(Cache::get('fitur_modul:surat'))->toBeFalse();
 });
+
+/** Permintaan DataTables ke daftar surat (X-Requested-With, seperti jQuery) oleh $pengguna. */
+function fmDaftarSuratAjax($pengguna): Illuminate\Testing\TestResponse
+{
+    return test()->actingAs($pengguna)->call('GET', route('admin.surat.index'), [
+        'draw' => 1, 'start' => 0, 'length' => 50,
+        'columns' => [['data' => 'nomor_surat', 'name' => 'nomor_surat', 'searchable' => 'true', 'orderable' => 'true']],
+        'order' => [['column' => 0, 'dir' => 'desc']],
+    ], [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+}
+
+test('R-DOK-2: mode arsip: kolom aksi DataTables per baris tidak membaca database (info() hanya untuk banner, sekali per halaman)', function () {
+    foreach (range(1, 4) as $_) {
+        F::surat('draft');
+    }
+    F::surat('published');
+    FiturModul::atur('surat', false, $this->superAdmin, 'Uji');
+
+    // Pemanasan: mengisi cache aktif() supaya yang tersisa hanya kueri milik rendering itu sendiri.
+    expect(fmDaftarSuratAjax($this->superAdmin)->assertOk()->json('data'))->toHaveCount(5);
+
+    $ajax = fmKueriSettingsSql(fn () => fmDaftarSuratAjax($this->superAdmin)->assertOk());
+    expect($ajax)->toBe([], 'DataTables arsip membaca settings: '.implode(' | ', $ajax));
+
+    // Halaman daftar dan detail: banner arsip membaca info() tepat sekali; sisanya (sidebar, penjaga) dari cache.
+    $daftar = fmKueriSettingsSql(fn () => $this->actingAs($this->superAdmin)->get(route('admin.surat.index'))->assertOk()->assertSee('data-banner-arsip', false));
+    expect($daftar)->toHaveCount(1);
+
+    $detail = fmKueriSettingsSql(fn () => $this->actingAs($this->superAdmin)->get(route('admin.surat.show', F::surat('draft')->id))->assertOk()->assertSee('data-banner-arsip', false));
+    expect($detail)->toHaveCount(1);
+});
