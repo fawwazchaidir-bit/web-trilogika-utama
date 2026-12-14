@@ -48,13 +48,35 @@ final class FiturModul
      * InvalidArgumentException (salah konfigurasi developer, bukan masukan pengguna): kunci cache tidak pernah dibentuk
      * dari nama modul yang belum divalidasi.
      *
-     * Nilai false (nonaktif) tersimpan di cache seperti nilai lain: rememberForever hanya menganggap null sebagai miss.
+     * Nilai false (nonaktif) tersimpan di cache seperti nilai lain: hanya null (tidak ada) yang dianggap miss.
+     *
+     * Pengisian cache (miss) membaca database, menulis cache, lalu MEMBACA ULANG database. Tanpa bacaan ulang, pembaca
+     * yang membaca sebelum atur() commit tetapi menulis cache sesudah atur() melupakannya akan meninggalkan nilai lama
+     * selamanya (cache ini tanpa kedaluwarsa). Dengan bacaan ulang, ada dua kemungkinan: atur() sudah commit sebelum
+     * bacaan ulang (nilai beda, cache dilupakan lagi), atau commit sesudahnya (forget atur() datang sesudah tulisan ini).
+     * Biayanya satu kueri tambahan, hanya saat cache kosong.
      */
     public static function aktif(string $modul): bool
     {
         self::pastikanDikenal($modul);
 
-        return Cache::rememberForever(self::kunciCache($modul), fn (): bool => self::bacaAktif($modul));
+        $kunci = self::kunciCache($modul);
+        $tersimpan = Cache::get($kunci);
+
+        if (is_bool($tersimpan)) {
+            return $tersimpan;
+        }
+
+        $dibaca = self::bacaAktif($modul);
+        Cache::forever($kunci, $dibaca);
+
+        $terbaru = self::bacaAktif($modul);
+
+        if ($terbaru !== $dibaca) {
+            Cache::forget($kunci);
+        }
+
+        return $terbaru;
     }
 
     /**
@@ -82,7 +104,8 @@ final class FiturModul
             return true;
         });
 
-        // Dilupakan setelah transaksi selesai (event model Setting juga melupakannya, ini sabuk pengaman terakhir).
+        // Dilupakan setelah transaksi selesai. Event model Setting juga melupakannya, tetapi hanya bila ada baris yang
+        // ditulis: saat status sudah sama (tidak ada penulisan), forget inilah yang memulihkan cache usang.
         Cache::forget(self::kunciCache($modul));
 
         if ($berubah) {

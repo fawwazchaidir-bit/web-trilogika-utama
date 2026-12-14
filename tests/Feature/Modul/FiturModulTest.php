@@ -185,3 +185,67 @@ test('hanya super-admin yang bisa mengubah lewat halaman, tetapi atur() sendiri 
         ->and(Setting::getValue('fitur_surat_diubah_oleh'))->toBe((string) $admin->id)
         ->and($admin)->toBeInstanceOf(User::class);
 });
+
+/**
+ * Pembaca yang cache-miss membaca database, lalu menulis cache. Bila atur() commit di antara kedua langkah itu, tulisan
+ * lama menimpa cache yang baru dilupakan: cache usang selamanya (rememberForever tanpa TTL). Di sini balapan dibuat
+ * deterministik: atur() dijalankan tepat sesudah SELECT pembaca selesai dan sebelum pembaca menulis cache.
+ */
+function fmBalapanPembacaDenganAtur(User $pelaku, bool $aktifBaru): void
+{
+    $sudah = false;
+
+    DB::listen(function ($kueri) use (&$sudah, $pelaku, $aktifBaru) {
+        if (! $sudah && preg_match('/[`"\[]settings[`"\]]/', $kueri->sql) === 1) {
+            $sudah = true;
+            FiturModul::atur('surat', $aktifBaru, $pelaku, 'Balapan');
+        }
+    });
+
+    FiturModul::aktif('surat');
+}
+
+test('AKS-1: pembaca yang membaca database sebelum atur() commit tidak meninggalkan cache usang (mati)', function () {
+    fmBalapanPembacaDenganAtur($this->superAdmin, false);
+
+    expect(Setting::getValue('fitur_surat_aktif'))->toBe('0')
+        ->and(Cache::get(FiturModul::kunciCache('surat')))->not->toBeTrue()
+        ->and(FiturModul::aktif('surat'))->toBeFalse()
+        ->and(FiturModul::info('surat')['aktif'])->toBeFalse();
+});
+
+test('AKS-1: pembaca yang kalah balapan dengan atur() menyalakan kembali juga tidak meninggalkan cache usang (nyala)', function () {
+    FiturModul::atur('surat', false, $this->superAdmin, 'Awal');
+    Cache::forget(FiturModul::kunciCache('surat'));
+
+    fmBalapanPembacaDenganAtur($this->superAdmin, true);
+
+    expect(Setting::getValue('fitur_surat_aktif'))->toBe('1')
+        ->and(Cache::get(FiturModul::kunciCache('surat')))->not->toBeFalse()
+        ->and(FiturModul::aktif('surat'))->toBeTrue();
+});
+
+test('AKS-1: tanpa balapan, satu pengisian cache cukup dan nilai false/true terbaca dari cache sesudahnya', function (bool $aktif) {
+    if (! $aktif) {
+        FiturModul::atur('surat', false, $this->superAdmin, 'Uji');
+    }
+    Cache::forget(FiturModul::kunciCache('surat'));
+
+    expect(FiturModul::aktif('surat'))->toBe($aktif)
+        ->and(Cache::get(FiturModul::kunciCache('surat')))->toBe($aktif)
+        ->and(fmKueriSettings(fn () => FiturModul::aktif('surat')))->toBe(0);
+})->with([true, false]);
+
+test('R-DOK-3: atur() yang tidak mengubah apa pun tetap memulihkan cache usang (Cache::forget eksplisit, bukan hanya event Setting)', function () {
+    FiturModul::atur('surat', false, $this->superAdmin, 'Uji');
+
+    // Cache usang: database berkata nonaktif, cache berkata aktif (mis. sisa balapan atau tulisan cache di luar aplikasi).
+    Cache::forever(FiturModul::kunciCache('surat'), true);
+    expect(FiturModul::aktif('surat'))->toBeTrue();
+
+    // Status sudah sama: tidak ada baris Setting yang ditulis, jadi event model tidak ikut melupakan cache.
+    expect(FiturModul::atur('surat', false, $this->superAdmin, 'Ulang'))->toBeFalse();
+
+    expect(Cache::has(FiturModul::kunciCache('surat')))->toBeFalse()
+        ->and(FiturModul::aktif('surat'))->toBeFalse();
+});
