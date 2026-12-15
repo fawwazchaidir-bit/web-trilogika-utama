@@ -32,11 +32,15 @@ use Midtrans\Config as MidtransConfig;
  * |----------------------|-------------------------------------------------------------------|
  * | Lunas                | status di PAID_STATUSES dan payment_type bukan 'free'; jumlah     |
  * |                      | pesanan menurut status dan paid_at (pembayaran pertama), BUKAN    |
- * |                      | menurut uang yang diterima                                        |
+ * |                      | menurut uang yang diterima. Pesanan manual yang lunas IKUT        |
  * | Gratis               | payment_type = 'free' (dihitung terpisah, bukan Lunas/omzet)      |
- * | Menunggu bayar aktif | status di PENDING_STATUSES, dibuat dalam jendela sinkron (72 jam) |
+ * | Menunggu bayar aktif | status di PENDING_STATUSES, dibuat dalam jendela sinkron (72 jam);|
+ * |                      | tanpa pesanan manual (tidak ada pembayaran Midtrans yang ditunggu)|
  * | Menggantung          | status di PENDING_STATUSES, dibuat lebih lama dari jendela itu,   |
- * |                      | dan Midtrans belum pernah mengabarkan uang masuk                  |
+ * |                      | dan Midtrans belum pernah mengabarkan uang masuk; tanpa pesanan   |
+ * |                      | manual (tidak pernah ikut Tandai batal massal)                    |
+ * | Belum bayar (manual) | pesanan manual (payment_type manual) berstatus PENDING_STATUSES,  |
+ * |                      | tanpa batas umur: daftar tagihan untuk admin, bukan "menggantung" |
  * | Perlu dicek          | seperti Menggantung, tetapi midtrans_status settlement/capture    |
  * |                      | (uang masuk, status belum lunas mis. nominal tidak cocok)         |
  * | Batal                | status = canceled                                                 |
@@ -108,8 +112,8 @@ class DashboardMetrics
     /** Jumlah maksimal id/order_id dalam satu entri jejak audit; jumlah total tetap dicatat utuh. */
     public const BATAS_ID_LOG = 500;
 
-    // v3: bentuk hasil berubah (omzet dari pembayaran, piutang_dp menggantikan sisa_dp); kunci lama kedaluwarsa sendiri.
-    private const CACHE_PREFIX = 'dashboard:v3:';
+    // v4: ditambah belum_bayar_manual (v3: omzet dari pembayaran, piutang_dp menggantikan sisa_dp); kunci lama kedaluwarsa sendiri.
+    private const CACHE_PREFIX = 'dashboard:v4:';
 
     // ------------------------------------------------------------------
     // Periode
@@ -222,12 +226,27 @@ class DashboardMetrics
             ->where('payment_type', MidtransPaymentService::PAYMENT_TYPE_FREE);
     }
 
-    /** Menunggu bayar (aktif): masih dalam jendela sinkron, layak di-follow-up admin. */
+    /**
+     * Menunggu bayar (aktif): masih dalam jendela sinkron, layak di-follow-up admin. Pesanan manual tidak ikut: tidak ada
+     * pembayaran Midtrans yang ditunggu; tagihannya dihitung terpisah di belumBayarManual().
+     */
     public static function menungguAktif(): Builder
     {
         return PesanProgram::query()
+            ->online()
             ->whereIn('status', MidtransPaymentService::PENDING_STATUSES)
             ->where('created_at', '>=', self::batasAktif());
+    }
+
+    /**
+     * Belum bayar (manual): pesanan yang diinput admin untuk peserta yang membayar langsung dan belum melunasi, berapa pun
+     * umurnya. Daftar tagihan untuk admin; tidak pernah "menggantung" dan tidak ikut Tandai batal massal.
+     */
+    public static function belumBayarManual(): Builder
+    {
+        return PesanProgram::query()
+            ->manual()
+            ->whereIn('status', MidtransPaymentService::PENDING_STATUSES);
     }
 
     /**
@@ -254,9 +273,11 @@ class DashboardMetrics
             ->whereIn('midtrans_status', self::MIDTRANS_UANG_MASUK);
     }
 
+    /** Dasar menggantung() dan perluDicek(): hanya pesanan online; pesanan manual tidak punya transaksi Midtrans. */
     private static function pendingLewatJendela(): Builder
     {
         return PesanProgram::query()
+            ->online()
             ->whereIn('status', MidtransPaymentService::PENDING_STATUSES)
             ->where('created_at', '<', self::batasAktif());
     }
@@ -267,14 +288,19 @@ class DashboardMetrics
             ->where('status', MidtransPaymentService::STATUS_CANCELED);
     }
 
-    /** Pendaftar yang perlu ditindaklanjuti: menunggu bayar aktif + DP lunas (menunggu pelunasan). */
+    /**
+     * Pendaftar yang perlu ditindaklanjuti: menunggu bayar aktif + DP lunas (menunggu pelunasan). Cabang menunggu bayar
+     * sama dengan menungguAktif() (tanpa pesanan manual; tagihan manual ada di kartu Belum bayar (manual)); DP lunas
+     * termasuk pesanan manual, karena pelunasannya tetap perlu ditagih.
+     */
     public static function perluFollowUp(): Builder
     {
         return PesanProgram::query()
             ->where(function ($q) {
                 $q->whereIn('status', self::DP_STATUSES)
                     ->orWhere(function ($q2) {
-                        $q2->whereIn('status', MidtransPaymentService::PENDING_STATUSES)
+                        $q2->online()
+                            ->whereIn('status', MidtransPaymentService::PENDING_STATUSES)
                             ->where('created_at', '>=', self::batasAktif());
                     });
             });
@@ -436,6 +462,15 @@ class DashboardMetrics
 
                 $hasil['diperiksa']++;
 
+                // Pengaman: pesanan manual (diinput admin, bayar langsung) tidak punya transaksi Midtrans dan tidak boleh
+                // dibatalkan massal. menggantung() sudah mengecualikannya; ini menjaga bila ada yang lolos ke kandidat.
+                // Dihitung "dilewati" (perlu_dicek), tidak ditanyakan ke Midtrans, tidak masuk daftar aman.
+                if ($pesanan->isManual()) {
+                    $hasil['perlu_dicek']++;
+
+                    continue;
+                }
+
                 try {
                     $status = $layanan->sync($pesanan);
                 } catch (\Throwable $e) {
@@ -566,6 +601,7 @@ class DashboardMetrics
             'gratis' => self::gratis()->whereBetween('paid_at', $paidAt)->count(),
             'menunggu_aktif' => self::menungguAktif()->count(),
             'menggantung' => self::menggantung()->count(),
+            'belum_bayar_manual' => self::belumBayarManualAngka(),
             'perlu_dicek' => self::perluDicek()->count(),
             'batal' => self::batal()->whereBetween('created_at', $paidAt)->count(),
             'piutang_dp' => self::piutangDp(),
@@ -582,6 +618,22 @@ class DashboardMetrics
         }
 
         return $data;
+    }
+
+    /**
+     * Angka kartu "Belum bayar (manual)": jumlah pesanan dan total tagihannya (belum ada pembayaran yang masuk pada
+     * status ini, jadi tagihan = sisa). Hanya angka, tanpa data peserta.
+     *
+     * @return array{jumlah: int, nominal: float}
+     */
+    private static function belumBayarManualAngka(): array
+    {
+        $baris = self::belumBayarManual()
+            ->selectRaw('COUNT(*) as jumlah, COALESCE(SUM(CAST(pesan_programs.total_tagihan AS SIGNED) - CAST(pesan_programs.total_dibayar AS SIGNED)), 0) as nominal')
+            ->toBase()
+            ->first();
+
+        return ['jumlah' => (int) $baris->jumlah, 'nominal' => max(0.0, (float) $baris->nominal)];
     }
 
     /**

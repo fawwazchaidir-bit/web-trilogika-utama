@@ -38,6 +38,7 @@ use App\Http\Controllers\PromoCodeController;
 use App\Http\Controllers\CashbackReportController;
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\EnrollmentController;
+use App\Http\Controllers\Admin\ModulController;
 use App\Http\Controllers\Alumni\AlumniController;
 use App\Http\Controllers\SuratController;
 use App\Http\Controllers\SuratPublicController;
@@ -166,7 +167,7 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
 
     // Pendaftar program (resource ini sebelumnya terdaftar dua kali)
     Route::post('pesan-program/export', [PesanProgramController::class, 'export'])->name('pesan-program.export');
-    Route::resource('pesan-program', PesanProgramController::class)->except(['create']);
+    Route::resource('pesan-program', PesanProgramController::class);
     Route::post('pesan-program/export-to-peserta/{pesanProgram}', [PesanProgramController::class, 'exportToPeserta'])->name('pesan-program.export-to-peserta');
     Route::post('pesan-program/promote-to-alumni/{pesanProgram}', [PesanProgramController::class, 'promoteToAlumni'])->name('pesan-program.promote-to-alumni');
 
@@ -247,10 +248,20 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
     Route::post('enrollment/reset-password', [EnrollmentController::class, 'resetPassword'])->name('enrollment.reset-password');
 
     // Surat Management (Admin & Super Admin can CRUD, but only Super Admin can Publish)
-    Route::post('surat/check-nomor', [SuratController::class, 'checkNomor'])->name('surat.check-nomor');
-    Route::resource('surat', SuratController::class);
-    Route::get('surat/{id}/preview', [SuratController::class, 'preview'])->name('surat.preview');
-    Route::get('surat/{id}/download', [SuratController::class, 'download'])->name('surat.download');
+    // Tombol ON/OFF modul (FiturModul): nama dan URI route tidak berubah, hanya middleware fitur:surat.
+    // Grup ubah lebih dulu: surat/create dan surat/check-nomor HARUS terdaftar sebelum surat/{surat} (grup arsip).
+    // Ubah: ditolak untuk semua role saat nonaktif. (surat/{id}/publish ada di grup super-admin di bawah.)
+    Route::middleware('fitur:surat')->group(function () {
+        Route::post('surat/check-nomor', [SuratController::class, 'checkNomor'])->name('surat.check-nomor');
+        Route::resource('surat', SuratController::class)->except(['index', 'show']);
+    });
+    // Arsip: saat nonaktif hanya super-admin yang lolos, baca-saja (request ditandai mode_arsip).
+    Route::middleware('fitur:surat,arsip')->group(function () {
+        Route::get('surat', [SuratController::class, 'index'])->name('surat.index');
+        Route::get('surat/{surat}', [SuratController::class, 'show'])->name('surat.show');
+        Route::get('surat/{id}/preview', [SuratController::class, 'preview'])->name('surat.preview');
+        Route::get('surat/{id}/download', [SuratController::class, 'download'])->name('surat.download');
+    });
 
     // Super Admin Only - ACC/Publish Sertifikat, publish surat, kelola role/suspend/undangan user
     Route::middleware('role:super-admin')->group(function () {
@@ -264,7 +275,7 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
         Route::post('pembayaran/rekonsiliasi/{pembayaran}/bukan-pelunasan', [RekonsiliasiPembayaranController::class, 'bukanPelunasan'])->name('pembayaran.rekonsiliasi.bukan-pelunasan');
         Route::post('esertif/{id}/publish', [ESertifController::class, 'publish'])->name('esertif.publish');
         Route::post('sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
-        Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->name('surat.publish');
+        Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->middleware('fitur:surat')->name('surat.publish');
         Route::patch('user/{id}/update-role', [UserController::class, 'updateRole'])->name('user.update-role');
         Route::post('user/{user}/suspend', [UserController::class, 'suspend'])->name('user.suspend');
         Route::post('user/{user}/activate', [UserController::class, 'activate'])->name('user.activate');
@@ -273,6 +284,10 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
 
         // Log aktivitas (hanya-baca, super-admin)
         Route::get('activity-log', [ActivityLogController::class, 'index'])->name('activity-log.index');
+
+        // Modul & Fitur: tombol ON/OFF fitur (FiturModul). Modul di luar daftar dijawab 404 oleh controller.
+        Route::get('modul', [ModulController::class, 'index'])->name('modul.index');
+        Route::post('modul/{modul}', [ModulController::class, 'update'])->name('modul.update');
 
         // Dashboard: tandai batal massal pesanan menggantung (dicek ke Midtrans dulu)
         Route::post('dashboard/tandai-batal-menggantung', [DashboardController::class, 'tandaiBatalMenggantung'])->name('dashboard.tandai-batal-menggantung');

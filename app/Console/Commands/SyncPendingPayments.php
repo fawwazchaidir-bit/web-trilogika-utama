@@ -28,8 +28,8 @@ class SyncPendingPayments extends Command
         $orders = PesanProgram::query()
             ->whereIn('status', MidtransPaymentService::PENDING_STATUSES)
             ->whereNotNull('order_id')
-            // Pesanan gratis (Rp0) tidak punya transaksi di Midtrans
-            ->where(fn ($q) => $q->whereNull('payment_type')->orWhere('payment_type', '!=', MidtransPaymentService::PAYMENT_TYPE_FREE))
+            // Pesanan gratis (Rp0) dan manual (dibuat admin) tidak punya transaksi di Midtrans
+            ->where(fn ($q) => $q->whereNull('payment_type')->orWhereNotIn('payment_type', MidtransPaymentService::PAYMENT_TYPE_TANPA_MIDTRANS))
             ->where('created_at', '>=', now()->subHours($hours))
             // Pesanan menunggu bayar yang uang Midtrans-nya SUDAH dibukukan (di-refund penuh atau di-void) tidak akan berubah
             // oleh sinkron; menanyakannya terus hanya membuang panggilan API dan memenuhi log. Menunggu keputusan admin.

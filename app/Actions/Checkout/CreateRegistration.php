@@ -4,9 +4,11 @@ namespace App\Actions\Checkout;
 
 use App\Models\PesanProgram;
 use App\Models\Program;
+use App\Models\ProgramSchedule;
 use App\Services\Checkout\PriceQuote;
 use App\Services\Checkout\PricingService;
 use App\Services\Payment\MidtransPaymentService;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -14,6 +16,9 @@ use Illuminate\Validation\ValidationException;
  * Membuat pesanan pendaftaran dalam satu transaksi, termasuk pengecekan kuota
  * kode promo/referral. Pemanggilan Snap (Midtrans) SENGAJA bukan bagian dari
  * sini: jaringan lambat tidak boleh menahan kunci baris (lihat RequestSnapToken).
+ *
+ * Pengecekan kode + kunci kuota + penyimpanan pesanan ada di simpanDalamTransaksi() dan dipakai bersama oleh pendaftaran
+ * publik (handle) dan pendaftar manual (CreateManualRegistration), sehingga aturan kuota tidak punya dua salinan.
  */
 class CreateRegistration
 {
@@ -41,21 +46,50 @@ class CreateRegistration
             abort(404);
         }
 
-        // Harga NULL (data lama/impor) atau NEGATIF (salah ketik admin) bukan program gratis.
-        // Gratis harus eksplisit (harga 0); tanpa ini harga <= 0 dihitung Rp0 dan pendaftar
-        // langsung lunas tanpa membayar.
+        $this->pastikanHargaProgram($program);
+
+        $paymentMethod = $data['payment_method'];
+        $quote = $this->pricing->quote($program, $data['harga'], $paymentMethod);
+
+        // Konfigurasi Midtrans di-set sekali di AppServiceProvider (config/midtrans.php)
+
+        return $this->simpanDalamTransaksi($data, $program, $schedule, $quote, $selection, $paymentMethod);
+    }
+
+    /**
+     * Harga NULL (data lama/impor) atau NEGATIF (salah ketik admin) bukan program gratis.
+     * Gratis harus eksplisit (harga 0); tanpa ini harga <= 0 dihitung Rp0 dan pendaftar
+     * langsung lunas tanpa membayar.
+     *
+     * @throws ValidationException
+     */
+    public function pastikanHargaProgram(Program $program): void
+    {
         if ($program->harga === null || $program->harga < 0) {
             throw ValidationException::withMessages([
                 'harga' => 'Harga program ini belum ditetapkan. Silakan hubungi admin.',
             ]);
         }
+    }
 
-        $paymentMethod = $data['payment_method'];
-        $quote = $this->pricing->quote($program, $data['harga'], $paymentMethod);
-        $status = $quote->status;
-
-        // Konfigurasi Midtrans di-set sekali di AppServiceProvider (config/midtrans.php)
-
+    /**
+     * Pengecekan kode promo/referral + kunci kuota + penyimpanan pesanan dalam SATU transaksi. Dipakai bersama pendaftaran
+     * publik (handle) dan pendaftar manual; pemanggil lain hanya menyambung lewat OpsiSimpan, bukan menyalin logika ini.
+     *
+     * @param  array<string, mixed>  $data  isian peserta (hasil validasi form); payment_method hanya dipakai bila diberikan
+     * @param  string|null  $paymentMethod  kunci config('payment.channels'); null untuk pesanan manual (tanpa channel Midtrans)
+     *
+     * @throws ValidationException bila kode promo/referral tidak valid atau kuotanya penuh
+     */
+    public function simpanDalamTransaksi(
+        array $data,
+        Program $program,
+        ProgramSchedule $schedule,
+        PriceQuote $quote,
+        ?CodeSelection $selection,
+        ?string $paymentMethod,
+        ?OpsiSimpan $opsi = null,
+    ): Registration {
         // Promo/Referral code only applies to FULL payment, not DP.
         // Kuota kode TIDAK dihitung di sini; dihitung saat pembayaran lunas
         // (MidtransPaymentService::countCodeUsage). Selama belum dibayar,
@@ -87,9 +121,10 @@ class CreateRegistration
 
         $needsLock = $useCode && (bool) optional($findCode(false))->max_usage;
 
-        return DB::transaction(function () use ($data, $program, $schedule, $paymentMethod, $quote, $useCode, $needsLock, $isPromo, $findCode) {
+        return DB::transaction(function () use ($data, $program, $schedule, $paymentMethod, $quote, $useCode, $needsLock, $isPromo, $findCode, $opsi) {
             $promoCodeId = null;
             $referralCodeId = null;
+            $codeModel = null;
 
             if ($useCode) {
                 // Kode (teks) wajib dikirim dan harus cocok dengan ID hasil validasi,
@@ -115,13 +150,28 @@ class CreateRegistration
                 }
             }
 
-            $order = $this->saveOrder($data, $schedule->id, $paymentMethod, $quote, $promoCodeId, $referralCodeId, $program);
+            // Pemeriksaan yang harus atomik dengan penyimpanan, SESUDAH kunci kode (urutan kunci: kode lalu jadwal);
+            // alur publik tidak punya.
+            if ($opsi?->sesudahKunciKode !== null) {
+                ($opsi->sesudahKunciKode)($schedule);
+            }
+
+            // Penyesuaian harga setelah kode (harga khusus pendaftar manual); alur publik tidak punya.
+            if ($opsi?->sesudahKode !== null) {
+                $quote = ($opsi->sesudahKode)($quote, $codeModel);
+            }
+
+            $order = $this->saveOrder($data, $schedule->id, $paymentMethod, $quote, $promoCodeId, $referralCodeId, $program, $opsi?->isiTambahan);
+
+            if ($opsi?->sesudahSimpan !== null) {
+                ($opsi->sesudahSimpan)($order, $quote);
+            }
 
             return new Registration($order, $program, $schedule, $quote);
         });
     }
 
-    private function saveOrder(array $data, int $scheduleId, string $paymentMethod, PriceQuote $quote, ?int $promoCodeId, ?int $referralCodeId, Program $program): PesanProgram
+    private function saveOrder(array $data, int $scheduleId, ?string $paymentMethod, PriceQuote $quote, ?int $promoCodeId, ?int $referralCodeId, Program $program, ?Closure $isiTambahan = null): PesanProgram
     {
         $order = new PesanProgram([
             'nama' => $data['nama'],
@@ -156,6 +206,12 @@ class CreateRegistration
             // diedit kemudian (lihat totalTagihan()). `harga` tetap nominal transaksi Midtrans pertama.
             'total_tagihan' => $this->totalTagihan($quote, $program),
         ]);
+
+        // Isian tambahan pemanggil non-publik (pendaftar manual). SEBELUM aturan gratis di bawah: total Rp0 selalu menang
+        // (payment_type free), apa pun yang diisi di sini.
+        if ($isiTambahan !== null) {
+            $isiTambahan($order, $quote);
+        }
 
         // Total Rp0 (promo 100%, promo nominal >= harga, program gratis): langsung lunas, tanpa
         // Midtrans. Status lunas dari awal berarti PesanProgramObserver menghitung kuota kode

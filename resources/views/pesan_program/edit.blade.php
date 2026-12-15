@@ -24,7 +24,12 @@
             @include('pesan_program.partials.error-pembayaran', ['kunci' => ['jenis', 'pesanan', 'pembayaran', 'sumber']])
             <div class="row">
                 <div class="col-12 mb-2">
-                    <p>Midtrans Status:  <span class="badge text-bg-info">{{ $status }}</span></p>
+                    @if ($pesanProgram->isManual())
+                        {{-- Pesanan manual tidak punya transaksi di Midtrans (API tidak dipanggil); $status berisi labelnya --}}
+                        <p>Sumber: <span class="badge bg-light-primary text-primary border border-primary" data-sumber-manual>{{ $status }}</span></p>
+                    @else
+                        <p>Midtrans Status:  <span class="badge text-bg-info">{{ $status }}</span></p>
+                    @endif
                 </div>
                 <hr>
                 <div class="col-12">
