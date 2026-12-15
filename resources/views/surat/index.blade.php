@@ -130,7 +130,9 @@
                 },
                 ],
                 order: [
-                    [1, 'desc'] // Default sort by No. Surat
+                    // Default: No. Surat menurun. Draft surat (belum bernomor) tetap tampil paling atas:
+                    // ditegakkan server lewat App\Support\UrutanDaftarSurat.
+                    [1, 'desc']
                 ]
             });
         });
