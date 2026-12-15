@@ -104,8 +104,13 @@ it('sheet Pendaftar: kolom lama tetap di tempatnya dan kolom pembayaran hanya di
 
     $judul = (new PesanProgramExport('2026-11-01', '2026-11-30'))->headings();
 
+    // Seluruh ujung heading dikunci (bukan hanya empat kolom riwayat): empat kolom riwayat pembayaran, lalu empat kolom
+    // pendaftar manual yang ditambahkan PR Pendaftar Manual. Kolom tak terduga di mana pun di ujung membuat tes ini merah.
     expect(array_slice($judul, 0, 22))->toBe($lamaJudul)
-        ->and(array_slice($judul, 22))->toBe(['Total Tagihan', 'Total Dibayar', 'Sisa Tagihan', 'Tanggal Lunas Penuh']);
+        ->and(array_slice($judul, 22))->toBe([
+            'Total Tagihan', 'Total Dibayar', 'Sisa Tagihan', 'Tanggal Lunas Penuh',
+            'Sumber', 'Metode Bayar Manual', 'No Kwitansi', 'Diinput Oleh',
+        ]);
 });
 
 it('sheet Pendaftar memuat total tagihan, dibayar, sisa, dan lunas_at per pesanan', function () {

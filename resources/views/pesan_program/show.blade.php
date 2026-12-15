@@ -25,6 +25,8 @@
     @unless ($modalDibukaUlang)
         @include('pesan_program.partials.error-pembayaran', ['kunci' => array_merge(['pesanan', 'pembayaran', 'sumber'], old('_form') === 'batalkan' ? ['alasan'] : [])])
     @endunless
+    {{-- Pembungkus responsif: email panjang atau ID order tanpa spasi melebarkan tabel melewati layar 390px --}}
+    <div class="table-responsive">
     <table class="table">
         <tr>
             <td colspan="3">
@@ -163,6 +165,56 @@
                 @endif
             </td>
         </tr>
+        @if ($pesanProgram->isManual())
+            {{-- Pesanan manual tidak punya transaksi Midtrans: informasi Midtrans disembunyikan, diganti sumber dan pencatat --}}
+            <tr>
+                <td>Sumber</td>
+                <td>:</td>
+                <td><span class="badge bg-light-primary text-primary border border-primary" data-sumber-manual>Manual</span> <span class="text-muted">(tanpa Midtrans)</span></td>
+            </tr>
+            {{-- Pembayaran manual yang berlaku (bukan refund, bukan yang dibatalkan): metode, kwitansi, dan bukti ada di barisnya.
+                 Dipakai bentuk satu baris direktif php (bukan blok): halaman ini sudah memakai bentuk satu baris di atas, dan
+                 Blade memasangkannya dengan penutup blok berikutnya sehingga isi di antaranya tidak terkompilasi. --}}
+            @php($bayarManual = $panel->riwayat->filter(fn ($b) => $b->sumber === \App\Models\PembayaranPesanan::SUMBER_MANUAL && ! $b->isVoid() && ! $b->isRefund()))
+            @php($labelMetodeManual = \App\Models\PembayaranPesanan::LABEL_METODE_MANUAL)
+            @php($bayarBukti = $bayarManual->filter(fn ($b) => filled($b->bukti_bayar)))
+            <tr>
+                <td>Metode bayar manual</td>
+                <td>:</td>
+                <td data-metode-manual>
+                    @if ($bayarManual->isEmpty())
+                        <span class="text-muted">Belum ada pembayaran yang dicatat</span>
+                    @else
+                        {{ $bayarManual->pluck('metode')->filter()->map(fn ($m) => $labelMetodeManual[$m] ?? $m)->unique()->implode(', ') ?: '-' }}
+                    @endif
+                </td>
+            </tr>
+            <tr>
+                <td>No. kwitansi</td>
+                <td>:</td>
+                <td class="text-break" data-kwitansi-manual>{{ $bayarManual->pluck('no_kwitansi')->filter()->unique()->implode(', ') ?: '-' }}</td>
+            </tr>
+            <tr>
+                <td>Bukti bayar</td>
+                <td>:</td>
+                <td data-bukti-manual>
+                    @forelse ($bayarBukti as $b)
+                        <div>
+                            <a href="{{ route('admin.pesan-program.pembayaran.bukti', [$pesanProgram, $b]) }}" target="_blank" rel="noopener">
+                                <i class="bi bi-download"></i> Unduh bukti ({{ $b->labelJenis() }}, {{ $b->dibayar_at?->translatedFormat('d M Y') }})
+                            </a>
+                        </div>
+                    @empty
+                        -
+                    @endforelse
+                </td>
+            </tr>
+            @include('pesan_program.partials.info-input-admin', ['pesanProgram' => $pesanProgram])
+        @else
+        @if ($pesanProgram->dibuat_oleh !== null)
+            {{-- Pendaftaran gratis (Rp 0) yang diinput admin lewat form manual tetap bertipe free (aturan gratis), tetapi pencatatnya tetap tampil --}}
+            @include('pesan_program.partials.info-input-admin', ['pesanProgram' => $pesanProgram])
+        @endif
         <tr>
             <td>Midtrans Status</td>
             <td>:</td>
@@ -193,8 +245,10 @@
                 @endswitch
             </td>
         </tr>
+        @endif
 
     </table>
+    </div>
 
     {{-- Riwayat pembayaran: ringkasan tagihan, daftar pembayaran, dan aksi (catat, batalkan, refund, anggap lunas) --}}
     @include('pesan_program.partials.panel-pembayaran', ['pesanProgram' => $pesanProgram, 'panel' => $panel])

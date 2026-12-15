@@ -267,7 +267,7 @@ test('perbaikan 500: route yang tidak punya halamannya sekarang 404/405, bukan 5
         '/metamassage',
         '/test/form',
         '/admin/categories/1',
-        '/admin/pesan-program/create',
+        // '/admin/pesan-program/create' dikeluarkan: halaman "Tambah Pendaftar Manual" kini ada (200, lihat tests/Feature/PendaftarManual).
         '/admin/partner/1',
         '/admin/testimonial/1',
         '/admin/peserta/1',

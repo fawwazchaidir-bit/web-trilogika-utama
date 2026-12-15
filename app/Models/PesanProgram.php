@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\AuditsChanges;
+use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\TagihanResolver;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -24,6 +25,8 @@ class PesanProgram extends Model
         return [
             'status', 'payment_type', 'harga', 'admin_fee', 'discount_amount', 'midtrans_status', 'paid_at',
             'total_tagihan', 'total_dibayar', 'lunas_at',
+            // Pendaftar manual: siapa yang menginput dan alasan harga khusus (catatan_admin sengaja tidak dicatat: teks bebas).
+            'dibuat_oleh', 'alasan_harga_khusus',
         ];
     }
 
@@ -45,8 +48,8 @@ class PesanProgram extends Model
      * discount_amount, cashback_amount, cashback_transferred(_at), is_alumni,
      * alumni_user_id, promo_code_id, referral_code_id, snap_token, order_id,
      * midtrans_status, payment_type, payment_synced_at, paid_at, code_usage_counted_at,
-     * lms_enrolled_at, total_tagihan, total_dibayar, lunas_at) sengaja TIDAK ada di sini: set secara eksplisit di
-     * sisi server dengan forceFill([...])->save() atau atribut + save().
+     * lms_enrolled_at, total_tagihan, total_dibayar, lunas_at, catatan_admin, dibuat_oleh, alasan_harga_khusus)
+     * sengaja TIDAK ada di sini: set secara eksplisit di sisi server dengan forceFill([...])->save() atau atribut + save().
      */
     protected $fillable = [
         'nama', 'email', 'no_hp', 'tempat_lahir', 'tgl_lahir', 'jenis_kelamin',
@@ -70,6 +73,42 @@ class PesanProgram extends Model
     public function schedule()
     {
         return $this->belongsTo(ProgramSchedule::class, 'program_schedule_id')->withTrashed();
+    }
+
+    /** Admin yang menginput pesanan ini (hanya terisi untuk pendaftar manual). */
+    public function pembuat()
+    {
+        return $this->belongsTo(User::class, 'dibuat_oleh');
+    }
+
+    /** Pesanan manual: dibuat admin dari panel untuk peserta yang membayar langsung (tanpa Midtrans). */
+    public function isManual(): bool
+    {
+        return $this->payment_type === MidtransPaymentService::PAYMENT_TYPE_MANUAL;
+    }
+
+    /**
+     * Pesanan yang diinput admin dari panel (pendaftar manual), termasuk yang total Rp0 dan bertipe free (aturan gratis
+     * menang atas penanda manual): penandanya dibuat_oleh, yang tidak pernah terisi pada pendaftaran publik.
+     */
+    public function diinputAdmin(): bool
+    {
+        return $this->dibuat_oleh !== null;
+    }
+
+    /** Hanya pesanan manual (payment_type = manual). Sumber "Manual" di filter daftar pendaftar dan agregasi dasbor. */
+    public function scopeManual(Builder $query): Builder
+    {
+        return $query->where('pesan_programs.payment_type', MidtransPaymentService::PAYMENT_TYPE_MANUAL);
+    }
+
+    /** Selain pesanan manual: sumber "Online (Midtrans)", termasuk pesanan gratis dan data lama tanpa payment_type. */
+    public function scopeOnline(Builder $query): Builder
+    {
+        return $query->where(function (Builder $w) {
+            $w->whereNull('pesan_programs.payment_type')
+                ->orWhere('pesan_programs.payment_type', '!=', MidtransPaymentService::PAYMENT_TYPE_MANUAL);
+        });
     }
 
     public function tags()

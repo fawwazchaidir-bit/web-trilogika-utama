@@ -3,14 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Alumni\PromoteToAlumni;
+use App\Actions\Checkout\CreateManualRegistration;
 use App\DataTables\PesanProgramDataTable;
 use App\Exceptions\PembayaranDitolak;
 use App\Exports\PesanProgramExport;
 use App\Http\Controllers\Concerns\MenanganiPembayaranDitolak;
 use App\Http\Requests\Pembayaran\UbahStatusPesananRequest;
+use App\Http\Requests\StoreManualRegistrationRequest;
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\Peserta;
+use App\Models\Program;
+use App\Services\Checkout\PricingService;
 use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PanelPembayaran;
 use App\Services\Payment\PembayaranService;
@@ -60,10 +64,66 @@ class PesanProgramController extends Controller
     }
 
     /**
-     * Store a newly created resource in storage.
+     * Form "Tambah Pendaftar Manual": peserta yang membayar langsung di kantor atau lokasi (admin dan super-admin).
+     *
+     * Hanya program aktif yang ditawarkan; ?jenis=webinar menyaring ke kategori Webinar supaya tombol di halaman Webinar
+     * langsung relevan. Jadwal dimuat browser setelah program dipilih lewat route admin.program.schedules.json
+     * (?untuk=pendaftaran): admin biasa hanya mendapat jadwal terbuka, super-admin semuanya dengan penanda `tertutup`
+     * (input susulan). Harga khusus (nego) hanya tampil untuk super-admin.
      */
-    public function store(Request $request)
+    public function create(Request $request)
     {
+        $superAdmin = (bool) $request->user()->hasRole('super-admin');
+        $webinar = $request->query('jenis') === 'webinar';
+
+        $programs = Program::query()
+            ->where('status', 'active')
+            ->when($webinar, fn ($q) => $q->where('category_id', self::WEBINAR_CATEGORY_ID))
+            ->orderBy('title')
+            ->get(['id', 'title', 'harga', 'harga_dp'])
+            ->map(fn (Program $program) => [
+                'id' => $program->id,
+                'title' => $program->title,
+                'harga' => (int) round((float) $program->harga),
+                'harga_dp' => (int) round((float) $program->harga_dp),
+                // Aturan yang sama dengan PricingService::quote: DP hanya untuk program berbayar dengan harga_dp > MIN_DP
+                'dp_tersedia' => $program->harga > 0 && $program->harga_dp > PricingService::MIN_DP,
+            ])
+            ->values();
+
+        return view('pesan_program.create', [
+            'programs' => $programs,
+            'superAdmin' => $superAdmin,
+            'webinar' => $webinar,
+        ]);
+    }
+
+    /**
+     * Simpan pendaftar manual. Seluruh aturan (jadwal, harga, promo, harga khusus, duplikat, pencatatan pembayaran, log)
+     * ada di CreateManualRegistration; di sini hanya memetakan hasilnya ke respons web. ValidationException (kode promo,
+     * jadwal ditutup, duplikat, dan sejenisnya) otomatis kembali ke form dengan isian lama; penolakan bisnis pencatatan
+     * pembayaran dipetakan ke field form dengan cara yang sama (tidak ada pesanan yang tersisa).
+     */
+    public function store(StoreManualRegistrationRequest $request, CreateManualRegistration $buat)
+    {
+        try {
+            $registration = $buat->handle($request->validated(), $request->codeSelection(), $request->user());
+        } catch (PembayaranDitolak $e) {
+            return $this->tanggapiPenolakan($e, url()->previous(), [
+                'nominal' => 'jenis_bayar',
+                'jenis' => 'jenis_bayar',
+                'dibayar_at' => 'tanggal_bayar',
+                'metode' => 'metode_bayar_manual',
+                'catatan' => 'catatan_admin',
+                'pesanan' => 'jenis_bayar',
+                'pembayaran' => 'jenis_bayar',
+                'sumber' => 'jenis_bayar',
+            ]);
+        }
+
+        return redirect()
+            ->route('admin.pesan-program.show', $registration->order)
+            ->with('success', 'Pendaftar manual berhasil ditambahkan. Status: '.CreateManualRegistration::labelStatus($registration->order).'.');
     }
 
     /**
@@ -71,14 +131,16 @@ class PesanProgramController extends Controller
      */
     public function show(PesanProgram $pesanProgram)
     {
-        // Eager load schedule relationship
-        $pesanProgram->load('schedule', 'program');
+        // Eager load schedule relationship (pembuat: admin yang menginput pendaftar manual)
+        $pesanProgram->load('schedule', 'program', 'pembuat');
 
         // Sinkronkan status ke Midtrans setiap kali detail dibuka, sehingga
         // admin tidak perlu verifikasi manual bila webhook terlambat.
         // Cek ke Midtrans hanya selama pembayaran belum final; pesanan yang
         // sudah lunas/batal tidak perlu memanggil API eksternal tiap dibuka.
-        if (in_array($pesanProgram->status, \App\Services\Payment\MidtransPaymentService::PENDING_STATUSES, true)) {
+        // Pesanan manual (dan gratis) tidak punya transaksi di Midtrans: tidak pernah dicek ke sana.
+        if (in_array($pesanProgram->status, \App\Services\Payment\MidtransPaymentService::PENDING_STATUSES, true)
+            && ! MidtransPaymentService::tanpaMidtrans($pesanProgram)) {
             app(\App\Services\Payment\MidtransPaymentService::class)->sync($pesanProgram);
         }
         $midtransStatus = $pesanProgram->midtrans_status ?? 'empty';
@@ -104,6 +166,9 @@ class PesanProgramController extends Controller
         if ($pesanProgram->payment_type === MidtransPaymentService::PAYMENT_TYPE_FREE) {
             // Pesanan gratis (Rp0) tidak punya transaksi di Midtrans
             $status = MidtransPaymentService::PAYMENT_TYPE_FREE;
+        } elseif ($pesanProgram->isManual()) {
+            // Pesanan manual (dibuat admin) juga tidak punya transaksi di Midtrans: API tidak dipanggil
+            $status = 'Manual (tanpa Midtrans)';
         } else {
             try {
                 // fetchStatus: null bila transaksi belum ada di Midtrans (404); error jaringan/otentikasi dilempar.

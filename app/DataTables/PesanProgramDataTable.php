@@ -101,6 +101,26 @@ class PesanProgramDataTable
                 </div>');
     }
 
+    /** Penanda pendaftar manual di kolom status (warna tema Mazer: bg-dark di tema ini nyaris putih, tidak terbaca). Teks statis (tidak memuat isian pengguna), jadi aman sebagai HTML mentah. */
+    private const BADGE_MANUAL = '<span class="badge bg-light-primary text-primary border border-primary" title="Pendaftar manual: diinput admin, tanpa Midtrans">Manual</span>';
+
+    /** Badge status pesanan (logika lama, tidak berubah). */
+    private static function badgeStatus(PesanProgram $data): string
+    {
+        $dataCreatedAt = $data->created_at;
+        if ($data->status == 'canceled') {
+            return '<span class="badge bg-danger">canceled</span>';
+        } elseif (($dataCreatedAt->diffInDays(Carbon::now()) >= 1 && $data->status == 'process_dp') || ($dataCreatedAt->diffInDays(Carbon::now()) >= 1 && $data->status == 'process_full')) {
+            return '<span class="badge text-bg-warning">need action</span>';
+        } elseif ($data->status == 'paid_dp' || $data->status == 'dp') {
+            return '<span class="badge bg-primary">paid dp</span>';
+        } elseif ($data->status == 'paid_full' || $data->status == 'full') {
+            return '<span class="badge bg-success">paid full</span>';
+        } else {
+            return '<span class="badge text-bg-warning">pending</span>';
+        }
+    }
+
     /**
      * Build the DataTable response, scoped by webinar/PBK filter.
      */
@@ -141,6 +161,20 @@ class PesanProgramDataTable
         // PesanProgram::scopeAdaSisaTagihan.
         if (request()->boolean('ada_sisa')) {
             $query->adaSisaTagihan();
+        }
+
+        // Filter sumber (?sumber=online|manual): online = Midtrans (termasuk gratis dan data lama), manual = diinput admin.
+        // Nilai lain = semua. Kartu "Belum bayar (manual)" di dasbor memakainya bersama ?belum_bayar=1.
+        $sumber = request()->input('sumber');
+        if ($sumber === 'manual') {
+            $query->manual();
+        } elseif ($sumber === 'online') {
+            $query->online();
+        }
+
+        // Filter "Belum bayar" (?belum_bayar=1): status process_*; definisi sama dengan kartu di dasbor.
+        if (request()->boolean('belum_bayar')) {
+            $query->whereIn('pesan_programs.status', MidtransPaymentService::PENDING_STATUSES);
         }
 
         // Paging, pencarian, dan sorting dikerjakan di SQL (LIMIT/OFFSET), bukan di PHP.
@@ -196,18 +230,8 @@ class PesanProgramDataTable
                 return date('d-m-Y', strtotime($data->created_at));
             })
             ->editColumn('status', function ($data) {
-                $dataCreatedAt = $data->created_at;
-                if ($data->status == 'canceled') {
-                    return '<span class="badge bg-danger">canceled</span>';
-                } elseif (($dataCreatedAt->diffInDays(Carbon::now()) >= 1 && $data->status == 'process_dp') || ($dataCreatedAt->diffInDays(Carbon::now()) >= 1 && $data->status == 'process_full')) {
-                    return '<span class="badge text-bg-warning">need action</span>';
-                } elseif ($data->status == 'paid_dp' || $data->status == 'dp') {
-                    return '<span class="badge bg-primary">paid dp</span>';
-                } elseif ($data->status == 'paid_full' || $data->status == 'full') {
-                    return '<span class="badge bg-success">paid full</span>';
-                } else {
-                    return '<span class="badge text-bg-warning">pending</span>';
-                }
+                // Pesanan manual (diinput admin, tanpa Midtrans) diberi penanda "Manual" di samping badge statusnya.
+                return self::badgeStatus($data).($data->isManual() ? self::BADGE_MANUAL : '');
             })
             ->addColumn('action', fn (PesanProgram $row) => self::kolomAksi($row))
             ->make(true);
