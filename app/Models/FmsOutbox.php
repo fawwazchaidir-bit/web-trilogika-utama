@@ -40,9 +40,16 @@ class FmsOutbox extends Model
         self::PENDING, self::SENDING, self::SENT, self::FAILED_RETRYABLE, self::NEEDS_ADMIN, self::IGNORED, self::DISMISSED,
     ];
 
+    /**
+     * Email otomatis SENGAJA tidak dikirim untuk baris ini (kolom status_email). Dipakai baris susulan hasil pencocokan
+     * celah (fms:cocokkan-outbox): pembayarannya terjadi sebelum fitur menyala, jadi peserta tidak boleh tiba-tiba
+     * menerima email invoice lama. Admin tetap dapat memakai "Kirim ulang email" (mengubahnya menjadi PENDING).
+     */
+    public const EMAIL_DILEWATI = 'DILEWATI';
+
     // Status email peserta (kolom status_email; NULL = belum relevan). Memakai nilai yang sama dengan sinkron.
     public const EMAIL_STATUS = [
-        self::PENDING, self::SENDING, self::SENT, self::FAILED_RETRYABLE, self::NEEDS_ADMIN,
+        self::PENDING, self::SENDING, self::SENT, self::FAILED_RETRYABLE, self::NEEDS_ADMIN, self::EMAIL_DILEWATI,
     ];
 
     /** Awalan kunci idempotensi: wp:<externalId> (percobaan pertama dan semua retry otomatis), wp:<externalId>:r<n> (kirim ulang). */

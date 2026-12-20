@@ -88,9 +88,14 @@ final class FmsOutboxService
     /**
      * Bangun payload lalu simpan baris outbox. Idempoten: baris yang sudah ada untuk pembayaran ini dikembalikan apa
      * adanya (tidak ditimpa). Payload tak lolos validasi menjadi baris NEEDS_ADMIN tanpa payload (tidak akan dikirim).
-     * Dipakai juga oleh pencocokan celah (fms:cocokkan-outbox) untuk baris yang terlewat.
+     *
+     * $susulan = true khusus pencocokan celah (fms:cocokkan-outbox): baris dibuat BELAKANGAN untuk pembayaran yang
+     * terlewat hook (migrasi belum jalan, galat sesaat, jendela deploy). Baris susulan (1) boleh mengambil id transaksi
+     * dari API Midtrans bila buku lama belum menyimpannya (jalur hook TIDAK pernah memanggil jaringan), dan (2) tidak
+     * pernah menerima email otomatis (status_email = DILEWATI): peserta tidak boleh tiba-tiba menerima email invoice
+     * untuk pembayaran yang terjadi sebelum fitur menyala. Admin tetap dapat memakai "Kirim ulang email".
      */
-    public function buatBaris(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null): FmsOutbox
+    public function buatBaris(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null, bool $susulan = false): FmsOutbox
     {
         $ada = FmsOutbox::query()->where('pembayaran_pesanan_id', $pembayaran->getKey())->first();
 
@@ -98,7 +103,7 @@ final class FmsOutboxService
             return $ada;
         }
 
-        $hasil = $this->builder->bangun($pesanan, $pembayaran, $transaksi);
+        $hasil = $this->bangunHasil($pesanan, $pembayaran, $transaksi, $susulan);
         $siap = $hasil->siapKirim();
 
         $baris = new FmsOutbox;
@@ -117,9 +122,49 @@ final class FmsOutboxService
             'resend_seq' => 1,
             'idempotency_key' => mb_substr(FmsOutbox::kunciIdempotensi($hasil->eventId), 0, 128),
             'next_attempt_at' => $siap ? now() : null,
+            'status_email' => $susulan ? FmsOutbox::EMAIL_DILEWATI : null,
+            'email_pesan_terakhir' => $susulan ? 'Baris susulan (pencocokan celah): email tidak dikirim otomatis.' : null,
         ])->save();
 
         return $baris;
+    }
+
+    /**
+     * Payload dari data pesanan dan buku saat ini (tanpa menulis apa pun). Dipakai buatBaris dan "bangun ulang" saat
+     * admin mengirim ulang. $bolehAmbilDariMidtrans mengizinkan satu panggilan API Midtrans untuk id transaksi yang
+     * tidak tersimpan di buku (baris lama); jalur webhook tidak pernah mengizinkannya.
+     */
+    public function bangunHasil(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null, bool $bolehAmbilDariMidtrans = false): FmsPayloadHasil
+    {
+        if ($bolehAmbilDariMidtrans && $transaksi === null && trim((string) $pembayaran->midtrans_transaction_id) === '') {
+            $transaksi = $this->ambilTransaksiMidtrans($pembayaran);
+        }
+
+        return $this->builder->bangun($pesanan, $pembayaran, $transaksi);
+    }
+
+    /**
+     * Status transaksi dari API Midtrans untuk buku yang tidak menyimpan id transaksinya. Kegagalan apa pun (jaringan,
+     * 404) menjadi null: pembangun lalu menjawab "ID transaksi tidak diketahui" (NEEDS_ADMIN), tidak mengarang id.
+     */
+    private function ambilTransaksiMidtrans(PembayaranPesanan $pembayaran): ?object
+    {
+        $orderId = trim((string) $pembayaran->midtrans_order_id);
+
+        if ($orderId === '') {
+            return null;
+        }
+
+        try {
+            return app(MidtransPaymentService::class)->fetchStatus($orderId);
+        } catch (Throwable $e) {
+            Log::warning('FMS: id transaksi Midtrans untuk baris susulan tidak dapat diambil.', [
+                'pembayaran_id' => $pembayaran->getKey(),
+                'exception' => $e::class,
+            ]);
+
+            return null;
+        }
     }
 
     /** Catat kegagalan hook tanpa data pribadi (lihat docblock kelas). Pelaporan yang ikut gagal tidak boleh melempar. */

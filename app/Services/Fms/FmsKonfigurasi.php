@@ -39,6 +39,12 @@ final class FmsKonfigurasi
         return (bool) config('fms.enabled', false);
     }
 
+    /** Sakelar FMS_EMAIL_ENABLED: email invoice/kwitansi ke peserta (bawaan mati; templat harus disetujui pemilik dulu). */
+    public function emailDiaktifkan(): bool
+    {
+        return (bool) config('fms.email_enabled', false);
+    }
+
     /**
      * Apakah fitur boleh bekerja sekarang (sakelar menyala DAN konfigurasi lengkap). Memicu satu warning per jam bila
      * sakelar menyala tetapi konfigurasinya kurang. Aman dipanggil dari jalur webhook: tanpa HTTP, tanpa query DB.

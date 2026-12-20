@@ -24,6 +24,9 @@ class FmsOutboxPercobaan extends Model
 
     public const TIPE_EMAIL = 'EMAIL';
 
+    /** Tombol "Kirim ulang" ditekan (siapa, kunci idempotensi baru, dibangun ulang atau tidak); bukan panggilan ke FMS. */
+    public const TIPE_ULANG = 'ULANG';
+
     protected $table = 'fms_outbox_percobaan';
 
     protected $casts = [
