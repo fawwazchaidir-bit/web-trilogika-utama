@@ -283,6 +283,8 @@ class PembayaranService
                 'sumber' => PembayaranPesanan::SUMBER_MIDTRANS,
                 'metode' => $this->metodeMidtrans($transaction),
                 'midtrans_order_id' => $midtransOrderId !== '' ? $midtransOrderId : null,
+                'midtrans_transaction_id' => $this->idTransaksiMidtrans($transaction),
+                'midtrans_transaction_status' => $this->statusTransaksiMidtrans($transaction),
                 'dibayar_at' => $dibayarAt,
                 'dicatat_oleh' => null,
             ]);
@@ -1306,6 +1308,25 @@ class PembayaranService
         $metode = trim((string) ($transaction->payment_type ?? ''));
 
         return $metode === '' ? null : mb_substr($metode, 0, 30);
+    }
+
+    /**
+     * transaction_id Midtrans, disimpan PERMANEN di buku (kontrak FMS mewajibkan midtrans.transactionId; sebelumnya nilai
+     * ini hanya hidup di objek transaksi). Kosong = NULL. Kolom 100 karakter, sama dengan batas FMS.
+     */
+    private function idTransaksiMidtrans(object $transaction): ?string
+    {
+        $id = trim((string) ($transaction->transaction_id ?? ''));
+
+        return $id === '' ? null : mb_substr($id, 0, 100);
+    }
+
+    /** transaction_status Midtrans saat uang dicatat (settlement atau capture). Kosong = NULL. */
+    private function statusTransaksiMidtrans(object $transaction): ?string
+    {
+        $status = trim((string) ($transaction->transaction_status ?? ''));
+
+        return $status === '' ? null : mb_substr($status, 0, 20);
     }
 
     /**
