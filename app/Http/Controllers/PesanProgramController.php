@@ -15,6 +15,8 @@ use App\Models\PesanProgram;
 use App\Models\Peserta;
 use App\Models\Program;
 use App\Services\Checkout\PricingService;
+use App\Services\Fms\FmsPanel;
+use App\Services\Fms\FmsTampilan;
 use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PanelPembayaran;
 use App\Services\Payment\PembayaranService;
@@ -49,7 +51,7 @@ class PesanProgramController extends Controller
         if (request()->ajax()) {
             return (new PesanProgramDataTable)->response(isWebinar: false);
         }
-        return view('pesan_program.index');
+        return view('pesan_program.index', ['fmsTampil' => FmsTampilan::terlihat()]);
     }
 
     /**
@@ -60,7 +62,7 @@ class PesanProgramController extends Controller
         if (request()->ajax()) {
             return (new PesanProgramDataTable)->response(isWebinar: true);
         }
-        return view('pesan_program.webinar_index');
+        return view('pesan_program.webinar_index', ['fmsTampil' => FmsTampilan::terlihat()]);
     }
 
     /**
@@ -129,7 +131,7 @@ class PesanProgramController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(PesanProgram $pesanProgram)
+    public function show(Request $request, PesanProgram $pesanProgram)
     {
         // Eager load schedule relationship (pembuat: admin yang menginput pendaftar manual)
         $pesanProgram->load('schedule', 'program', 'pembuat');
@@ -151,7 +153,10 @@ class PesanProgramController extends Controller
         // Panel Pembayaran dibangun SETELAH sinkron Midtrans di atas: sinkron bisa baru saja mencatat pembayaran.
         $panel = PanelPembayaran::untuk($pesanProgram);
 
-        return view('pesan_program.show', compact(['pesanProgram', 'program', 'midtransStatus', 'panel']));
+        // Panel Sinkron FMS (invoice otomatis): hanya membaca; tampil bila integrasi menyala atau pesanan ini punya baris outbox.
+        $fms = FmsPanel::untuk($pesanProgram, $request->user());
+
+        return view('pesan_program.show', compact(['pesanProgram', 'program', 'midtransStatus', 'panel', 'fms']));
     }
 
     /**
