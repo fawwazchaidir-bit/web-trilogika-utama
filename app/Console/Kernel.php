@@ -2,6 +2,7 @@
 
 namespace App\Console;
 
+use App\Services\Fms\FmsKonfigurasi;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
 
@@ -25,6 +26,18 @@ class Kernel extends ConsoleKernel
         // Token undangan admin (24 jam) yang kedaluwarsa tidak dipakai lagi tetapi barisnya menumpuk di tabelnya.
         // Broker `invites` bukan broker bawaan, jadi namanya harus disebut agar yang dibersihkan tabel yang benar.
         $schedule->command('auth:clear-resets invites')->dailyAt('02:30');
+
+        // Integrasi FMS (invoice otomatis dari pembayaran Midtrans). Mati secara bawaan: ketiga tugas pertama baru berjalan
+        // bila FMS_ENABLED=true (tidak ada proses PHP yang dijalankan tiap menit untuk fitur yang mati); setiap command juga
+        // memeriksa konfigurasi lengkap sendiri. withoutOverlapping: satu putaran tidak boleh menumpuk dengan putaran
+        // sebelumnya (kedaluwarsa kunci dalam menit, aman bila proses mati di tengah).
+        $fmsMenyala = fn (): bool => (new FmsKonfigurasi)->diaktifkan();
+
+        $schedule->command('fms:kirim-outbox')->everyMinute()->withoutOverlapping(10)->when($fmsMenyala);
+        $schedule->command('fms:periksa-status')->everyThirtyMinutes()->withoutOverlapping(30)->when($fmsMenyala);
+        $schedule->command('fms:cocokkan-outbox')->hourly()->withoutOverlapping(30)->when($fmsMenyala);
+        // Retensi data pribadi berjalan juga saat fitur mati (data lama tetap harus dipangkas).
+        $schedule->command('fms:prune')->dailyAt('02:40');
     }
 
     /**
