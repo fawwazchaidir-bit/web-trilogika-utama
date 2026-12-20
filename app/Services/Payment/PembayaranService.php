@@ -15,6 +15,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Activitylog\Models\Activity;
 use Throwable;
@@ -133,6 +134,9 @@ class PembayaranService
     private const ATRIBUT_MILIK_SERVICE = [
         'status', 'paid_at', 'lunas_at', 'total_tagihan', 'total_dibayar', 'discount_amount', 'code_usage_counted_at', 'updated_at',
     ];
+
+    /** Memo per instans: apakah kolom id/status transaksi Midtrans (migrasi integrasi FMS) sudah ada di pembayaran_pesanan. */
+    private ?bool $kolomTransaksiAda = null;
 
     public function __construct(private TagihanResolver $resolver) {}
 
@@ -288,11 +292,9 @@ class PembayaranService
                 'sumber' => PembayaranPesanan::SUMBER_MIDTRANS,
                 'metode' => $this->metodeMidtrans($transaction),
                 'midtrans_order_id' => $midtransOrderId !== '' ? $midtransOrderId : null,
-                'midtrans_transaction_id' => $this->idTransaksiMidtrans($transaction),
-                'midtrans_transaction_status' => $this->statusTransaksiMidtrans($transaction),
                 'dibayar_at' => $dibayarAt,
                 'dicatat_oleh' => null,
-            ]);
+            ] + $this->kolomTransaksiMidtrans($transaction));
 
             $this->terapkanHitungUlang($locked);
 
@@ -1319,6 +1321,40 @@ class PembayaranService
         $metode = trim((string) ($transaction->payment_type ?? ''));
 
         return $metode === '' ? null : mb_substr($metode, 0, 30);
+    }
+
+    /**
+     * Id dan status transaksi Midtrans untuk disimpan di buku, HANYA bila kolomnya sudah ada. Kode ini dapat terpasang sebelum
+     * `php artisan migrate` dijalankan (jendela deploy, atau migrasi terlewat): menulis kolom yang belum ada membuat INSERT gagal
+     * dan SETIAP settlement Midtrans berhenti dibukukan (webhook 500), padahal integrasi FMS bawaannya mati dan tidak boleh
+     * menahan uang. Tanpa kolomnya baris tetap dicatat seperti sebelum integrasi ada; id transaksi untuk payload FMS lalu
+     * datang dari objek transaksi yang dibawa hook (FmsPayloadBuilder membacanya bila buku tidak menyimpannya).
+     *
+     * @return array<string, ?string>
+     */
+    private function kolomTransaksiMidtrans(object $transaction): array
+    {
+        $this->kolomTransaksiAda ??= $this->kolomTransaksiTersedia();
+
+        if (! $this->kolomTransaksiAda) {
+            return [];
+        }
+
+        return [
+            'midtrans_transaction_id' => $this->idTransaksiMidtrans($transaction),
+            'midtrans_transaction_status' => $this->statusTransaksiMidtrans($transaction),
+        ];
+    }
+
+    /** Kolom transaksi ada di skema? Pemeriksaan skema yang gagal dianggap "ada" (keadaan normal sesudah migrate): INSERT yang gagal tetap dilaporkan apa adanya. */
+    private function kolomTransaksiTersedia(): bool
+    {
+        try {
+            return Schema::hasColumn('pembayaran_pesanan', 'midtrans_transaction_id')
+                && Schema::hasColumn('pembayaran_pesanan', 'midtrans_transaction_status');
+        } catch (Throwable) {
+            return true;
+        }
     }
 
     /**

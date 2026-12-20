@@ -8,6 +8,7 @@ use Database\Seeders\JsonDataSeeder;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\Support\FmsFixtures;
 use Tests\Support\PembayaranFixtures as F;
 
@@ -75,4 +76,44 @@ it('JsonDataSeeder benar-benar mengosongkan outbox FMS bersama pesanan, sehingga
         ->and($baru->pembayaran_pesanan_id)->toBe(1)
         ->and($baru->percobaan)->toBe(0)
         ->and(FmsOutboxPercobaan::query()->count())->toBe(0);
+});
+
+it('kode baru terpasang tetapi migrasi kolom transaksi Midtrans belum jalan: pembayaran tetap tercatat, FMS mati tidak boleh menahan uang', function () {
+    // Jendela deploy (atau migrate yang terlewat): kolom midtrans_transaction_id/status belum ada di pembayaran_pesanan. Sebelum perbaikan
+    // catatDariMidtrans SELALU menulis kolom itu sehingga setiap settlement Midtrans gagal (galat SQL, webhook 500) walau FMS_ENABLED=false.
+    Schema::table('pembayaran_pesanan', fn ($tabel) => $tabel->dropColumn(['midtrans_transaction_id', 'midtrans_transaction_status']));
+    expect(Schema::hasColumn('pembayaran_pesanan', 'midtrans_transaction_id'))->toBeFalse();
+
+    $pesanan = F::pesanan('FULL');
+    $baris = F::layanan()->catatDariMidtrans($pesanan, FmsFixtures::transaksi($pesanan));
+
+    expect($baris)->not->toBeNull()
+        ->and($baris->wasRecentlyCreated)->toBeTrue()
+        ->and((int) $baris->nominal)->toBe(1500000)
+        ->and($pesanan->fresh()->status)->toBe('paid_full')
+        ->and((int) $pesanan->fresh()->total_dibayar)->toBe(1500000);
+});
+
+it('migrasi kolom transaksi belum jalan dan FMS menyala: uang tetap tercatat dan payload tetap dibangun dari objek transaksi', function () {
+    FmsFixtures::aktifkan();
+    Schema::table('pembayaran_pesanan', fn ($tabel) => $tabel->dropColumn(['midtrans_transaction_id', 'midtrans_transaction_status']));
+
+    $pesanan = F::pesanan('FULL', ['admin_fee' => 4440, 'nama' => 'Budi Santoso', 'email' => 'budi@example.com']);
+    $transaksi = FmsFixtures::transaksi($pesanan);
+    $baris = F::layanan()->catatDariMidtrans($pesanan, $transaksi);
+
+    $outbox = FmsOutbox::query()->where('pembayaran_pesanan_id', $baris->id)->sole();
+
+    // Id transaksi tidak tersimpan di buku (kolomnya belum ada), tetapi hook menerima objek transaksi sehingga payload tetap utuh.
+    expect($outbox->status_sinkron)->toBe('PENDING')
+        ->and($outbox->payload)->toContain('"transactionId":"'.$transaksi->transaction_id.'"');
+});
+
+it('kolom transaksi Midtrans yang sudah ada tetap terisi (perilaku normal tidak berubah)', function () {
+    $pesanan = F::pesanan('FULL');
+    $transaksi = FmsFixtures::transaksi($pesanan);
+    $baris = F::layanan()->catatDariMidtrans($pesanan, $transaksi);
+
+    expect($baris->fresh()->midtrans_transaction_id)->toBe($transaksi->transaction_id)
+        ->and($baris->fresh()->midtrans_transaction_status)->toBe('settlement');
 });

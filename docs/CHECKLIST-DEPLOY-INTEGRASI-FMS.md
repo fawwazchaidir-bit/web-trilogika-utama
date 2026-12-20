@@ -136,7 +136,11 @@ Wewenang diperiksa di route, Form Request, dan layanan `FmsPenanganan` (tiga lap
 - **Memperbaiki email yang tidak sah (D4):** (1) super-admin memakai "Perbaiki email peserta"; (2) bila yang macet pengiriman ke FMS
   pilih "Bangun ulang & kirim", bila yang macet email ke peserta pilih "Kirim ulang email". Email lama dan baru tercatat di Log Aktivitas.
 - Jendela sebelum `migrate`: bila kode baru terpasang tetapi tabel `fms_outbox` belum ada, halaman admin tetap terbuka (kolom, menu,
-  dan badge FMS disembunyikan). **Tetap jalankan `migrate` sebelum menyalakan fitur.**
+  dan badge FMS disembunyikan), dan pencatatan pembayaran Midtrans tetap berjalan: kolom id/status transaksi Midtrans di
+  `pembayaran_pesanan` hanya ditulis bila sudah ada, dan kegagalan outbox tidak pernah menahan uang. Namun id transaksi dari
+  pembayaran yang dicatat selama jendela itu tidak tersimpan di buku (payload FMS tetap utuh karena hook membacanya dari objek
+  transaksi), dan `fms:prune` harian gagal sampai tabelnya ada. **Jalankan `migrate` segera sesudah kode terpasang (urutan
+  wajib repositori ini: migrate sebelum kode baru aktif), dan selalu sebelum menyalakan fitur.**
 
 ### Log Aktivitas (5 event baru)
 
