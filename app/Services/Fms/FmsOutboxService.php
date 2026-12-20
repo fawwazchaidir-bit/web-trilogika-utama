@@ -1,0 +1,139 @@
+<?php
+
+namespace App\Services\Fms;
+
+use App\Models\FmsOutbox;
+use App\Models\PembayaranPesanan;
+use App\Models\PesanProgram;
+use App\Services\Payment\MidtransPaymentService;
+use App\Support\AuditLog;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Menulis baris outbox FMS. Satu-satunya efek integrasi FMS pada jalur uang: satu INSERT dalam transaksi yang SAMA
+ * dengan baris buku pembayaran (dipanggil PembayaranService::catatDariMidtrans setelah hitung ulang dan log, sebelum
+ * salin). Sengaja bukan DB::afterCommit: INSERT di dalam transaksi tidak punya celah crash antara commit dan callback,
+ * dan tidak ada efek samping luar yang perlu menunggu commit karena pengiriman ke FMS dan email dikerjakan command
+ * terjadwal. Tidak ada HTTP, email, atau antrean di sini.
+ *
+ * PRINSIP: hook ini TIDAK PERNAH menahan atau menggagalkan pencatatan uang.
+ *  - Fitur mati (FmsKonfigurasi::aktif() false: FMS_ENABLED=false, kredensial atau go-live kosong) = kembali seketika,
+ *    nol query, nol perubahan perilaku.
+ *  - Penulisan outbox berjalan di dalam savepoint (DB::transaction bersarang): bila gagal, hanya outbox yang dibatalkan,
+ *    ledger tetap tersimpan. Kegagalan biasa (tabel belum ada karena migrasi belum jalan, kolom, kunci unik, galat
+ *    program) dilaporkan lalu ditelan; baris yang terlewat dibuat kemudian oleh fms:cocokkan-outbox.
+ *  - Satu-satunya yang dilempar ulang: kegagalan yang berarti server sudah membatalkan atau memutus transaksi bisnis
+ *    (deadlock, koneksi putus), sama dengan AuditLog::tahanGagal, supaya Laravel membatalkannya dengan bersih.
+ *  - Laporan kegagalan HANYA memuat uuid pesanan, id baris buku, kelas galat, dan SQLSTATE. Tidak memuat pesan galat:
+ *    pesan QueryException menyertakan nilai bind (payload dengan nama dan email peserta).
+ *
+ * Idempotensi: hanya cabang "baris buku BARU dibuat" yang memanggil hook ini (cabang baris lama tidak). Selain itu
+ * pembayaran_pesanan_id dan event_id UNIQUE di database, dan baris yang sudah ada diperiksa lebih dulu.
+ */
+final class FmsOutboxService
+{
+    public function __construct(private FmsKonfigurasi $konfigurasi, private FmsPayloadBuilder $builder) {}
+
+    /**
+     * Pintu masuk dari PembayaranService. Tidak melempar kecuali kegagalan yang mematikan transaksi (lihat kelas).
+     * Seluruh isinya, termasuk membuat service dari container, berada di dalam try.
+     *
+     * @param  PesanProgram  $locked  pesanan yang sedang dikunci transaksi pencatatan
+     * @param  PembayaranPesanan  $pembayaran  baris buku yang BARU dibuat
+     * @param  object  $transaksi  objek transaksi Midtrans (transaction_id, transaction_status, payment_type)
+     */
+    public static function catatAman(PesanProgram $locked, PembayaranPesanan $pembayaran, object $transaksi): ?FmsOutbox
+    {
+        try {
+            $service = app(self::class);
+
+            // Saklar dan syarat go-live diperiksa lebih dulu tanpa menyentuh database: fitur mati = nol query.
+            if (! $service->konfigurasi->aktif() || ! $service->layak($locked, $pembayaran)) {
+                return null;
+            }
+
+            // Savepoint: kegagalan menulis outbox membatalkan outbox saja, tidak ledger di transaksi terluar.
+            return DB::transaction(fn () => $service->buatBaris($locked, $pembayaran, $transaksi));
+        } catch (Throwable $e) {
+            if (AuditLog::mematikanTransaksi($e)) {
+                throw $e;
+            }
+
+            self::laporkanGagal($e, $locked, $pembayaran);
+
+            return null;
+        }
+    }
+
+    /**
+     * Apakah pembayaran ini harus dilaporkan ke FMS? Hanya uang Midtrans yang sungguhan: sumber midtrans, jenis dp atau
+     * penuh, belum di-void, bukan pesanan gratis/manual (tanpa transaksi Midtrans) dan bukan inputan admin, dan dibayar
+     * pada atau sesudah 00:00 WIB tanggal go-live. Pelunasan manual, refund, migrasi, dan data lama tidak pernah lolos
+     * (fase 2 di kontrak). Tidak menyentuh database.
+     */
+    public function layak(PesanProgram $pesanan, PembayaranPesanan $pembayaran): bool
+    {
+        return $pembayaran->sumber === PembayaranPesanan::SUMBER_MIDTRANS
+            && in_array($pembayaran->jenis, [PembayaranPesanan::JENIS_DP, PembayaranPesanan::JENIS_PENUH], true)
+            && ! $pembayaran->isVoid()
+            && ! MidtransPaymentService::tanpaMidtrans($pesanan)
+            && ! $pesanan->diinputAdmin()
+            && $pembayaran->dibayar_at !== null
+            && $this->konfigurasi->sesudahGoLive($pembayaran->dibayar_at);
+    }
+
+    /**
+     * Bangun payload lalu simpan baris outbox. Idempoten: baris yang sudah ada untuk pembayaran ini dikembalikan apa
+     * adanya (tidak ditimpa). Payload tak lolos validasi menjadi baris NEEDS_ADMIN tanpa payload (tidak akan dikirim).
+     * Dipakai juga oleh pencocokan celah (fms:cocokkan-outbox) untuk baris yang terlewat.
+     */
+    public function buatBaris(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null): FmsOutbox
+    {
+        $ada = FmsOutbox::query()->where('pembayaran_pesanan_id', $pembayaran->getKey())->first();
+
+        if ($ada !== null) {
+            return $ada;
+        }
+
+        $hasil = $this->builder->bangun($pesanan, $pembayaran, $transaksi);
+        $siap = $hasil->siapKirim();
+
+        $baris = new FmsOutbox;
+        $baris->forceFill([
+            'pesan_program_id' => $pesanan->getKey(),
+            'pembayaran_pesanan_id' => $pembayaran->getKey(),
+            // Dipotong ke lebar kolom: id transaksi yang aneh (baris NEEDS_ADMIN) tidak boleh membuat INSERT gagal di MySQL strict.
+            'event_id' => mb_substr($hasil->eventId, 0, 200),
+            'order_uuid' => mb_substr($hasil->orderUuid, 0, 36),
+            'payload' => $hasil->json,
+            'payload_sha256' => $hasil->sha256(),
+            'status_sinkron' => $hasil->statusAwal(),
+            'alasan' => $hasil->alasan,
+            'pesan_terakhir' => $hasil->pesan,
+            'percobaan' => 0,
+            'resend_seq' => 1,
+            'idempotency_key' => mb_substr(FmsOutbox::kunciIdempotensi($hasil->eventId), 0, 128),
+            'next_attempt_at' => $siap ? now() : null,
+        ])->save();
+
+        return $baris;
+    }
+
+    /** Catat kegagalan hook tanpa data pribadi (lihat docblock kelas). Pelaporan yang ikut gagal tidak boleh melempar. */
+    private static function laporkanGagal(Throwable $e, PesanProgram $pesanan, PembayaranPesanan $pembayaran): void
+    {
+        try {
+            Log::error('FMS: baris outbox gagal ditulis; pembayaran tetap tercatat. fms:cocokkan-outbox akan membuat baris yang terlewat.', [
+                'order_uuid' => (string) $pesanan->uuid,
+                'pembayaran_id' => $pembayaran->getKey(),
+                'exception' => $e::class,
+                'sqlstate' => $e instanceof QueryException ? ($e->errorInfo[0] ?? null) : null,
+            ]);
+        } catch (Throwable) {
+            // Tidak ada lagi tempat melapor; pencatatan uang tetap harus lanjut.
+        }
+    }
+}

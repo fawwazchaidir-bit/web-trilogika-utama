@@ -6,6 +6,7 @@ use App\Exceptions\PembayaranDitolak;
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\User;
+use App\Services\Fms\FmsOutboxService;
 use App\Support\AuditLog;
 use App\Support\DashboardMetrics;
 use Closure;
@@ -238,6 +239,10 @@ class PembayaranService
      *
      * Mengembalikan baris pembayaran (baris lama bila sudah ada; periksa isVoid() bila baris itu pernah di-void), atau
      * null bila harga 0 sehingga tidak ada nominal untuk dicatat (kasus lama: lunas hanya karena biaya layanan).
+     *
+     * Integrasi FMS: bila fitur menyala (FmsKonfigurasi::aktif()) dan pembayaran layak dilaporkan, SATU baris outbox
+     * (fms_outbox) ditulis di transaksi yang sama dengan baris buku (FmsOutboxService::catatAman). Hanya cabang baris
+     * BARU yang menulisnya; kegagalannya tidak pernah menahan pencatatan uang; tidak ada HTTP atau email di sini.
      */
     public function catatDariMidtrans(PesanProgram $pesanan, object $transaction): ?PembayaranPesanan
     {
@@ -296,6 +301,12 @@ class PembayaranService
                 $pembayaran,
                 $this->rincianLog($locked, $pembayaran) + ['status_sebelumnya' => $statusSebelumnya],
             );
+
+            // Outbox integrasi FMS: satu INSERT dalam transaksi yang sama dengan baris buku ini (hanya cabang baris BARU;
+            // cabang idempoten di atas tidak sampai sini). Hook ini tidak pernah menahan atau menggagalkan pencatatan
+            // uang (kegagalannya ditelan dan dipulihkan fms:cocokkan-outbox), dan TIDAK ada HTTP/email di jalur webhook.
+            // Fitur mati secara bawaan: tanpa FMS_ENABLED dan go-live, baris berikut kembali seketika tanpa query.
+            FmsOutboxService::catatAman($locked, $pembayaran, $transaction);
 
             $this->salin($locked, $pesanan);
 
