@@ -1,0 +1,201 @@
+<?php
+
+use App\Providers\AppServiceProvider;
+use App\Services\Fms\FmsKonfigurasi;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Konfigurasi integrasi FMS: mati secara bawaan, menyala hanya bila semua syarat lengkap, dan tidak pernah mematikan
+ * situs bila kredensial kosong. Tidak ada jaringan nyata.
+ */
+const FMS_KEY_ID_UJI = 'fmsk_0123456789abcdef0123';
+
+/** Konfigurasi lengkap yang sah; $ubah menimpa sebagian. */
+function fmsKonfigurasiLengkap(array $ubah = []): void
+{
+    config(['fms' => array_replace(config('fms'), [
+        'enabled' => true,
+        'base_url' => 'https://keuangan.example.id',
+        'key_id' => FMS_KEY_ID_UJI,
+        'secret' => 'fmss_rahasia-uji-jangan-bocor',
+        'go_live_date' => '2027-01-01',
+    ], $ubah)]);
+}
+
+beforeEach(function () {
+    Cache::flush();
+});
+
+it('mati secara bawaan: .env.example memuat FMS_ENABLED=false dan semua kredensial kosong', function () {
+    $env = [];
+    foreach (file(base_path('.env.example'), FILE_IGNORE_NEW_LINES) as $baris) {
+        if (preg_match('/^(FMS_[A-Z_]+)=(.*)$/', $baris, $m)) {
+            $env[$m[1]] = trim($m[2], " \"'");
+        }
+    }
+
+    expect($env['FMS_ENABLED'])->toBe('false')
+        ->and($env['FMS_EMAIL_ENABLED'])->toBe('false')
+        ->and($env['FMS_BASE_URL'])->toBe('')
+        ->and($env['FMS_KEY_ID'])->toBe('')
+        ->and($env['FMS_SECRET'])->toBe('')
+        ->and($env['FMS_GO_LIVE_DATE'])->toBe('')
+        ->and($env['FMS_RETRY_HARI'])->toBe('7');
+});
+
+it('config bawaan: fitur dan email mati, tanpa kredensial, batas waktu sesuai kontrak', function () {
+    $fms = require base_path('config/fms.php');
+
+    expect($fms['enabled'])->toBeFalse()
+        ->and($fms['email_enabled'])->toBeFalse()
+        ->and($fms['base_url'])->toBeNull()
+        ->and($fms['key_id'])->toBeNull()
+        ->and($fms['secret'])->toBeNull()
+        ->and($fms['go_live_date'])->toBeNull()
+        ->and($fms['connect_timeout'])->toBe(5)
+        ->and($fms['timeout'])->toBe(15)
+        ->and($fms['pdf_timeout'])->toBe(30)
+        ->and($fms['batch'])->toBe(25)
+        ->and($fms['email_batch'])->toBe(10)
+        ->and($fms['retry_hari'])->toBe(7)
+        ->and($fms['percobaan_retensi_hari'])->toBe(90)
+        ->and($fms['payload_retensi_hari'])->toBe(365);
+});
+
+it('tidak aktif dan tidak berisik pada bawaan (sakelar mati)', function () {
+    Log::spy();
+
+    expect(app(FmsKonfigurasi::class)->aktif())->toBeFalse();
+
+    Log::shouldNotHaveReceived('warning');
+});
+
+it('aktif hanya bila sakelar menyala dan seluruh konfigurasi lengkap', function () {
+    fmsKonfigurasiLengkap();
+
+    expect(app(FmsKonfigurasi::class)->aktif())->toBeTrue()
+        ->and(app(FmsKonfigurasi::class)->kekurangan())->toBe([]);
+});
+
+it('sakelar mati mematikan fitur walau konfigurasi lengkap', function () {
+    fmsKonfigurasiLengkap(['enabled' => false]);
+
+    expect(app(FmsKonfigurasi::class)->aktif())->toBeFalse();
+});
+
+it('setiap kekurangan konfigurasi mematikan fitur dan disebut namanya', function (array $ubah, string $kunciEnv) {
+    fmsKonfigurasiLengkap($ubah);
+
+    expect(app(FmsKonfigurasi::class)->aktif())->toBeFalse()
+        ->and(app(FmsKonfigurasi::class)->kekurangan())->toBe([$kunciEnv]);
+})->with([
+    'base_url kosong' => [['base_url' => ''], 'FMS_BASE_URL'],
+    'base_url berpath' => [['base_url' => 'https://keuangan.example.id/prefiks'], 'FMS_BASE_URL'],
+    'key_id kosong' => [['key_id' => ''], 'FMS_KEY_ID'],
+    'key_id bukan bentuk FMS' => [['key_id' => 'kunci-sembarang'], 'FMS_KEY_ID'],
+    'secret kosong' => [['secret' => ''], 'FMS_SECRET'],
+    'secret hanya spasi' => [['secret' => '   '], 'FMS_SECRET'],
+    'go-live kosong' => [['go_live_date' => ''], 'FMS_GO_LIVE_DATE'],
+    'go-live bukan tanggal' => [['go_live_date' => 'besok'], 'FMS_GO_LIVE_DATE'],
+    'go-live tanggal tidak ada' => [['go_live_date' => '2027-02-31'], 'FMS_GO_LIVE_DATE'],
+    'go-live format lain' => [['go_live_date' => '01-01-2027'], 'FMS_GO_LIVE_DATE'],
+]);
+
+it('kredensial kosong saat sakelar menyala: fitur mati dan SATU warning log berisi nama kunci tanpa nilai', function () {
+    Log::spy();
+    fmsKonfigurasiLengkap(['key_id' => '', 'secret' => '', 'go_live_date' => '']);
+
+    $konfigurasi = app(FmsKonfigurasi::class);
+    $konfigurasi->aktif();
+    $konfigurasi->aktif();
+    $konfigurasi->aktif();
+
+    Log::shouldHaveReceived('warning')->once()->withArgs(function (string $pesan, array $konteks) {
+        return str_contains($pesan, 'FMS')
+            && $konteks === ['perlu_diperbaiki' => ['FMS_KEY_ID', 'FMS_SECRET', 'FMS_GO_LIVE_DATE']];
+    });
+});
+
+it('warning konfigurasi tidak pernah memuat nilai rahasia atau url', function () {
+    Log::spy();
+    fmsKonfigurasiLengkap(['go_live_date' => '']);
+
+    app(FmsKonfigurasi::class)->aktif();
+
+    Log::shouldHaveReceived('warning')->once()->withArgs(function (string $pesan, array $konteks) {
+        $teks = $pesan.json_encode($konteks);
+
+        return ! str_contains($teks, 'fmss_rahasia-uji-jangan-bocor')
+            && ! str_contains($teks, FMS_KEY_ID_UJI)
+            && ! str_contains($teks, 'keuangan.example.id');
+    });
+});
+
+it('base_url dinormalkan menjadi origin tanpa garis miring akhir; path, query, userinfo, dan skema lain ditolak', function (string $nilai, ?string $diharapkan) {
+    fmsKonfigurasiLengkap(['base_url' => $nilai]);
+
+    expect(app(FmsKonfigurasi::class)->baseUrl())->toBe($diharapkan);
+})->with([
+    'origin biasa' => ['https://keuangan.example.id', 'https://keuangan.example.id'],
+    'garis miring akhir' => ['https://keuangan.example.id/', 'https://keuangan.example.id'],
+    'huruf besar dan spasi' => ['  HTTPS://Keuangan.Example.ID  ', 'https://keuangan.example.id'],
+    'dengan port' => ['https://keuangan.example.id:8443', 'https://keuangan.example.id:8443'],
+    'http di non-produksi' => ['http://localhost:3000', 'http://localhost:3000'],
+    'ada path' => ['https://keuangan.example.id/api', null],
+    'ada query' => ['https://keuangan.example.id?x=1', null],
+    'ada fragmen' => ['https://keuangan.example.id#a', null],
+    'ada userinfo' => ['https://admin:sandi@keuangan.example.id', null],
+    'skema ftp' => ['ftp://keuangan.example.id', null],
+    'tanpa skema' => ['keuangan.example.id', null],
+    'kosong' => ['', null],
+]);
+
+it('di produksi hanya https yang diterima sebagai base_url', function () {
+    $semula = app()->environment();
+    app()->detectEnvironment(fn () => 'production');
+
+    try {
+        fmsKonfigurasiLengkap(['base_url' => 'http://keuangan.example.id']);
+        expect(app(FmsKonfigurasi::class)->baseUrl())->toBeNull();
+
+        fmsKonfigurasiLengkap(['base_url' => 'https://keuangan.example.id']);
+        expect(app(FmsKonfigurasi::class)->baseUrl())->toBe('https://keuangan.example.id');
+    } finally {
+        app()->detectEnvironment(fn () => $semula);
+    }
+});
+
+it('go-live adalah awal tanggal WIB dan menjadi batas pelaporan yang inklusif', function () {
+    fmsKonfigurasiLengkap(['go_live_date' => '2027-01-01']);
+    $konfigurasi = app(FmsKonfigurasi::class);
+
+    expect($konfigurasi->goLive()->toIso8601String())->toBe('2027-01-01T00:00:00+07:00')
+        ->and($konfigurasi->sesudahGoLive(Carbon::parse('2026-12-31 23:59:59', 'Asia/Jakarta')))->toBeFalse()
+        ->and($konfigurasi->sesudahGoLive(Carbon::parse('2027-01-01 00:00:00', 'Asia/Jakarta')))->toBeTrue()
+        ->and($konfigurasi->sesudahGoLive(Carbon::parse('2027-01-01 00:00:01', 'Asia/Jakarta')))->toBeTrue()
+        // 17:00 UTC tanggal 31 Desember = 00:00 WIB tanggal 1 Januari: zona waktu pembanding tidak memengaruhi hasil.
+        ->and($konfigurasi->sesudahGoLive(Carbon::parse('2026-12-31 16:59:59', 'UTC')))->toBeFalse()
+        ->and($konfigurasi->sesudahGoLive(Carbon::parse('2026-12-31 17:00:00', 'UTC')))->toBeTrue();
+});
+
+it('tanpa go-live tidak ada pembayaran yang masuk masa pelaporan', function () {
+    fmsKonfigurasiLengkap(['go_live_date' => '']);
+
+    expect(app(FmsKonfigurasi::class)->goLive())->toBeNull()
+        ->and(app(FmsKonfigurasi::class)->sesudahGoLive(Carbon::now()))->toBeFalse();
+});
+
+it('batas waktu tidak pernah kurang dari satu detik', function () {
+    config(['fms.timeout' => 0, 'fms.connect_timeout' => -3, 'fms.pdf_timeout' => 0]);
+    $konfigurasi = app(FmsKonfigurasi::class);
+
+    expect($konfigurasi->timeout())->toBe(1)
+        ->and($konfigurasi->connectTimeout())->toBe(1)
+        ->and($konfigurasi->pdfTimeout())->toBe(1);
+});
+
+it('konfigurasi FMS tidak menjadi rahasia wajib produksi (kredensial kosong tidak mematikan situs)', function () {
+    expect(AppServiceProvider::REQUIRED_PRODUCTION_CONFIG)->toBe(['midtrans.server_key']);
+});

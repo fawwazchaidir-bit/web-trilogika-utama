@@ -1,0 +1,70 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Integrasi FMS (sistem keuangan): pembayaran peserta -> invoice otomatis
+|--------------------------------------------------------------------------
+| Kontrak: docs/INTEGRASI-WEB-UTAMA.md di repositori FMS (v1.1). Web melaporkan SETIAP pembayaran Midtrans yang sudah
+| terverifikasi (DP atau penuh) lewat outbox (tabel fms_outbox); pengiriman ke FMS dikerjakan command terjadwal, tidak
+| pernah di jalur webhook/callback Midtrans.
+|
+| FITUR MATI SECARA BAWAAN. Syarat menyala (FmsKonfigurasi::aktif()): enabled = true, base_url berupa origin sah,
+| key_id dan secret terisi, DAN go_live_date terisi. Kekurangan salah satunya = fitur mati (situs, webhook, dan
+| pembayaran berjalan seperti biasa) dan satu warning log per jam yang hanya menyebut NAMA kuncinya, tidak nilainya.
+| Konfigurasi FMS sengaja TIDAK masuk AppServiceProvider::REQUIRED_PRODUCTION_CONFIG: kredensial kosong tidak boleh
+| mematikan situs.
+|
+| env() hanya dibaca di berkas ini. Setelah mengubah .env di server, jalankan: php artisan config:cache
+|
+| - enabled        : sakelar utama FMS_ENABLED (bawaan false).
+| - base_url       : ORIGIN FMS tanpa path (https://keuangan.contoh.id). Path/prefiks proxy merusak tanda tangan
+|                    (path ikut ditandatangani), jadi base_url berpath ditolak. Produksi wajib https.
+| - key_id/secret  : kredensial HMAC (X-FMS-Key / rahasia penanda tangan). TANPA default; rahasia tidak pernah masuk
+|                    log, halaman admin, maupun Activity Log.
+| - go_live_date   : tanggal (YYYY-MM-DD, zona Asia/Jakarta) mulai pembayaran dilaporkan; harus SAMA dengan tanggal
+|                    go-live pada kredensial di FMS (selisih = pesanan ditolak BEFORE_GO_LIVE atau tidak pernah
+|                    dikirim). Kosong atau tidak sah = hook mati. Pembayaran sebelum 00:00 WIB tanggal ini tidak
+|                    pernah dilaporkan.
+| - timeout/connect_timeout/pdf_timeout : detik. PDF memakai batas lebih longgar (respons base64 beberapa ratus KB).
+| - batch          : jumlah maksimum baris outbox yang dikirim per putaran command.
+| - anggaran_detik : batas waktu satu putaran command, supaya schedule:run tidak tertahan tugas lain.
+| - retry_hari     : lama retry otomatis (hari) sejak baris dibuat; selaras retensi kunci idempotensi FMS (7 hari).
+| - email_enabled  : sakelar pengiriman email invoice/kwitansi ke peserta (bawaan false: templat email harus
+|                    disetujui pemilik sebelum dinyalakan).
+| - email_batch    : jumlah maksimum email per putaran command.
+| - percobaan_retensi_hari / payload_retensi_hari : retensi riwayat percobaan dan payload beku (data pribadi peserta).
+*/
+
+return [
+
+    'enabled' => filter_var(env('FMS_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+
+    'base_url' => env('FMS_BASE_URL'),
+
+    'key_id' => env('FMS_KEY_ID'),
+
+    'secret' => env('FMS_SECRET'),
+
+    'go_live_date' => env('FMS_GO_LIVE_DATE'),
+
+    'timeout' => (int) env('FMS_TIMEOUT', 15),
+
+    'connect_timeout' => (int) env('FMS_CONNECT_TIMEOUT', 5),
+
+    'pdf_timeout' => (int) env('FMS_PDF_TIMEOUT', 30),
+
+    'batch' => (int) env('FMS_BATCH', 25),
+
+    'anggaran_detik' => (int) env('FMS_ANGGARAN_DETIK', 40),
+
+    'retry_hari' => (int) env('FMS_RETRY_HARI', 7),
+
+    'email_enabled' => filter_var(env('FMS_EMAIL_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+
+    'email_batch' => (int) env('FMS_EMAIL_BATCH', 10),
+
+    'percobaan_retensi_hari' => (int) env('FMS_PERCOBAAN_RETENSI_HARI', 90),
+
+    'payload_retensi_hari' => (int) env('FMS_PAYLOAD_RETENSI_HARI', 365),
+
+];
