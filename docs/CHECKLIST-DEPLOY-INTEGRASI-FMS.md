@@ -98,6 +98,9 @@ sehingga nama seperti `[Klik](https://...)` tidak menjadi tautan di email resmi.
 3. Uji ke alamat sendiri di staging: buat pembayaran uji, tunggu invoice tercatat, nyalakan `FMS_EMAIL_ENABLED=true`, jalankan
    `php artisan config:clear` (atau `config:cache`), tunggu satu menit, periksa email, lampiran PDF, dan tampilan di ponsel.
 4. Pastikan `MAIL_MAILER`, `MAIL_HOST`, dan `MAIL_FROM_ADDRESS` produksi terisi (bawaan `.env.example` adalah contoh).
+5. Pastikan `APP_URL` berisi alamat publik situs (https). Email dikirim dari command terjadwal (tanpa permintaan web), jadi alamat logo di
+   header email diambil dari `APP_URL`; bila masih `http://localhost`, logo tidak tampil di email peserta.
+6. Setelah mengubah `.env`: `php artisan config:cache`.
 
 Persetujuan teks email: **belum** (tanggal: ____ , oleh: ____ ).
 

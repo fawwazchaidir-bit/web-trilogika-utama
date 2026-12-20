@@ -36,8 +36,10 @@ class InvoicePesertaMail extends Mailable
     {
         $balasan = trim((string) config('contact.email'));
 
+        // CONTACT_EMAIL yang salah tulis tidak boleh menggagalkan email peserta (atau, lebih buruk, terbaca sebagai alamat
+        // peserta yang ditolak): tanpa Reply-To yang sah, email tetap terkirim tanpa header itu.
         return new Envelope(
-            replyTo: $balasan !== '' ? [new Address($balasan, (string) config('app.name'))] : [],
+            replyTo: filter_var($balasan, FILTER_VALIDATE_EMAIL) !== false ? [new Address($balasan, (string) config('app.name'))] : [],
             subject: $this->isi->subjek(),
         );
     }

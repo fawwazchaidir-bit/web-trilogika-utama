@@ -318,6 +318,21 @@ it('batas --limit: hanya sebanyak itu per putaran, sisanya putaran berikutnya', 
     Mail::assertSent(InvoicePesertaMail::class, 3);
 });
 
+it('CONTACT_EMAIL yang salah tulis tidak menggagalkan email peserta: terkirim tanpa Reply-To, bukan dikira alamat peserta yang ditolak', function () {
+    $baris = FX::outboxTerkirim('FULL');
+    emMailAsli();
+    config(['mail.default' => 'array', 'contact.email' => 'bukan-alamat-email']);
+    FX::palsukan([FX::pdf()]);
+
+    emKirim();
+
+    $pesan = app('mail.manager')->mailer('array')->getSymfonyTransport()->messages();
+    expect($pesan)->toHaveCount(1)
+        ->and($pesan[0]->getOriginalMessage()->getReplyTo())->toBe([])
+        ->and($pesan[0]->getOriginalMessage()->getTo()[0]->getAddress())->toBe('budi@example.com')
+        ->and(emSegar($baris)->status_email)->toBe(FmsOutbox::SENT);
+});
+
 it('alamat tujuan = email pesanan SAAT INI (yang sudah diperbaiki admin), bukan email pada payload beku', function () {
     $baris = FX::outboxTerkirim('FULL');
     DB::table('pesan_programs')->where('id', $baris->pesan_program_id)->update(['email' => '  Peserta.Baru@Example.com ']);
