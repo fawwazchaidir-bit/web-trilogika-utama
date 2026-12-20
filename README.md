@@ -168,6 +168,7 @@ CI (GitHub Actions, `.github/workflows/tests.yml`) menjalankan seluruh test dan 
 | [`docs/TUGAS-DEVELOPER.md`](docs/TUGAS-DEVELOPER.md) | Rencana tugas per fase beserta status, aturan kerja, dan checklist deploy |
 | [`docs/CHECKLIST-TIM.md`](docs/CHECKLIST-TIM.md) | Langkah deploy dan uji manual untuk tim |
 | [`docs/LMS-WEBHOOK-HMAC.md`](docs/LMS-WEBHOOK-HMAC.md) | Kontrak webhook LMS dan contoh kode pengirim |
+| [`docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md`](docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md) | Integrasi FMS (invoice otomatis): teks email peserta (draf, perlu persetujuan), UI admin, hak akses, keputusan D1 sampai D15, pertanyaan hosting |
 | [`docs/meta-pixel-guide.md`](docs/meta-pixel-guide.md), [`docs/meta-pixel-quickref.md`](docs/meta-pixel-quickref.md) | Panduan Meta Pixel |
 
 ## Aturan kerja singkat
