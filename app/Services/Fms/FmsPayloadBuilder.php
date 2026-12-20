@@ -132,9 +132,9 @@ final class FmsPayloadBuilder
             return $gagal(FmsPayloadHasil::NAMA_TIDAK_VALID, 'Nama peserta kurang dari 2 karakter. Perbaiki data peserta lalu bangun ulang.');
         }
 
-        $email = mb_strtolower(trim($this->bersihkan((string) $pesanan->email)));
+        $email = self::normalkanEmail((string) $pesanan->email);
 
-        if (mb_strlen($email) > self::MAKS_EMAIL || preg_match(self::POLA_EMAIL, $email) !== 1) {
+        if ($email === null) {
             return $gagal(FmsPayloadHasil::EMAIL_TIDAK_VALID, 'Email peserta tidak memenuhi aturan FMS (format tidak sah atau lebih dari 200 karakter). Perbaiki email peserta lalu bangun ulang.');
         }
 
@@ -216,6 +216,22 @@ final class FmsPayloadBuilder
         }
 
         return FmsPayloadHasil::siap($eventId, $orderUuid, $json);
+    }
+
+    /**
+     * Email dalam bentuk yang diterima FMS: dirapikan (spasi, huruf kecil, karakter kontrol dibuang) dan lolos aturan email
+     * FMS (maksimal 200 karakter). Null bila tidak sah. Dipakai juga pengirim email peserta dan form "Perbaiki email
+     * peserta", supaya satu aturan menentukan alamat mana yang dianggap sah di seluruh integrasi.
+     */
+    public static function normalkanEmail(string $email): ?string
+    {
+        $email = mb_strtolower(trim(str_replace("\0", '', mb_scrub($email))));
+
+        if ($email === '' || mb_strlen($email) > self::MAKS_EMAIL || preg_match(self::POLA_EMAIL, $email) !== 1) {
+            return null;
+        }
+
+        return $email;
     }
 
     /** Nama peserta: satu baris, dipotong 150 karakter (aturan FMS memeriksa panjang SEBELUM spasi dilipat, jadi lipat dulu lalu potong). */

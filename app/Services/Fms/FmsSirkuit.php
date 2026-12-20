@@ -33,6 +33,21 @@ final class FmsSirkuit
     /** Kegagalan koneksi yang terpisah lebih dari ini (menit) tidak dianggap beruntun. */
     private const JENDELA_KONEKSI_MENIT = 10;
 
+    /**
+     * Sebab sirkuit dari sebuah respons, atau null bila respons itu bukan masalah tingkat sistem: 401/403 (kunci, tanda
+     * tangan, jam, nonce, IP, izin), 429 (batas laju), 503 (FMS mati atau integrasinya dimatikan). Dipakai semua pemanggil
+     * FMS selain POST (pemeriksa status dan pengirim email mengambil PDF); POST punya tabel sendiri di FmsKlasifikasi.
+     */
+    public static function sebabDariRespons(FmsResponse $respons): ?string
+    {
+        return match (true) {
+            $respons->status === 401, $respons->status === 403 => FmsAlasan::bersihkanKode($respons->reason) ?? FmsAlasan::bersihkanKode($respons->code) ?? 'AUTH_FAILED',
+            $respons->status === 429 => 'RATE_LIMITED',
+            $respons->status === 503 => FmsAlasan::bersihkanKode($respons->code) ?? 'LAYANAN_TIDAK_TERSEDIA',
+            default => null,
+        };
+    }
+
     /** Kapan sirkuit terbuka kembali ditutup, atau null bila sedang tertutup. */
     public function sampai(): ?CarbonImmutable
     {

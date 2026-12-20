@@ -3,6 +3,9 @@
 namespace App\Services\Fms;
 
 use App\Models\FmsOutbox;
+use App\Models\FmsOutboxPercobaan;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Penulisan bersyarat ke tabel fms_outbox yang dipakai bersama oleh pengirim, pemeriksa status, dan layanan kirim ulang.
@@ -62,6 +65,46 @@ final class FmsOutboxPenulis
             'status_email' => $statusEmail,
             'email_next_attempt_at' => $emailJatuhTempo,
         ]);
+    }
+
+    /**
+     * Klaim atomik satu baris untuk pengiriman EMAIL (compare-and-swap, sama dengan klaim sinkron di FmsPengirimOutbox):
+     * status_email menjadi SENDING dengan lease, email_percobaan + 1. true hanya bila pemanggil menang. Syarat jatuh tempo
+     * (FmsOutbox::scopeEmailJatuhTempo) ikut di dalam UPDATE, jadi dua command yang berpapasan tidak pernah mengirim email
+     * yang sama dan baris yang emailnya sudah terkirim (email_sent_at terisi) tidak pernah diklaim lagi.
+     */
+    public function klaimEmail(int $id, CarbonInterface $sekarang, int $leaseMenit): bool
+    {
+        return FmsOutbox::query()
+            ->whereKey($id)
+            ->emailJatuhTempo($sekarang)
+            ->update([
+                'status_email' => FmsOutbox::SENDING,
+                'email_locked_until' => $sekarang->copy()->addMinutes($leaseMenit),
+                'email_percobaan' => DB::raw('email_percobaan + 1'),
+            ]) === 1;
+    }
+
+    /**
+     * Tambah satu baris riwayat (tabel fms_outbox_percobaan) untuk tahap email atau pengambilan PDF. Hanya metadata: tipe,
+     * status HTTP, kode dan alasan FMS yang sudah dibersihkan, X-Request-Id, durasi, ringkasan pendek. Tidak pernah badan,
+     * header, alamat email, atau data pribadi. $oleh = id pengguna yang menekan tombol (null = command terjadwal).
+     */
+    public function catatRiwayat(FmsOutbox $baris, string $tipe, ?FmsResponse $respons, string $ringkasan, ?int $oleh = null): void
+    {
+        $catatan = new FmsOutboxPercobaan;
+        $catatan->forceFill([
+            'fms_outbox_id' => $baris->getKey(),
+            'tipe' => $tipe,
+            'idempotency_key' => null,
+            'http_status' => $respons?->status,
+            'kode' => FmsAlasan::bersihkanKode($respons?->code),
+            'reason' => FmsAlasan::bersihkanKode($respons?->reason),
+            'fms_request_id' => $respons?->requestId,
+            'durasi_ms' => $respons?->durasiMs,
+            'ringkasan' => mb_substr($ringkasan, 0, 300),
+            'oleh' => $oleh,
+        ])->save();
     }
 
     /** Teks pendek yang aman disimpan: string/angka saja, karakter kontrol dibuang, dipotong. */

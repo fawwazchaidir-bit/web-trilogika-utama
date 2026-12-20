@@ -17,14 +17,15 @@ function jadwalFms(string $perintah): Event
     return $cocok->first();
 }
 
-it('keempat command terdaftar sebagai command Artisan', function (string $nama) {
+it('kelima command terdaftar sebagai command Artisan', function (string $nama) {
     expect(array_keys(Artisan::all()))->toContain($nama);
-})->with(['fms:kirim-outbox', 'fms:periksa-status', 'fms:cocokkan-outbox', 'fms:prune']);
+})->with(['fms:kirim-outbox', 'fms:kirim-email', 'fms:periksa-status', 'fms:cocokkan-outbox', 'fms:prune']);
 
-it('jadwal: kirim tiap menit, periksa status tiap 30 menit, pencocokan tiap jam, prune harian pukul 02:40', function (string $perintah, string $ekspresi) {
+it('jadwal: kirim dan kirim email tiap menit, periksa status tiap 30 menit, pencocokan tiap jam, prune harian pukul 02:40', function (string $perintah, string $ekspresi) {
     expect(jadwalFms($perintah)->expression)->toBe($ekspresi);
 })->with([
     ['fms:kirim-outbox', '* * * * *'],
+    ['fms:kirim-email', '* * * * *'],
     ['fms:periksa-status', '0,30 * * * *'],
     ['fms:cocokkan-outbox', '0 * * * *'],
     ['fms:prune', '40 2 * * *'],
@@ -36,26 +37,37 @@ it('semua tugas pengirim memakai withoutOverlapping dengan kedaluwarsa kunci yan
     expect($event->withoutOverlapping)->toBeTrue()->and($event->expiresAt)->toBe($menit);
 })->with([
     ['fms:kirim-outbox', 10],
+    ['fms:kirim-email', 10],
     ['fms:periksa-status', 30],
     ['fms:cocokkan-outbox', 30],
 ]);
 
-it('fitur mati (bawaan): tiga tugas pengirim tidak berjalan, prune tetap berjalan', function () {
-    expect(config('fms.enabled'))->toBeFalse();
+it('fitur mati (bawaan): semua tugas pengirim tidak berjalan, prune tetap berjalan', function () {
+    expect(config('fms.enabled'))->toBeFalse()->and(config('fms.email_enabled'))->toBeFalse();
 
-    foreach (['fms:kirim-outbox', 'fms:periksa-status', 'fms:cocokkan-outbox'] as $perintah) {
+    foreach (['fms:kirim-outbox', 'fms:kirim-email', 'fms:periksa-status', 'fms:cocokkan-outbox'] as $perintah) {
         expect(jadwalFms($perintah)->filtersPass(app()))->toBeFalse();
     }
 
     expect(jadwalFms('fms:prune')->filtersPass(app()))->toBeTrue();
 });
 
-it('sakelar FMS_ENABLED menyala: tiga tugas pengirim ikut berjalan', function () {
+it('sakelar FMS_ENABLED menyala: tugas pengirim ikut berjalan, kecuali email yang punya sakelar sendiri', function () {
     FX::aktifkan();
 
     foreach (['fms:kirim-outbox', 'fms:periksa-status', 'fms:cocokkan-outbox', 'fms:prune'] as $perintah) {
         expect(jadwalFms($perintah)->filtersPass(app()))->toBeTrue();
     }
+
+    expect(jadwalFms('fms:kirim-email')->filtersPass(app()))->toBeFalse();
+});
+
+it('email peserta hanya dijadwalkan bila FMS_ENABLED dan FMS_EMAIL_ENABLED sama-sama menyala', function () {
+    config(['fms.email_enabled' => true, 'fms.enabled' => false]);
+    expect(jadwalFms('fms:kirim-email')->filtersPass(app()))->toBeFalse();
+
+    FX::aktifkan(['email_enabled' => true]);
+    expect(jadwalFms('fms:kirim-email')->filtersPass(app()))->toBeTrue();
 });
 
 it('jadwal lama tidak berubah (sinkron pembayaran Midtrans, pangkas log)', function () {

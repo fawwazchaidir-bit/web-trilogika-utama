@@ -87,7 +87,7 @@ final class FmsPemeriksaStatus
         $respons = $klien->status((string) $baris->order_uuid);
         $ringkasan->tambah('diperiksa');
 
-        $bukaSirkuit = $this->sebabSirkuit($respons);
+        $bukaSirkuit = FmsSirkuit::sebabDariRespons($respons);
 
         if ($this->sirkuit->catatKoneksi($respons->jaringanGagal) && $bukaSirkuit === null) {
             $bukaSirkuit = 'KONEKSI_GAGAL_BERUNTUN';
@@ -132,17 +132,6 @@ final class FmsPemeriksaStatus
             'next_attempt_at' => $this->jadwalBerikut($baris->created_at),
         ]);
         $ringkasan->tambah($respons->berhasil() || $respons->status === 404 ? 'belum_tercatat' : 'gangguan');
-    }
-
-    /** Respons tingkat sistem yang menghentikan pemeriksaan (sama dengan pengirim). Null bila tidak ada. */
-    private function sebabSirkuit(FmsResponse $respons): ?string
-    {
-        return match (true) {
-            $respons->status === 401, $respons->status === 403 => FmsAlasan::bersihkanKode($respons->reason) ?? FmsAlasan::bersihkanKode($respons->code) ?? 'AUTH_FAILED',
-            $respons->status === 429 => 'RATE_LIMITED',
-            $respons->status === 503 => FmsAlasan::bersihkanKode($respons->code) ?? 'LAYANAN_TIDAK_TERSEDIA',
-            default => null,
-        };
     }
 
     /**

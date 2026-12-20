@@ -105,6 +105,57 @@ final class FmsFixtures
     }
 
     /**
+     * Pesanan berbayar yang sinkronnya SUDAH tercatat di FMS (status_sinkron SENT) lewat jalur nyata: hook outbox, lalu
+     * fms:kirim-outbox dengan balasan 201 palsu. Dengan $emailAktif (bawaan) sakelar email menyala sebelum pengiriman,
+     * sehingga barisnya berstatus_email PENDING dan siap dikerjakan fms:kirim-email. Mengembalikan baris yang sudah disegarkan.
+     *
+     * @param  array<string, mixed>  $atribut  menimpa atribut pesanan
+     * @param  array<string, mixed>  $invoice  menimpa field invoice pada balasan sukses (mis. documentType)
+     */
+    public static function outboxTerkirim(string $jenis = 'FULL', array $atribut = [], array $invoice = [], bool $emailAktif = true): FmsOutbox
+    {
+        $baris = self::outboxSiap($jenis, $atribut);
+
+        if ($emailAktif) {
+            config(['fms.email_enabled' => true]);
+        }
+
+        self::palsukan([self::sukses(201, $invoice)]);
+        \Illuminate\Support\Facades\Artisan::call('fms:kirim-outbox');
+
+        return FmsOutbox::query()->findOrFail($baris->id);
+    }
+
+    /** Isi PDF palsu yang lolos verifikasi (berawalan %PDF). */
+    public static function pdfIsi(): string
+    {
+        return "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+    }
+
+    /**
+     * Balasan GET .../pdf yang sah (kontrak v1.1 §5.3). $data menimpa field (mis. documentType KWITANSI, sha256 salah).
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, string>  $header
+     * @return array{0: int, 1: array<string, mixed>, 2: array<string, string>}
+     */
+    public static function pdf(array $data = [], int $status = 200, array $header = []): array
+    {
+        $isi = self::pdfIsi();
+
+        return [$status, ['data' => $data + [
+            'filename' => 'Invoice_00457_Budi_Santoso.pdf',
+            'contentType' => 'application/pdf',
+            'documentType' => 'INVOICE',
+            'invoiceNumber' => '00457',
+            'paymentStatus' => 'PARTIAL',
+            'sha256' => hash('sha256', $isi),
+            'paidAsOf' => 500000,
+            'contentBase64' => base64_encode($isi),
+        ]], $header + ['X-Request-Id' => 'req-pdf-1']];
+    }
+
+    /**
      * Palsukan seluruh panggilan ke FMS dengan antrean respons: elemen ke-i menjawab panggilan ke-i (elemen terakhir
      * diulang bila panggilan lebih banyak). Elemen = [status, badan, header] (lihat sukses()/galat()), Throwable
      * (dilempar, mis. ConnectionException), atau Closure(Request): mixed. Mengembalikan penampung permintaan yang masuk.

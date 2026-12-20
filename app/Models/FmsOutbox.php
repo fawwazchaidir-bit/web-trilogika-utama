@@ -2,9 +2,13 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Schema;
+use Throwable;
 
 /**
  * Satu baris = satu pembayaran Midtrans terverifikasi yang harus dilaporkan ke FMS (invoice otomatis). Ditulis dalam
@@ -96,5 +100,56 @@ class FmsOutbox extends Model
     public function riwayat(): HasMany
     {
         return $this->hasMany(FmsOutboxPercobaan::class, 'fms_outbox_id');
+    }
+
+    /**
+     * Daftar kerja "Sinkron FMS" dan angka badge sidebar: baris yang butuh tindakan manusia. Dua keadaan: sinkron ke FMS
+     * berhenti di NEEDS_ADMIN, atau sinkron sudah SENT tetapi email ke peserta berhenti di NEEDS_ADMIN (email tidak sah,
+     * SMTP gagal berulang). Baris IGNORED, DISMISSED, dan yang masih mencoba otomatis (FAILED_RETRYABLE) tidak termasuk.
+     * Satu definisi untuk filter daftar pendaftar (?fms=perlu_tindakan), halaman daftar, dan badge, supaya angkanya sama.
+     */
+    public function scopePerluTindakan(Builder $query): Builder
+    {
+        return $query->where(function (Builder $w) {
+            $w->where($this->qualifyColumn('status_sinkron'), self::NEEDS_ADMIN)
+                ->orWhere(function (Builder $e) {
+                    $e->where($this->qualifyColumn('status_sinkron'), self::SENT)
+                        ->where($this->qualifyColumn('status_email'), self::NEEDS_ADMIN);
+                });
+        });
+    }
+
+    /**
+     * Email peserta yang boleh dikerjakan sekarang: sinkron SENT, email belum pernah terkirim (email_sent_at kosong =
+     * penjaga email ganda), dan salah satu dari: PENDING/FAILED_RETRYABLE yang jadwalnya sudah tiba, atau SENDING yang
+     * lease-nya habis (prosesnya mati). Dipakai daftar kandidat dan klaim agar keduanya tidak pernah berbeda pendapat.
+     */
+    public function scopeEmailJatuhTempo(Builder $query, CarbonInterface $sekarang): Builder
+    {
+        return $query
+            ->where($this->qualifyColumn('status_sinkron'), self::SENT)
+            ->whereNull($this->qualifyColumn('email_sent_at'))
+            ->where(function (Builder $w) use ($sekarang) {
+                $w->where(function (Builder $a) use ($sekarang) {
+                    $a->whereIn($this->qualifyColumn('status_email'), [self::PENDING, self::FAILED_RETRYABLE])
+                        ->where(fn (Builder $t) => $t->whereNull($this->qualifyColumn('email_next_attempt_at'))->orWhere($this->qualifyColumn('email_next_attempt_at'), '<=', $sekarang));
+                })->orWhere(function (Builder $b) use ($sekarang) {
+                    $b->where($this->qualifyColumn('status_email'), self::SENDING)
+                        ->where(fn (Builder $t) => $t->whereNull($this->qualifyColumn('email_locked_until'))->orWhere($this->qualifyColumn('email_locked_until'), '<', $sekarang));
+                });
+            });
+    }
+
+    /**
+     * Apakah tabel outbox sudah ada? Pada jendela antara kode baru terpasang dan `php artisan migrate`, halaman admin
+     * (daftar pendaftar, detail, sidebar) tidak boleh menjadi 500 hanya karena kolom/badge FMS. Gagal membaca = false.
+     */
+    public static function tabelAda(): bool
+    {
+        try {
+            return Schema::hasTable((new self)->getTable());
+        } catch (Throwable) {
+            return false;
+        }
     }
 }

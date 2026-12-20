@@ -11,6 +11,9 @@ final class FmsRingkasan
     /** Sebab putaran berhenti sebelum selesai (nilai $berhenti). */
     public const BERHENTI_NONAKTIF = 'nonaktif';
 
+    /** Sakelar email (FMS_EMAIL_ENABLED) mati: pengirim email berhenti sebelum menyentuh apa pun. */
+    public const BERHENTI_EMAIL_MATI = 'email_mati';
+
     public const BERHENTI_SIRKUIT = 'sirkuit';
 
     public const BERHENTI_ANGGARAN = 'anggaran';
