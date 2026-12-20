@@ -91,6 +91,17 @@ final class FmsClient
         return $this->kirim('GET', self::PATH_PEMBAYARAN.'/'.$this->uuid($orderId).'/pdf', null, null, $this->pdfTimeout);
     }
 
+    /**
+     * Ambil PDF terkini dan VERIFIKASI (base64 ketat, sha256, awalan %PDF, batas ukuran, jenis dokumen). Dipakai pengirim
+     * email: tidak ada lampiran selain PDF yang lolos di sini. PDF mencerminkan keadaan saat diminta, jadi diambil ulang
+     * setiap kali akan dikirim (tidak pernah disimpan). Hasil berupa objek (bukan exception) karena kegagalan jaringan dan
+     * 404 adalah keadaan biasa.
+     */
+    public function ambilPdf(string $orderId): FmsPdfHasil
+    {
+        return FmsPdfHasil::dariRespons($this->pdf($orderId));
+    }
+
     /** Cegah rahasia ikut tercetak oleh var_dump/dd/log yang melaporkan objek ini. */
     public function __debugInfo(): array
     {
