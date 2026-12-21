@@ -24,6 +24,13 @@ final class FmsPayloadHasil
 
     public const JENIS_TIDAK_DIDUKUNG = 'JENIS_TIDAK_DIDUKUNG';
 
+    /**
+     * Pembayaran kartu berstatus capture, tetapi fraud_status Midtrans tidak diketahui (kontrak v1.2, keputusan #113: FMS
+     * hanya menerima capture bila fraudStatus = accept dan tidak menganggap "tanpa kabar" sebagai accept, jadi web pun
+     * tidak boleh menebaknya).
+     */
+    public const FRAUD_STATUS_TIDAK_DIKETAHUI = 'FRAUD_STATUS_TIDAK_DIKETAHUI';
+
     private function __construct(
         public readonly string $eventId,
         public readonly string $orderUuid,

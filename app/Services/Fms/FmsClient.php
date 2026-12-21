@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
- * Klien HTTP ke API integrasi FMS (kontrak v1.1): lapor pembayaran, baca status, ambil PDF. Setiap permintaan
+ * Klien HTTP ke API integrasi FMS (kontrak v1.2): lapor pembayaran, baca status, ambil PDF. Setiap permintaan
  * ditandatangani FmsSigner. Klien ini TIDAK menulis ke database, TIDAK mengirim email, dan TIDAK mencatat apa pun ke
  * log (badan memuat data pribadi peserta; header memuat tanda tangan); keputusan setelah balasan ada di pengirim outbox.
  *

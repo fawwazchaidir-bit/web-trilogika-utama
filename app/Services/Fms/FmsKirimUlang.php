@@ -22,8 +22,10 @@ use Illuminate\Support\Facades\DB;
  * BADAN: bawaannya payload beku yang sama persis. Opsi $bangunUlang (atau payload yang memang kosong) membangun payload
  * dari data pesanan dan buku saat ini (FmsPayloadBuilder), untuk EMAIL_TIDAK_VALID, VALIDATION, PRICE_MISMATCH,
  * PROGRAM_PERIOD_*, dan sejenisnya setelah datanya diperbaiki. Bila data masih tidak sah, baris tetap NEEDS_ADMIN dengan
- * alasan terbaru dan FmsKirimUlangDitolak dilempar (tidak ada kunci yang terbuang). Bangun ulang boleh mengambil id
- * transaksi dari Midtrans bila buku lama tidak menyimpannya.
+ * alasan terbaru dan FmsKirimUlangDitolak dilempar (tidak ada kunci yang terbuang). Bangun ulang boleh mengambil dari
+ * Midtrans id transaksi yang tidak tersimpan di buku lama, dan fraud_status untuk pembayaran kartu capture (kontrak v1.2,
+ * keputusan #113): dengan begitu FRAUD_NOT_ACCEPTED dan FRAUD_STATUS_TIDAK_DIKETAHUI dapat dipulihkan setelah Midtrans
+ * memutuskan, tanpa web menebak fraud status.
  *
  * Bila Finance sudah menekan "Proses ulang" di FMS, kirim ulang dengan kunci baru mendapat 200 (data yang sudah
  * tercatat): pengirim memperlakukannya sebagai SENT lalu lanjut ke PDF dan email.

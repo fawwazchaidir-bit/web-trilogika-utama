@@ -4,16 +4,20 @@ use App\Services\Fms\FmsAlasan;
 use App\Services\Fms\FmsKeputusan;
 use App\Services\Fms\FmsKlasifikasi;
 use App\Services\Fms\FmsResponse;
+use Tests\Support\FmsKontrak;
 
 /**
- * Tabel klasifikasi respons FMS -> keputusan pengirim, lengkap untuk setiap kode HTTP, code, dan reason di kontrak v1.1
+ * Tabel klasifikasi respons FMS -> keputusan pengirim, lengkap untuk setiap kode HTTP, code, dan reason di kontrak v1.2
  * (§3 kode respons, §7 katalog error, §17.7 ringkasan tindakan). Kelas yang diuji murni: tanpa database, jam, atau
  * jaringan. Pesan bebas FMS sengaja berisi data pribadi untuk membuktikan ia tidak pernah dipakai.
  */
 const KLASIFIKASI_PESAN_BEBAS = 'Pesan bebas untuk budi@example.com Budi Santoso 081234567890';
 
-/** Enam belas alasan kotak Pengecualian FMS, disalin dari kontrak v1.1 §7 beserta status HTTP-nya. */
-const KLASIFIKASI_ENAM_BELAS = [
+/**
+ * Delapan belas alasan kotak Pengecualian FMS beserta status HTTP-nya (kontrak v1.2 §7: 13 dari v1.0, tiga dari v1.1, dua dari v1.2).
+ * Tes "daftar delapan belas alasan di kode sama dengan kontrak v1.2" membandingkannya dengan kutipan kontrak secara programatik.
+ */
+const KLASIFIKASI_DELAPAN_BELAS = [
     'ACCOUNT_NOT_CONFIGURED' => 409,
     'NUMBERING_NOT_CONFIRMED' => 409,
     'BOOKS_CLOSED' => 409,
@@ -30,6 +34,8 @@ const KLASIFIKASI_ENAM_BELAS = [
     'PROGRAM_PERIOD_REQUIRED' => 422,
     'PROGRAM_PERIOD_INVALID' => 422,
     'SETTLED_BY_CREDIT_NOTE' => 409,
+    'FRAUD_NOT_ACCEPTED' => 422,
+    'TAX_PROFILE_MISMATCH' => 422,
 ];
 
 /**
@@ -169,25 +175,54 @@ it('409 CONCURRENT_DUPLICATE: sekali pindah ke kunci baru, setelah itu hanya cob
     expect($kedua->cobaLagi())->toBeTrue()->and($kedua->kunciBaru())->toBeFalse()->and($kedua->sirkuit)->toBeFalse();
 });
 
-it('setiap dari 16 alasan Pengecualian FMS = PERLU_ADMIN dengan alasan itu (status sesuai kontrak)', function (string $reason, int $status) {
+it('setiap dari 18 alasan Pengecualian FMS = PERLU_ADMIN dengan alasan itu (status sesuai kontrak)', function (string $reason, int $status) {
     $keputusan = klasNilai(klasResp($status, $status === 409 ? 'CONFLICT' : 'VALIDATION', $reason));
 
     expect($keputusan->perluAdmin())->toBeTrue()
         ->and($keputusan->alasan)->toBe($reason)
         ->and($keputusan->pesan)->toBe(FmsAlasan::pesan($reason))
         ->and($keputusan->sirkuit)->toBeFalse();
-})->with(array_map(fn (string $r, int $s) => [$r, $s], array_keys(KLASIFIKASI_ENAM_BELAS), KLASIFIKASI_ENAM_BELAS));
+})->with(array_map(fn (string $r, int $s) => [$r, $s], array_keys(KLASIFIKASI_DELAPAN_BELAS), KLASIFIKASI_DELAPAN_BELAS));
 
 it('alasan Pengecualian tetap PERLU_ADMIN walau status 409/422 tertukar (kontrak dapat bergeser antar versi)', function (string $reason) {
     foreach ([409, 422] as $status) {
         expect(klasNilai(klasResp($status, 'CONFLICT', $reason))->perluAdmin())->toBeTrue();
     }
-})->with(array_keys(KLASIFIKASI_ENAM_BELAS));
+})->with(array_keys(KLASIFIKASI_DELAPAN_BELAS));
 
-it('daftar enam belas alasan di kode sama dengan kontrak v1.1 §7', function () {
-    expect(FmsAlasan::PENGECUALIAN_FMS)->toHaveCount(16)
-        ->and(FmsAlasan::PENGECUALIAN_FMS)->toEqualCanonicalizing(array_keys(KLASIFIKASI_ENAM_BELAS));
+it('daftar delapan belas alasan di kode sama dengan kontrak v1.2 §7 (dibaca programatik dari kutipan kontrak)', function () {
+    $kontrak = FmsKontrak::daftarReasonKotak();
+
+    expect(FmsKontrak::jumlahReasonVersiTerbaru())->toBe(18)
+        ->and($kontrak)->toHaveCount(18)
+        ->and(FmsAlasan::PENGECUALIAN_FMS)->toHaveCount(18)
+        ->and(FmsAlasan::PENGECUALIAN_FMS)->toEqualCanonicalizing($kontrak)
+        ->and(array_keys(KLASIFIKASI_DELAPAN_BELAS))->toEqualCanonicalizing($kontrak)
+        // Tabel kontrak: status HTTP tiap alasan dan kolom "Pengecualian" = ya untuk tepat kedelapan belas alasan itu.
+        ->and(KLASIFIKASI_DELAPAN_BELAS)->toEqual(FmsKontrak::statusReasonKotak());
+
+    $masukKotak = array_keys(array_filter(FmsKontrak::tabelPerReason(), fn (array $baris) => $baris['pengecualian'] === 'ya'));
+
+    expect($masukKotak)->toEqualCanonicalizing($kontrak);
 });
+
+it('FRAUD_NOT_ACCEPTED dan TAX_PROFILE_MISMATCH (v1.2) adalah 422 VALIDATION yang permanen: NEEDS_ADMIN, tanpa coba lagi, tanpa sirkuit', function (string $reason) {
+    $keputusan = klasNilai(klasResp(422, 'VALIDATION', $reason, jalur: ['payment.midtrans.fraudStatus']));
+
+    expect($keputusan->perluAdmin())->toBeTrue()
+        ->and($keputusan->cobaLagi())->toBeFalse()
+        ->and($keputusan->kunciBaru())->toBeFalse()
+        ->and($keputusan->abaikan())->toBeFalse()
+        ->and($keputusan->sirkuit)->toBeFalse()
+        ->and($keputusan->alasan)->toBe($reason)
+        // Pesan berasal dari katalog (bukan teks bebas FMS yang berisi data pribadi) dan tidak memuat path field.
+        ->and($keputusan->pesan)->toBe(FmsAlasan::pesan($reason))
+        ->and($keputusan->pesan)->not->toContain('budi@example.com')->not->toContain('payment.midtrans');
+
+    // Sifat di kontrak §7 untuk kedua alasan: permanen, masuk Pengecualian.
+    expect(FmsKontrak::tabelPerReason()[$reason]['pengecualian'])->toBe('ya')
+        ->and(FmsKontrak::tabelPerReason()[$reason]['sifat'])->toContain('Permanen');
+})->with(['FRAUD_NOT_ACCEPTED', 'TAX_PROFILE_MISMATCH']);
 
 it('422 BEFORE_GO_LIVE = ABAIKAN (IGNORED), bukan masalah admin', function () {
     $keputusan = klasNilai(klasResp(422, 'VALIDATION', 'BEFORE_GO_LIVE'));

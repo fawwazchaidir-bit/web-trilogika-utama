@@ -43,7 +43,7 @@ final class FmsOutboxService
      *
      * @param  PesanProgram  $locked  pesanan yang sedang dikunci transaksi pencatatan
      * @param  PembayaranPesanan  $pembayaran  baris buku yang BARU dibuat
-     * @param  object  $transaksi  objek transaksi Midtrans (transaction_id, transaction_status, payment_type)
+     * @param  object  $transaksi  objek transaksi Midtrans (transaction_id, transaction_status, fraud_status, payment_type)
      */
     public static function catatAman(PesanProgram $locked, PembayaranPesanan $pembayaran, object $transaksi): ?FmsOutbox
     {
@@ -90,10 +90,11 @@ final class FmsOutboxService
      * adanya (tidak ditimpa). Payload tak lolos validasi menjadi baris NEEDS_ADMIN tanpa payload (tidak akan dikirim).
      *
      * $susulan = true khusus pencocokan celah (fms:cocokkan-outbox): baris dibuat BELAKANGAN untuk pembayaran yang
-     * terlewat hook (migrasi belum jalan, galat sesaat, jendela deploy). Baris susulan (1) boleh mengambil id transaksi
-     * dari API Midtrans bila buku lama belum menyimpannya (jalur hook TIDAK pernah memanggil jaringan), dan (2) tidak
-     * pernah menerima email otomatis (status_email = DILEWATI): peserta tidak boleh tiba-tiba menerima email invoice
-     * untuk pembayaran yang terjadi sebelum fitur menyala. Admin tetap dapat memakai "Kirim ulang email".
+     * terlewat hook (migrasi belum jalan, galat sesaat, jendela deploy). Baris susulan (1) boleh mengambil dari API
+     * Midtrans id transaksi yang belum tersimpan di buku lama, dan fraud_status bila statusnya capture (jalur hook TIDAK
+     * pernah memanggil jaringan: objek transaksinya sudah dibawa), dan (2) tidak pernah menerima email otomatis
+     * (status_email = DILEWATI): peserta tidak boleh tiba-tiba menerima email invoice untuk pembayaran yang terjadi
+     * sebelum fitur menyala. Admin tetap dapat memakai "Kirim ulang email".
      */
     public function buatBaris(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null, bool $susulan = false): FmsOutbox
     {
@@ -131,21 +132,34 @@ final class FmsOutboxService
 
     /**
      * Payload dari data pesanan dan buku saat ini (tanpa menulis apa pun). Dipakai buatBaris dan "bangun ulang" saat
-     * admin mengirim ulang. $bolehAmbilDariMidtrans mengizinkan satu panggilan API Midtrans untuk id transaksi yang
-     * tidak tersimpan di buku (baris lama); jalur webhook tidak pernah mengizinkannya.
+     * admin mengirim ulang. $bolehAmbilDariMidtrans mengizinkan satu panggilan API Midtrans bila buku tidak cukup:
+     *  - id transaksi tidak tersimpan di buku (baris lama), atau
+     *  - status transaksi di buku capture (kartu): fraud_status tidak disimpan di buku, sedangkan FMS hanya menerima
+     *    capture bila fraudStatus = accept (kontrak v1.2, keputusan #113) dan web tidak boleh menebaknya.
+     * Baris settlement tidak memanggil Midtrans (fraudStatus opsional dan hanya informasi untuk settlement). Jalur
+     * webhook tidak pernah mengizinkannya (objek transaksinya sudah dibawa hook). Bila panggilan gagal, pembangun
+     * menjawab "tidak diketahui" (NEEDS_ADMIN) dan tidak mengarang nilainya.
      */
     public function bangunHasil(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null, bool $bolehAmbilDariMidtrans = false): FmsPayloadHasil
     {
-        if ($bolehAmbilDariMidtrans && $transaksi === null && trim((string) $pembayaran->midtrans_transaction_id) === '') {
+        if ($bolehAmbilDariMidtrans && $transaksi === null && $this->perluObjekTransaksi($pembayaran)) {
             $transaksi = $this->ambilTransaksiMidtrans($pembayaran);
         }
 
         return $this->builder->bangun($pesanan, $pembayaran, $transaksi);
     }
 
+    /** Buku saja tidak cukup untuk payload: id transaksi kosong, atau status capture (fraud_status hanya hidup di objek transaksi). */
+    private function perluObjekTransaksi(PembayaranPesanan $pembayaran): bool
+    {
+        return trim((string) $pembayaran->midtrans_transaction_id) === ''
+            || FmsPayloadBuilder::statusDariBuku($pembayaran) === 'capture';
+    }
+
     /**
-     * Status transaksi dari API Midtrans untuk buku yang tidak menyimpan id transaksinya. Kegagalan apa pun (jaringan,
-     * 404) menjadi null: pembangun lalu menjawab "ID transaksi tidak diketahui" (NEEDS_ADMIN), tidak mengarang id.
+     * Status transaksi dari API Midtrans untuk buku yang tidak menyimpan id transaksinya atau fraud_status kartu capture.
+     * Kegagalan apa pun (jaringan, 404) menjadi null: pembangun lalu menjawab "ID transaksi tidak diketahui" atau "fraud
+     * status tidak diketahui" (NEEDS_ADMIN), tidak mengarang id maupun status.
      */
     private function ambilTransaksiMidtrans(PembayaranPesanan $pembayaran): ?object
     {
@@ -158,7 +172,7 @@ final class FmsOutboxService
         try {
             return app(MidtransPaymentService::class)->fetchStatus($orderId);
         } catch (Throwable $e) {
-            Log::warning('FMS: id transaksi Midtrans untuk baris susulan tidak dapat diambil.', [
+            Log::warning('FMS: transaksi Midtrans (id atau fraud status) tidak dapat diambil untuk membangun payload.', [
                 'pembayaran_id' => $pembayaran->getKey(),
                 'exception' => $e::class,
             ]);
