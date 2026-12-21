@@ -428,13 +428,98 @@ it('deadlock atau koneksi putus TIDAK ditelan: dilempar ulang agar Laravel memba
         F::layanan()->catatDariMidtrans($pesanan, FmsFixtures::transaksi($pesanan));
         $this->fail('Deadlock seharusnya dilempar ulang.');
     } catch (Throwable $e) {
-        $rantai = [];
+        // Yang dilempar ulang pengecualian driver (tanpa SQL dan nilai bind), bukan QueryException pembungkusnya.
+        expect($e)->toBeInstanceOf(PDOException::class)
+            ->and($e->getMessage())->toContain('Deadlock found when trying to get lock')
+            ->and($e->getPrevious())->toBeNull();
+    }
+});
+
+it('deadlock yang dilempar ulang tidak membawa SQL dan nilai bind: nama dan email peserta tidak masuk log galat, dan tetap dikenali Laravel sebagai deadlock', function () {
+    FmsFixtures::aktifkan();
+    $pesanan = fmsAtSiapBayar('FULL');
+
+    $pdo = new PDOException('SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction');
+    $pdo->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock; try restarting transaction'];
+    // Seperti INSERT outbox sungguhan: nilai bind memuat payload dengan data peserta.
+    FmsOutbox::creating(function () use ($pdo) {
+        throw new QueryException('mysql', 'insert into `fms_outbox` (`payload`) values (?)', ['{"participant":{"name":"Budi Rahasia","email":"budi.rahasia@example.com"}}'], $pdo);
+    });
+
+    try {
+        fmsAtSinkron($pesanan);
+        $this->fail('Deadlock seharusnya dilempar ulang.');
+    } catch (Throwable $e) {
+        $pesanSemua = '';
         for ($x = $e; $x !== null; $x = $x->getPrevious()) {
-            $rantai[] = $x::class;
+            $pesanSemua .= $x->getMessage()."\n";
         }
 
-        expect($rantai)->toContain(QueryException::class);
+        $deteksi = new class
+        {
+            use Illuminate\Database\DetectsConcurrencyErrors;
+
+            public function deadlock(Throwable $e): bool
+            {
+                return $this->causedByConcurrencyError($e);
+            }
+        };
+
+        expect($pesanSemua)->not->toContain('budi.rahasia@example.com')
+            ->and($pesanSemua)->not->toContain('Budi Rahasia')
+            ->and($pesanSemua)->not->toContain('insert into')
+            ->and($deteksi->deadlock($e))->toBeTrue();
+    } finally {
+        FmsOutbox::flushEventListeners();
     }
+
+    // Transaksi pencatatan dibatalkan bersih bersama deadlock-nya (Midtrans mengulang webhook): tidak ada buku setengah jadi.
+    expect(PembayaranPesanan::query()->count())->toBe(0)
+        ->and(FmsOutbox::query()->count())->toBe(0);
+});
+
+it('koneksi putus saat ROLLBACK TO SAVEPOINT tidak ditelan: webhook gagal (Midtrans mengulang), bukan menjawab sukses tanpa buku', function () {
+    FmsFixtures::aktifkan();
+    $pesanan = fmsAtSiapBayar('FULL');
+
+    // Meniru Connection::handleRollBackException pada koneksi putus: tingkat transaksi direset ke 0 lalu galat driver
+    // dilempar. Tanpa deteksi tingkat transaksi, AuditLog::mematikanTransaksi() (mensyaratkan tingkat >= 1) menelannya.
+    FmsOutbox::creating(function () {
+        $koneksi = DB::connection();
+        $properti = new ReflectionProperty($koneksi, 'transactions');
+        $properti->setAccessible(true);
+        $properti->setValue($koneksi, 0);
+
+        throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+    });
+
+    try {
+        fmsAtSinkron($pesanan);
+        $this->fail('Koneksi putus di dalam savepoint seharusnya dilempar ulang.');
+    } catch (Throwable $e) {
+        expect($e)->toBeInstanceOf(PDOException::class)
+            ->and($e->getMessage())->toContain('server has gone away');
+    } finally {
+        FmsOutbox::flushEventListeners();
+    }
+});
+
+it('kegagalan biasa di dalam savepoint (tingkat transaksi kembali ke semula) tetap ditelan: tidak ada pelemparan ulang yang salah', function () {
+    FmsFixtures::aktifkan();
+    $pesanan = fmsAtSiapBayar('FULL');
+    FmsOutbox::creating(function () {
+        throw new RuntimeException('galat program biasa');
+    });
+
+    try {
+        $hasil = fmsAtSinkron($pesanan);
+    } finally {
+        FmsOutbox::flushEventListeners();
+    }
+
+    expect($hasil)->toBe(MidtransPaymentService::RESULT_PAID)
+        ->and(PembayaranPesanan::query()->count())->toBe(1)
+        ->and(FmsOutbox::query()->count())->toBe(0);
 });
 
 it('hook tidak menyentuh pesanan: kolom ringkasan dan status identik dengan hasil tanpa FMS', function () {
