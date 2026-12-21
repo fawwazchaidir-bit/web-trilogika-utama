@@ -5,6 +5,7 @@
 **Basis:** `main` pada commit `dd449f0` (15 Des 2026).
 **Branch:** `claude/fms-integration-ypdl2e`. **Satu PR.**
 **Status:** fase 1 (pembayaran Midtrans DP dan penuh) sudah dibangun dan diverifikasi. Fase 2 dan 3 **belum dibangun** (bagian 8). Fitur **mati secara bawaan**: dengan `.env` bawaan, perilaku situs dan seluruh tes lama tidak berubah.
+**Jadwal (K-U1):** go-live web 2027-02-01. Pesanan web Januari 2027 tetap diproses manual dan tidak dikirim ke FMS. Bila G-W3 belum lulus pada 28 Januari 2027, go-live mundur ke 2027-03-01 (usulan; pemilik dapat mengubah, developer tidak menggeser tanggal sendiri).
 **Kontrak:** `docs/INTEGRASI-WEB-UTAMA.md` v1.1 di repositori FMS, dibaca pada commit `203a868` (payload §5, katalog error §7, tanggung jawab web §9, go-live §11, panduan uji §17 termasuk §17.6b dan §17.9 untuk era akrual). Dokumen ini tidak menyalin kontrak; bila keduanya berbeda, kontrak yang berlaku.
 **Wajib dibaca dulu:**
 - `app/Services/Payment/PembayaranService.php` (`catatDariMidtrans`) dan `app/Services/Payment/MidtransPaymentService.php`
@@ -38,24 +39,24 @@
 
 ## 2. Keputusan desain D1 sampai D15
 
-Semua nilai di bawah adalah **default konservatif yang dipakai pengembang**. Kolom "Persetujuan pemilik" menandai mana yang masih menunggu: **perlu persetujuan** = belum disetujui; kolom "Menahan" menyebut apa yang tidak boleh dilakukan sebelum diputuskan. Perubahan keputusan tidak mengubah skema database, kecuali D8 (hanya nilai env) dan D12.
+Semua nilai di bawah, kecuali D1 (terjawab), adalah **default konservatif yang dipakai pengembang**. Kolom "Persetujuan pemilik" menandai mana yang masih menunggu: **perlu persetujuan** = belum disetujui; **terjawab** = sudah diputuskan pemilik (hanya D1, K-U1); kolom "Menahan" menyebut apa yang tidak boleh dilakukan sebelum diputuskan. Perubahan keputusan tidak mengubah skema database, kecuali D8 (hanya nilai env) dan D12.
 
 | Id | Keputusan | Default yang dipakai, perlu persetujuan | Persetujuan pemilik | Menahan |
 |---|---|---|---|---|
-| D1 | Tanggal go-live web | `FMS_GO_LIVE_DATE` sama dengan go-live kredensial di FMS, diisi bersamaan **paling terakhir** setelah semua checklist hijau; sebelum itu hook tidak menulis apa pun. Rekomendasi: go-live >= 2027-01-01 (era akrual FMS, lihat checklist) | perlu persetujuan (tanggal) | go-live |
+| D1 | Tanggal go-live web | `FMS_GO_LIVE_DATE` = 2027-02-01, sama dengan go-live kredensial di FMS, diisi bersamaan **paling terakhir** dengan `FMS_ENABLED=true` setelah semua checklist hijau; sebelum itu hook tidak menulis apa pun. Pesanan web Januari 2027 tetap manual dan tidak dikirim | terjawab (K-U1, 21 Des 2026) | tidak ada |
 | D2 | Izin tombol | Kirim ulang dan Kirim ulang email: admin dan super-admin. Bangun ulang payload, Tandai ditangani manual (alasan wajib), Perbaiki email peserta: super-admin saja | perlu persetujuan | tidak ada |
 | D3 | Templat email | Pengirim `MAIL_FROM_ADDRESS`, Reply-To `CONTACT_EMAIL`, dua templat (INVOICE untuk DP, KWITANSI untuk lunas; dipilih menurut `documentType` PDF dari FMS), tanpa BCC. Sakelar `FMS_EMAIL_ENABLED` (bawaan `false`) | **perlu persetujuan teks** | `FMS_EMAIL_ENABLED=true` |
 | D4 | Memperbaiki email yang tidak sah | Aksi kecil super-admin "Perbaiki email peserta" (tercatat di Activity Log), lalu "Bangun ulang & kirim" | perlu persetujuan | tidak ada |
 | D5 | Nama peserta di luar batas FMS | Lebih dari 150 karakter: lipat spasi lalu potong 150. Kurang dari 2 karakter: `NEEDS_ADMIN` | perlu persetujuan | tidak ada |
 | D6 | Ledger berubah setelah invoice terbit (pelunasan manual, refund, void, anggap lunas) | **Tidak diblokir** dan **tidak diteruskan** ke FMS; panel detail menampilkan peringatan baca-saja; SOP: admin memberi tahu Finance | perlu persetujuan | tidak ada |
 | D7 | Email otomatis | Untuk DP (invoice) dan pembayaran penuh (kwitansi) | perlu persetujuan | `FMS_EMAIL_ENABLED=true` |
-| D8 | Retensi | Riwayat percobaan 90 hari; payload beku dikosongkan setelah 365 hari (metadata dan sidik jari tetap) | perlu persetujuan | tidak ada |
+| D8 | Retensi | Riwayat percobaan 90 hari; payload beku dikosongkan setelah 365 hari (metadata dan sidik jari tetap). Berbeda dari retensi LMS 90 hari (K-U2); jangan diubah sebelum pemilik memutuskan | perlu persetujuan | tidak ada |
 | D9 | Latensi | Cukup cron per menit (invoice dan email 1 sampai 3 menit setelah bayar), tanpa pengiriman segera | perlu persetujuan | tidak ada |
 | D10 | Pemberitahuan "perlu tindakan" | Badge sidebar dan filter daftar saja; tanpa email atau WhatsApp otomatis ke admin | perlu persetujuan | tidak ada |
-| D11 | Pembayaran antara go-live FMS dan deploy web | `fms:cocokkan-outbox --dry-run --sejak=YYYY-MM-DD`; baris susulan dikirim ke FMS tetapi **tidak pernah diemail** otomatis (`status_email = DILEWATI`) | perlu persetujuan | tidak ada |
+| D11 | Pembayaran antara go-live FMS dan deploy web | `fms:cocokkan-outbox --dry-run --sejak=YYYY-MM-DD`; baris susulan dikirim ke FMS tetapi **tidak pernah diemail** otomatis (`status_email = DILEWATI`). Go-live dan hari menyala sama (2027-02-01), jadi jendela ini kosong; `--sejak` tidak boleh sebelum 2027-02-01 (pesanan Januari 2027 tetap manual) | perlu persetujuan | tidak ada |
 | D12 | Penamaan dan menu | Tabel `fms_outbox`; item "Sinkron FMS" di grup Pembayaran, terlihat admin dan super-admin | perlu persetujuan | tidak ada |
 | D13 | `transaction_id` Midtrans | Disimpan permanen di buku (dua kolom nullable baru di `pembayaran_pesanan`, diisi di `simpanBaris`). Baris lama tanpa kolom itu: id diambil dari API Midtrans **hanya** oleh `fms:cocokkan-outbox` dan "Bangun ulang", tidak pernah di jalur webhook; status jatuh ke `capture` untuk `credit_card`, selain itu `settlement`; id tidak diketahui sama sekali = `NEEDS_ADMIN` | keputusan teknis; tidak perlu persetujuan bisnis | tidak ada |
-| D14 | Jadwal self-paced | Tanggal jadwal **dihilangkan** (dikirim tanpa jadwal), bukan rentang 10 tahun. Berlaku juga bila salah satu sisi kosong atau rentang > 366 hari inklusif | perlu persetujuan | tidak ada |
+| D14 | Jadwal self-paced | Tanggal jadwal **dihilangkan** (dikirim tanpa jadwal), bukan rentang 10 tahun. Berlaku juga bila salah satu sisi kosong atau rentang > 366 hari inklusif. Pada go-live 2027-02-01 (era akrual) pesanan program self-paced ditolak FMS `PROGRAM_PERIOD_REQUIRED`; lihat checklist bagian 5 | perlu persetujuan | tidak ada |
 | D15 | Pertanyaan hosting | Daftar pertanyaan di checklist (IP keluar tetap, versi PHP dan MySQL, cron tiap menit, batas email per jam, `exec`, NTP). Bukan kode | **perlu dijawab** | uji staging |
 
 Perilaku kontrak v1.1 yang dipatuhi sisi web:
@@ -123,7 +124,7 @@ Namespace `App\Services\Fms` (kode kompatibel PHP 8.1: tanpa `readonly class`, `
 | `fms:kirim-outbox` | tiap menit, `withoutOverlapping(10)`, hanya bila `FMS_ENABLED` | `--limit` (25), `--detik` (40) | Berhenti pada sirkuit terbuka atau anggaran waktu habis |
 | `fms:kirim-email` | tiap menit, `withoutOverlapping(10)`, hanya bila `FMS_ENABLED` **dan** `FMS_EMAIL_ENABLED` | `--limit` (10), `--detik` (40) | Maksimal 8 percobaan lalu `status_email = NEEDS_ADMIN` |
 | `fms:periksa-status` | tiap 30 menit, `withoutOverlapping(30)` | `--limit` (50) | Jeda per baris: 25 menit (2 hari pertama), 3 jam (sampai 14 hari), lalu 12 jam |
-| `fms:cocokkan-outbox` | tiap jam, `withoutOverlapping(30)` | `--sejak=YYYY-MM-DD`, `--dry-run`, `--limit` (200) | Hanya memperpendek jendela, tidak pernah lebih awal dari go-live; baris berumur > 5 menit |
+| `fms:cocokkan-outbox` | tiap jam, `withoutOverlapping(30)` | `--sejak=YYYY-MM-DD`, `--dry-run`, `--limit` (200) | Hanya memperpendek jendela, tidak pernah lebih awal dari go-live (jangan memakai `--sejak` sebelum 2027-02-01); baris berumur > 5 menit |
 | `fms:prune` | harian 02:40 | `--dry-run` | Riwayat > 90 hari dihapus per kelompok 1000 id; payload > 365 hari dikosongkan |
 
 Tidak ada worker antrean (`QUEUE_CONNECTION=sync`): semua kerja asinkron adalah command terjadwal, jadi cron `schedule:run` **wajib tiap menit**.
@@ -241,7 +242,7 @@ Ringkas: **`migrate` SEBELUM kode baru aktif**; isi `.env`; `FMS_GO_LIVE_DATE` d
 - Ringkasan perubahan per bagian (3 sampai 5).
 - Output `php artisan test` (jumlah lulus, gagal, peringatan, durasi) dan `vendor/bin/pint --test` pada berkas PHP baru.
 - Konfirmasi tertulis bahwa tidak ada tes lama yang diubah dan bahwa dengan `.env` bawaan jumlah baris `fms_outbox` setelah alur pembayaran penuh adalah 0.
-- Daftar keputusan D1 sampai D15 yang masih **perlu persetujuan pemilik**, terutama D1 (tanggal go-live), D3 (teks email), dan D15 (jawaban hosting).
+- Daftar keputusan D2 sampai D15 yang belum disetujui pemilik, terutama D3 dan D7 (teks dan penyalaan email; menahan `FMS_EMAIL_ENABLED=true`), D8 (retensi 365 hari, berbeda dari 90 hari LMS) dan D15 (jawaban hosting; menahan uji staging). D1 sudah terjawab: go-live web 2027-02-01 (K-U1).
 - Catatan risiko MySQL/MariaDB (bagian 3.4 dan checklist).
 
 ---
@@ -254,6 +255,6 @@ Ringkas: **`migrate` SEBELUM kode baru aktif**; isi `.env`; `FMS_GO_LIVE_DATE` d
 > - Satu-satunya efek baru di jalur uang adalah satu `INSERT` baris `fms_outbox` di transaksi yang sama dengan baris buku pembayaran. **Tidak ada HTTP, email, atau antrean** di webhook, callback, dan sinkron; kegagalan hook tidak pernah menahan uang.
 > - Pengiriman ke FMS (HMAC `FMS1-HMAC-SHA256`, kunci idempotensi `wp:<externalId>`, backoff, sakelar sirkuit) dan email dikerjakan command terjadwal; cron `schedule:run` wajib tiap menit.
 > - Fitur **mati secara bawaan** (`FMS_ENABLED=false`, `FMS_GO_LIVE_DATE` kosong): perilaku situs dan semua tes lama tidak boleh berubah. Konfigurasi FMS **tidak** masuk `REQUIRED_PRODUCTION_CONFIG`.
-> - Yang butuh persetujuan pemilik (D1, D3, D15 dan default lain di bagian 2) ditulis jelas sebagai "default yang dipakai, perlu persetujuan".
+> - Yang butuh persetujuan pemilik (D3, D7, D8, D15 dan default lain di bagian 2; D1 sudah terjawab, go-live 2027-02-01) ditulis jelas sebagai "default yang dipakai, perlu persetujuan".
 >
 > Fase 2 (pelunasan, refund, void, pembatalan) dan fase 3 (rekonsiliasi pencairan) **tidak dibangun** di PR ini. Kode wajib kompatibel PHP 8.1 dan SQL portabel MySQL/MariaDB. Jangan push ke `main`.
