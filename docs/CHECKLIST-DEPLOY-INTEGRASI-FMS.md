@@ -1,7 +1,7 @@
 # Checklist deploy: Integrasi FMS (invoice otomatis dari pembayaran Midtrans)
 
 Instruksi sumber: `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md`. Satu PR (cabang `claude/fms-integration-ypdl2e`, dari `main` commit `dd449f0`).
-Kontrak: `docs/INTEGRASI-WEB-UTAMA.md` v1.1 di repositori FMS (khusus panduan uji: §17; prasyarat go-live: §11).
+Kontrak: `docs/INTEGRASI-WEB-UTAMA.md` **v1.2** di repositori FMS, dibaca pada commit `edc593f9086f53b15ff2cbfb6b6aec64db682004` (khusus panduan uji: §17 termasuk skenario 18a sampai 18e; prasyarat go-live: §11; tugas web: §9 butir 13 dan 14). v1.2 aditif terhadap v1.1: bidang opsional `payment.midtrans.fraudStatus` (keputusan CEO #113) dan dua alasan penolakan baru (`FRAUD_NOT_ACCEPTED`, `TAX_PROFILE_MISMATCH`; katalog 18).
 Server: cPanel, MySQL/MariaDB, `QUEUE_CONNECTION=sync`, cron `* * * * * php artisan schedule:run` (wajib tiap menit untuk integrasi ini).
 
 **Fitur ini MATI secara bawaan** (`FMS_ENABLED=false`, `FMS_EMAIL_ENABLED=false`, `FMS_GO_LIVE_DATE` kosong). Dengan bawaan itu
@@ -9,7 +9,7 @@ situs, webhook Midtrans, dan semua halaman admin berperilaku persis seperti sebe
 baru dan tanpa query tambahan di daftar pendaftar dan sidebar (hook outbox kembali seketika, nol baris `fms_outbox`). Konfigurasi
 FMS **tidak** masuk daftar rahasia wajib produksi: kredensial kosong berarti fitur mati, bukan situs mati.
 
-Tanda **[perlu persetujuan]** menandai keputusan yang masih default pengembang dan belum disetujui pemilik (daftar lengkap di bagian 12).
+Tanda **[perlu persetujuan]** menandai keputusan yang masih default pengembang dan belum disetujui pemilik (daftar lengkap di bagian 12). Butir yang punya nomor di `docs/BUSINESS-DECISIONS.md` (**#104 sampai #117**, jawaban CEO 21 Des 2026) ditandai **[resmi #nnn]**; hanya yang bernomor yang boleh disebut resmi. Teks email peserta (D3) dan jawaban hosting (D15) **belum** ada nomornya.
 
 ---
 
@@ -28,6 +28,7 @@ Tanda **[perlu persetujuan]** menandai keputusan yang masih default pengembang d
 | Kegagalan email | Backoff sendiri (1 mnt, 5 mnt, 15 mnt, 1 jam, lalu 6 jam) maksimal 8 percobaan, lalu `status_email = NEEDS_ADMIN`. **Tidak pernah menyentuh `status_sinkron`**: invoice di FMS tidak ikut gagal karena email peserta bermasalah. |
 | UI admin | Kolom lencana **FMS** dan filter `?fms=` di daftar pendaftar PBK dan webinar; panel **Sinkron FMS** di detail pesanan; halaman **Pembayaran > Sinkron FMS** (perlu tindakan); badge jumlah di sidebar. |
 | Tindakan admin | Kirim ulang, Kirim ulang email, Bangun ulang & kirim, Tandai ditangani manual, Perbaiki email peserta; semuanya tercatat di Log Aktivitas dengan 5 event baru berlabel Indonesia. |
+| Kontrak v1.2 (21 Des 2026) | Payload membawa `payment.midtrans.fraudStatus` (nilai `fraud_status` Midtrans apa adanya; **tanpa kolom baru di buku**, dibaca dari objek transaksi). `capture` yang fraud status-nya tidak diketahui **tidak dikirim dan tidak ditebak**: `Perlu tindakan` dengan alasan lokal `FRAUD_STATUS_TIDAK_DIKETAHUI`, dipulihkan **Bangun ulang & kirim** lewat Midtrans. Dua alasan FMS baru: `FRAUD_NOT_ACCEPTED` dan `TAX_PROFILE_MISMATCH` (keduanya permanen, tanpa coba lagi otomatis). Tidak ada migrasi baru. |
 
 Yang **tidak** berubah: arti kolom pesanan, status pembayaran (tetap hanya lewat `MidtransPaymentService`/`PembayaranService`), perilaku webhook,
 callback, dan sinkron Midtrans, checkout publik, pesanan gratis dan manual (tidak pernah dilaporkan), dan semua tes lama.
@@ -42,7 +43,11 @@ Lihat bagian 8 (SOP) dan bagian 11.
 Rujukan: kontrak §11. Centang semua sebelum `FMS_ENABLED=true` di web. Beberapa butir **tidak dapat diperbaiki setelah invoice pertama terbit**.
 
 - [ ] **Server FMS:** `INTEGRATION_MASTER_KEY` terpasang; `TRUST_PROXY` benar bila FMS di belakang proxy (IP allowlist membaca IP klien dari proxy; salah = `FORBIDDEN_IP` atau semua permintaan dianggap satu IP); jam server FMS akurat (NTP).
-- [ ] **Akun penerima Midtrans:** akun bagan akun aset "Midtrans (dalam penyelesaian)" (tidak dapat dipilih pada pencatatan kas manual), lalu akun kas/bank dengan **saldo awal 0** dan **tanggal saldo awal SEBELUM tanggal go-live** (ketat; bukan di periode yang sudah ditutup).
+- [ ] **Akun penerima Midtrans [resmi #108, #104]:** akun bagan akun aset "Midtrans (dalam penyelesaian)" (tidak dapat dipilih pada pencatatan kas manual), lalu akun kas/bank dengan **saldo awal 0** dan **tanggal saldo awal SEBELUM tanggal go-live** (ketat; bukan di periode yang sudah ditutup). Menurut #104 tanggal saldo awal akun **>= 1 Jan 2027**, di luar pembekuan 23 Des 2026 sampai 5 Jan 2027 (menggantikan usulan lama "dibuat sebelum Desember 2026 ditutup"). Menurut #108 pembayaran web **wajib** masuk akun penampung ini (FMS menolak rekening bank biasa sebagai akun penerima; penolakan itu paket R7-C4 di sisi FMS); pencairan ke BCA dicatat Finance sebagai Transfer.
+- [ ] **Profil pajak FMS non-PKP [resmi #110]:** Pajak > Ubah profil pajak, kotak "Perusahaan adalah Pengusaha Kena Pajak (PKP)" **tidak dicentang**. Bila dicentang, setiap pesanan web baru ditolak `TAX_PROFILE_MISMATCH` dan menumpuk di Pengecualian FMS (pengaturan ini tidak tampil di checklist kesiapan FMS; periksa manual).
+- [ ] **Pencocokan harian pembayaran web dengan laporan settlement Midtrans berjalan [resmi #113, #107]:** pelaksana Alfina Nur Atika, cadangan Elva Aditya (#117). **Prasyarat go-live; belum ada di FMS pada kontrak v1.2** (paket R7-C2). Tanpa ini integrasi tidak go-live.
+- [ ] **Syarat #107 lainnya:** Finance Manager meninjau daftar invoice otomatis **mingguan**, dan kotak **Pengecualian integrasi bersih** sebelum tutup buku; peninjau harian kotak Pengecualian: Alfina Nur Atika, cadangan Elva Aditya (#117). Bila salah satu syarat belum berjalan, integrasi tidak go-live.
+- [ ] **Waktu go-live [resmi #104]:** tutup buku akrual **Januari 2027 selesai** dan **PR #6 terpasang di produksi** (paling cepat Februari 2027). Sebelum itu `FMS_ENABLED=false` dan `FMS_GO_LIVE_DATE` kosong.
 - [ ] **Penomoran invoice dikonfirmasi** oleh Administrator (kalau tidak, setiap event ditolak `NUMBERING_NOT_CONFIRMED`).
 - [ ] **Logo, cap, dan tanda tangan tersimpan SEBELUM invoice otomatis pertama** (Pengaturan > Perusahaan & dokumen). Gambar dan teks ini diambil sebagai **snapshot saat invoice terbit** dan invoice yang sudah terbit **tidak dapat diperbaiki**: invoice otomatis pertama tanpa cap atau tanda tangan akan selamanya tanpa keduanya. Periksa PDF contoh dulu. Pastikan juga rekening bank default yang aktif sudah benar (tercetak di blok "Transfer Via").
 - [ ] **Kredensial dibuat** (Pengaturan > Integrasi): scope `participant-payments:write` **dan** `participant-payments:read`, **IP allowlist = IP keluar server web** (bagian 2, butir IP), akun penerima = akun Midtrans di atas, **tanggal go-live**. Salin **Key ID** (`fmsk_` + 20 heksa) dan **Rahasia** (tampil sekali; simpan di pengelola rahasia, jangan di chat atau repositori).
@@ -62,6 +67,8 @@ Rujukan: kontrak §11. Centang semua sebelum `FMS_ENABLED=true` di web. Beberapa
 - [ ] **SMTP produksi** benar (`MAIL_MAILER`, `MAIL_HOST`, `MAIL_FROM_ADDRESS`), SPF, DKIM, dan DMARC domain pengirim beres.
 - [ ] **Teks email disetujui pemilik** (bagian 6) **[perlu persetujuan]**: tanpa ini `FMS_EMAIL_ENABLED` tetap `false`.
 - [ ] **Jawaban pertanyaan hosting D15** (bagian 13).
+- [ ] **Bukti webhook server Midtrans di staging [resmi #105]**, disaksikan Administrator (Alfina Nur Atika), sebelum go-live: prosedurnya di bagian 4 ("Bukti webhook server"). Hasil periksa kode apa adanya: web **sudah memakai webhook server** (`POST /api/payments/midtrans/notification`, signature `signature_key` diperiksa, status diambil ulang dari API Midtrans), tetapi **belum ada bukti staging** dan dari kode tidak dapat diketahui apakah Notification URL di dasbor Midtrans sudah benar.
+- [ ] **Penanggung jawab sisi website [resmi #106]:** CEO (perbaikan, uji bersama, bukti #105).
 
 ---
 
@@ -87,7 +94,7 @@ Rujukan: kontrak §11. Centang semua sebelum `FMS_ENABLED=true` di web. Beberapa
 
 ### D. Go-live (semua checklist hijau, dilakukan paling akhir)
 
-8. **Putuskan tanggal go-live (D1) [perlu persetujuan]:** satu tanggal yang SAMA dengan **tanggal go-live kredensial di FMS**. Web boleh lebih lambat dari FMS, **tidak boleh lebih awal**: pembayaran yang dibayar sebelum go-live FMS ditolak `BEFORE_GO_LIVE` (baris menjadi `IGNORED`). Pembayaran sebelum 00:00 WIB tanggal go-live web tidak pernah dilaporkan; pembayaran di antara kedua tanggal dicatat Finance manual di FMS.
+8. **Tetapkan tanggal go-live (D1) dalam batas #104 [syarat waktu resmi #104; tanggal pastinya belum ditetapkan]:** hanya sesudah tutup buku akrual Januari 2027 selesai, PR #6 terpasang di produksi, dan seluruh prasyarat bagian 1 dan 2 (termasuk #105, #107, #113) terpenuhi; paling cepat Februari 2027. Satu tanggal yang SAMA dengan **tanggal go-live kredensial di FMS**. Web boleh lebih lambat dari FMS, **tidak boleh lebih awal**: pembayaran yang dibayar sebelum go-live FMS ditolak `BEFORE_GO_LIVE` (baris menjadi `IGNORED`). Pembayaran sebelum 00:00 WIB tanggal go-live web tidak pernah dilaporkan; pembayaran di antara kedua tanggal dicatat Finance manual di FMS.
 9. **Rekomendasi: samakan tanggal go-live dengan HARI mengisi `FMS_ENABLED=true`** (D11). Alasannya: pencocokan celah per jam akan membuat baris untuk SEMUA pembayaran Midtrans sejak tanggal go-live yang belum punya baris (dikirim ke FMS, **tanpa email**). Bila tanggalnya lebih tua dari hari menyala, pembayaran lama itu ikut terkirim pada putaran per jam pertama. Perintah `fms:cocokkan-outbox --dry-run` hanya dapat dijalankan setelah fitur menyala (saat mati, perintah itu keluar dengan "nonaktif").
 10. Isi `FMS_GO_LIVE_DATE=YYYY-MM-DD` dan `FMS_ENABLED=true` (**keduanya diisi TERAKHIR**), lalu `php artisan config:cache`. Jangan menyalakan `FMS_EMAIL_ENABLED` dulu.
 11. Satu menit kemudian: `php artisan fms:kirim-outbox` menjawab bukan "nonaktif" (konfigurasi terbaca lengkap) dan cron berjalan (`storage/logs` tanpa peringatan "konfigurasi belum lengkap"). Bila ada pembayaran lama yang mungkin terjaring, jalankan segera `php artisan fms:cocokkan-outbox --dry-run --sejak=YYYY-MM-DD` dan baca daftarnya.
@@ -127,6 +134,25 @@ Tim FMS menyiapkan staging sesuai kontrak §17.1 (kredensial dengan scope tulis 
 
 Skenario 25 (jadwal sah menang atas penanda "diakui saat terbit") murni sisi FMS; cukup dipastikan di web bahwa barisnya tetap `Invoice terbit`.
 
+**Kontrak v1.2: fraud status dan profil pajak (kontrak §17.6 skenario 18a sampai 18e; keputusan #113 dan #110).**
+
+| # kontrak | Skenario | Cara memicu dari web | Hasil yang diharapkan di web |
+|---|---|---|---|
+| 18c | Kartu `capture` + `accept` | Bayar dengan kartu uji sandbox Midtrans yang menghasilkan `capture` dan fraud status `accept` | Payload memuat `"transactionStatus":"capture","fraudStatus":"accept"`; `Invoice terbit` |
+| (web) | Kartu `capture` + `challenge` | Bayar dengan kartu uji sandbox yang menghasilkan `challenge` (tinjauan fraud; lihat dokumentasi sandbox Midtrans) | Web **tidak mencatat lunas** (status pesanan tetap menunggu bayar), tidak ada baris FMS. Setelah transaksi disetujui di dasbor Midtrans dan statusnya menjadi `settlement`, pembayaran tercatat dan terkirim (skenario 18d) |
+| 18a, 18b | `capture` yang ditolak FMS | Hanya dapat dipicu dengan curl kontrak §17.3 (payload web tidak pernah sengaja mengirim `capture` tanpa `accept`); dikunci tes otomatis `FmsFraudStatusTest` | `Perlu tindakan` dengan `FRAUD_NOT_ACCEPTED`; satu permintaan saja (tanpa coba lagi otomatis); **Proses ulang** di FMS tidak membantu; admin web: periksa Midtrans lalu **Bangun ulang & kirim** (super-admin) |
+| (web) | `capture` tanpa `fraud_status` dari Midtrans | Tidak dipicu dari sandbox (Midtrans selalu mengirimnya untuk kartu); dikunci tes otomatis | Pembayaran tetap tercatat lunas di web, baris `Perlu tindakan` dengan `FRAUD_STATUS_TIDAK_DIKETAHUI`, **tidak dikirim**; **Bangun ulang & kirim** mengambil status dari Midtrans |
+| 18e | Pengaman PKP | Administrator FMS mencentang PKP di Pajak > Ubah profil pajak (hanya staging), lalu bayar pesanan **baru** | `TAX_PROFILE_MISMATCH`, `Perlu tindakan` (satu permintaan, tanpa coba lagi otomatis); hapus centang PKP, Finance menekan **Proses ulang**, baris otomatis `SENT` dalam sampai 30 menit atau **Kirim ulang** (kunci `:r2`) mendapat 200. **Kembalikan profil ke non-PKP setelah uji** |
+
+**Bukti webhook server Midtrans [resmi #105].** Prasyarat go-live: bukti di staging bahwa pembayaran tercatat oleh **webhook server Midtrans**, bukan hanya callback browser atau cron, disaksikan Administrator (Alfina Nur Atika). Hasil periksa kode apa adanya: endpoint webhook ada dan memeriksa tanda tangan; buku pembayaran **tidak** mencatat jalur pencatat, jadi buktinya diambil dari log dan dasbor Midtrans:
+
+1. Di dasbor Midtrans sandbox, Settings > Payment > Notification URL = `https://<domain-staging>/api/payments/midtrans/notification` (Administrator memotret layarnya).
+2. Buat pesanan di staging dan bayar lewat simulator sandbox, lalu **jangan kembali ke halaman situs** (tutup tab sebelum halaman sukses memanggil `POST /pay-success/...`, supaya callback browser tidak terjadi).
+3. Dalam beberapa detik, di `storage/logs/laravel-*.log` harus ada baris `Midtrans notification diproses` untuk order itu dengan `result` = `paid` (hasil `paid`, bukan `already_paid`, berarti notifikasi itu sendiri yang mencatat pembayaran; cron `payments:sync-pending` baru berjalan tiap 10 menit). Di dasbor Midtrans, riwayat **HTTP Notification** untuk transaksi itu menunjukkan pengiriman dengan jawaban 200.
+4. Pesanan tampil lunas di admin dan (dengan FMS menyala di staging) baris FMS muncul tanpa ada tindakan di browser peserta.
+5. Ulangi dengan notifikasi yang tanda tangannya salah (curl ke endpoint dengan `signature_key` acak): harus dijawab 403 dan tidak mengubah pesanan.
+6. Administrator mencatat tanggal, order, dan potongan log sebagai bukti sebelum `FMS_ENABLED` dinyalakan di produksi.
+
 Skenario khusus web (tidak ada di kontrak):
 
 1. **Email peserta tidak sah:** pesanan uji beremail tidak sah (mis. 201 karakter) menjadi `Perlu tindakan` dengan `EMAIL_TIDAK_VALID` tanpa pernah memanggil FMS. Super-admin: **Perbaiki email peserta**, lalu **Bangun ulang & kirim**; baris hilang dari daftar setelah terbit. Pastikan admin biasa tidak melihat tombol itu dan mendapat 403 bila memanggil URL-nya langsung.
@@ -141,10 +167,10 @@ Skenario khusus web (tidak ada di kontrak):
 
 ## 5. Peringatan era akrual dan rekomendasi tanggal go-live
 
-Berdasarkan pemetaan dampak buku akrual FMS (tahap sebelumnya; dasar angka tahun 2027). **[perlu persetujuan]** dari pemilik dan Finance.
+Berdasarkan pemetaan dampak buku akrual FMS (tahap sebelumnya; dasar angka tahun 2027). Waktu go-live kini **resmi (#104)**; ketetapan teknis jadwal dan pengakuan pendapatan **resmi (#115, #116)**; kebijakan pengakuan per produk tetap keputusan akuntan.
 
 - Buku akrual FMS dimulai **2027-01-01** (`accrualStartDate`). Invoice bertanggal pada atau sesudah itu **wajib punya periode pelaksanaan program** (`scheduleStart`/`scheduleEnd`); tanpa itu FMS menolak `PROGRAM_PERIOD_REQUIRED` (baris `Perlu tindakan`, permanen sampai diperbaiki). Web mengirim jadwal bila program berjadwal sah (D14); program **belajar mandiri** dikirim tanpa jadwal sehingga akan menjadi `PROGRAM_PERIOD_REQUIRED` di era akrual sampai Finance memutuskan kebijakan pengakuan pendapatan per produk (Admin atau Finance Manager FMS menandai produk `WEB-<id>` sebagai "diakui saat terbit", lalu **Proses ulang**). Itu keputusan akuntansi, bukan keputusan kode; **putuskan sebelum go-live** agar tidak membanjiri Pengecualian.
-- **Rekomendasi go-live >= 2027-01-01** (era akrual penuh), dengan akun Midtrans dibuat sebelum Desember 2026 ditutup (tanggal saldo awal <= 2026-12-31). Bila akun dibuat setelah Desember ditutup, tanggal saldo awal harus >= 2027-01-01 sehingga go-live >= 2027-01-02. Go-live sebelum 2027 berarti invoice era kas yang programnya menyentuh 2027 memerlukan inventarisasi saldo awal, dan masa pembekuan buku akhir tahun (sekitar 23 Desember sampai 5 Januari) berisiko; konfirmasi dengan Finance.
+- **Waktu go-live [resmi #104]:** setelah **tutup buku akrual Januari 2027 selesai** dan **PR #6 terpasang di produksi** (paling cepat Februari 2027), tidak bersamaan dengan bulan pertama buku akrual. Akun kas Midtrans dibuat dengan tanggal saldo awal **>= 1 Jan 2027**, di luar pembekuan 23 Des 2026 sampai 5 Jan 2027. Ini **menggantikan** rekomendasi lama di dokumen ini ("go-live >= 2027-01-01 dengan akun dibuat sebelum Desember 2026 ditutup, tanggal saldo awal <= 2026-12-31"). Karena go-live jatuh sesudah buku akrual berjalan, semua invoice web berada di era akrual: **jadwal program wajib** (D14, #115 dan #116).
 - Perubahan jadwal oleh web **setelah** invoice terbit tidak diteruskan (fase 2); Finance memakai "Ubah jadwal" di FMS.
 - `PROGRAM_PERIOD_INVALID` (jadwal terbalik di web) diperbaiki dengan memperbaiki jadwal program di web lalu **Bangun ulang & kirim** (**Proses ulang** di FMS tidak membantu). `PROGRAM_PERIOD_REQUIRED` untuk program berjadwal diperbaiki dengan cara yang sama; untuk program tanpa jadwal Finance menandai produknya "diakui saat terbit" di FMS lalu menekan **Proses ulang**. `SETTLED_BY_CREDIT_NOTE` berarti invoice pesanan itu sudah punya nota kredit sehingga tidak ada sisa tagihan: Finance Manager membatalkan nota kredit bila keliru lalu **Proses ulang**; bila benar, uang peserta dikembalikan (refund) lalu baris ditandai **ditangani manual**. Ketiganya berhenti di `Perlu tindakan` sampai diperbaiki dan kirim ulang memakai kunci baru.
 
@@ -297,8 +323,8 @@ Status email (`status_email`): kosong (belum relevan atau sakelar email mati), `
 
 1. Pagi hari: buka **Pembayaran > Sinkron FMS** (atau lihat badge sidebar). Kosong = tidak ada yang perlu dilakukan.
 2. Per baris, baca **alasan** dan **siapa yang memperbaiki** di panel:
-   - **FMS** (mis. `ACCOUNT_NOT_CONFIGURED`, `NUMBERING_NOT_CONFIRMED`, `BOOKS_CLOSED`, `ACCOUNT_OPENING_DATE`, `INVOICE_NUMBER_COLLISION`, `SETTLED_BY_CREDIT_NOTE`, `CLIENT_INACTIVE`): Finance atau Administrator memperbaikinya di FMS lalu menekan **Proses ulang** di Pengecualian integrasi. Web memeriksa tiap 30 menit dan menandai `SENT` sendiri; atau tekan **Kirim ulang**.
-   - **Web** (mis. `EMAIL_TIDAK_VALID`, `NAMA_TIDAK_VALID`, `DATA_TIDAK_LENGKAP`, `HARGA_TIDAK_VALID`, `PRICE_MISMATCH`, `PROGRAM_PERIOD_INVALID`, `PAYLOAD_RUSAK`): perbaiki datanya (email lewat **Perbaiki email peserta**), lalu **Bangun ulang & kirim** (super-admin). `PROGRAM_PERIOD_REQUIRED` bisa diperbaiki di web (jadwal program berjadwal, lalu **Bangun ulang & kirim**) atau di FMS (program tanpa jadwal: produk ditandai "diakui saat terbit", lalu **Proses ulang**). Untuk `REGISTRATION_MISMATCH`, `KIND_MISMATCH`, `PAID_AT_IN_FUTURE`, dan `RETRY_HABIS` data yang dikirim sudah benar (tidak perlu dibangun ulang): periksa penyebabnya (data pesanan di web, jam server, atau gangguan FMS yang sudah pulih), lalu **Kirim ulang**; bila data web memang benar dan FMS berbeda pendapat, Finance menanganinya manual.
+   - **FMS** (mis. `ACCOUNT_NOT_CONFIGURED`, `NUMBERING_NOT_CONFIRMED`, `BOOKS_CLOSED`, `ACCOUNT_OPENING_DATE`, `INVOICE_NUMBER_COLLISION`, `SETTLED_BY_CREDIT_NOTE`, `CLIENT_INACTIVE`, **`TAX_PROFILE_MISMATCH`**): Finance atau Administrator memperbaikinya di FMS lalu menekan **Proses ulang** di Pengecualian integrasi. Web memeriksa tiap 30 menit dan menandai `SENT` sendiri; atau tekan **Kirim ulang**. `TAX_PROFILE_MISMATCH` berarti profil pajak FMS tercentang PKP: Administrator FMS memeriksa Pajak > Ubah profil pajak (lembaga non-PKP, #110); bila lembaga memang PKP, hentikan pengiriman, tangani pesanan manual lalu **Tandai ditangani manual**, dan minta keputusan baru (integrasi belum mendukung PPN).
+   - **Web** (mis. `EMAIL_TIDAK_VALID`, `NAMA_TIDAK_VALID`, `DATA_TIDAK_LENGKAP`, `HARGA_TIDAK_VALID`, `PRICE_MISMATCH`, `PROGRAM_PERIOD_INVALID`, `PAYLOAD_RUSAK`): perbaiki datanya (email lewat **Perbaiki email peserta**), lalu **Bangun ulang & kirim** (super-admin). **`FRAUD_STATUS_TIDAK_DIKETAHUI`** (kartu `capture` yang fraud status-nya tidak diketahui, tidak dikirim) dan **`FRAUD_NOT_ACCEPTED`** (FMS menolak `capture` yang bukan `accept`): jangan dicatat manual dulu; periksa transaksinya di dasbor Midtrans. Bila sudah `accept` atau `settlement`, super-admin memilih **Bangun ulang & kirim** (web mengambil status terbaru dari Midtrans). **Proses ulang** di FMS tidak membantu untuk `FRAUD_NOT_ACCEPTED`. Bila Midtrans menolak (`deny`) atau pembayaran batal, Finance menekan **Tandai selesai** di FMS dan super-admin **Tandai ditangani manual** di web (alasan wajib). `PROGRAM_PERIOD_REQUIRED` bisa diperbaiki di web (jadwal program berjadwal, lalu **Bangun ulang & kirim**) atau di FMS (program tanpa jadwal: produk ditandai "diakui saat terbit", lalu **Proses ulang**). Untuk `REGISTRATION_MISMATCH`, `KIND_MISMATCH`, `PAID_AT_IN_FUTURE`, dan `RETRY_HABIS` data yang dikirim sudah benar (tidak perlu dibangun ulang): periksa penyebabnya (data pesanan di web, jam server, atau gangguan FMS yang sudah pulih), lalu **Kirim ulang**; bila data web memang benar dan FMS berbeda pendapat, Finance menanganinya manual.
    - **Manual** (mis. `OVERPAYMENT`, `INVOICE_CANCELLED`, `KIND_NOT_SUPPORTED`, `JENIS_TIDAK_DIDUKUNG`; `PEMBAYARAN_DIBATALKAN` dan `PEMBAYARAN_DIREFUND` pada baris `Diabaikan` hanya informasi): Finance menangani di luar jalur otomatis; setelah itu super-admin **Tandai ditangani manual** dengan alasan.
    - **Teknis** (`RESPONS_TIDAK_DIKENAL`, `KUNCI_TIDAK_VALID`, `ID_TIDAK_VALID`, `EXTERNAL_ID_REUSED`, `VALIDATION` tanpa alasan): kemungkinan bug; laporkan ke pengembang bersama `X-Request-Id` dari panel.
 3. Pembayaran yang di-void, di-refund, dilunasi manual, atau "anggap lunas" **sesudah** invoice terbit: **beri tahu Finance** (D6). Web tidak melakukannya otomatis.
@@ -341,8 +367,8 @@ Pengecualian integrasi di FMS adalah tempat pembayaran web yang ditolak otomatis
 
 ## 11. Yang sudah diuji dan yang belum, risiko MySQL/MariaDB
 
-**Sudah diuji otomatis (SQLite, API Midtrans dan FMS dipalsukan; suite penuh 4359 lulus, 0 gagal, 2 peringatan lama):** lihat `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md` bagian 6 untuk daftar berkas dan hasil
-verifikasi penuh. Migrasi dijalankan dari nol pada SQLite sementara (`migrate:fresh`: seluruh migrasi repositori termasuk dua migrasi baru lulus), diulang (`migrate` kedua: "Nothing to migrate"), di-rollback dua langkah lalu dimigrasi lagi, dan skemanya diperiksa (enam index dan empat FK `fms_outbox` bernama eksplisit, dua index dan dua FK `fms_outbox_percobaan`, dua kolom nullable di `pembayaran_pesanan`, nol baris).
+**Sudah diuji otomatis (SQLite, API Midtrans dan FMS dipalsukan; suite penuh setelah kontrak v1.2: 4419 lulus, 0 gagal, 2 peringatan lama; sebelumnya 4359 lulus):** lihat `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md` bagian 6 untuk daftar berkas dan hasil
+verifikasi penuh. Payload web juga diperiksa terhadap skema zod FMS yang sebenarnya (commit kontrak `edc593f9086f53b15ff2cbfb6b6aec64db682004`): delapan skenario lolos, empat kontrol negatif ditolak. Migrasi dijalankan dari nol pada SQLite sementara (`migrate:fresh`: seluruh migrasi repositori termasuk dua migrasi baru lulus), diulang (`migrate` kedua: "Nothing to migrate"), di-rollback dua langkah lalu dimigrasi lagi, dan skemanya diperiksa (enam index dan empat FK `fms_outbox` bernama eksplisit, dua index dan dua FK `fms_outbox_percobaan`, dua kolom nullable di `pembayaran_pesanan`, nol baris).
 
 **Belum diuji (butuh lingkungan nyata):** MySQL/MariaDB sungguhan (versi produksi belum diketahui), pengiriman SMTP sungguhan dan tampilan email di klien email,
 FMS staging sungguhan (tanda tangan diverifikasi terhadap vektor emas kontrak, bukan terhadap server), IP allowlist dan IP keluar hosting, cron tiap menit di hosting,
@@ -367,14 +393,14 @@ beban (banyak pembayaran bersamaan).
 
 ## 12. Keputusan pemilik (D1 sampai D15): default yang dipakai, perlu persetujuan
 
-Semua nilai di bawah adalah **default konservatif yang dipakai pengembang**; belum disetujui pemilik kecuali ditulis lain.
+Semua nilai di bawah adalah **default konservatif yang dipakai pengembang**; belum disetujui pemilik kecuali ditulis **resmi** dengan nomor keputusan di `docs/BUSINESS-DECISIONS.md` (#104 sampai #117, jawaban CEO 21 Des 2026). Butir tanpa nomor tidak boleh dianggap disetujui.
 
 | Id | Keputusan | Default yang dipakai, perlu persetujuan | Status implementasi |
 |---|---|---|---|
-| D1 | Tanggal go-live web | `FMS_GO_LIVE_DATE` = tanggal yang sama dengan go-live kredensial di FMS, diisi bersamaan **terakhir** setelah semua checklist hijau; sebelum itu hook tidak menulis. Rekomendasi tanggal >= 2027-01-01 (bagian 5) | dikerjakan (konfigurasi dan prosedur bagian 3); **tanggal menunggu persetujuan** |
+| D1 | Tanggal go-live web | `FMS_GO_LIVE_DATE` = tanggal yang sama dengan go-live kredensial di FMS, diisi bersamaan **terakhir** setelah semua checklist hijau; sebelum itu hook tidak menulis. **Syarat waktu resmi #104** (setelah tutup buku akrual Januari 2027 selesai dan PR #6 terpasang di produksi; paling cepat Februari 2027; bagian 5) | dikerjakan (konfigurasi dan prosedur bagian 3); **syarat waktu resmi (#104)**, tanggal pastinya belum ditetapkan |
 | D2 | Izin tombol | Tabel di bagian 7 | dikerjakan |
-| D3 | Templat email | Bagian 6: pengirim `MAIL_FROM_ADDRESS`, Reply-To `CONTACT_EMAIL`, dua templat, tanpa BCC, sakelar `FMS_EMAIL_ENABLED=false` | dikerjakan; **teks menunggu persetujuan** |
-| D4 | Perbaiki email yang tidak sah | Aksi super-admin "Perbaiki email peserta" (tercatat di Log Aktivitas) lalu "Bangun ulang & kirim" | dikerjakan |
+| D3 | Templat email | Bagian 6: pengirim `MAIL_FROM_ADDRESS`, Reply-To `CONTACT_EMAIL`, dua templat, tanpa BCC, sakelar `FMS_EMAIL_ENABLED=false` | dikerjakan; email ke peserta dikirim website dengan templat yang disetujui pemilik = **resmi (#114, 3.5)**; **teks templat menunggu persetujuan pemilik (belum ada)** |
+| D4 | Perbaiki email yang tidak sah | Aksi super-admin "Perbaiki email peserta" (tercatat di Log Aktivitas) lalu "Bangun ulang & kirim" | dikerjakan; email kosong atau tidak sah tidak dikirim dan ditandai perlu tindakan admin = **resmi (#114, 3.3)**; bentuk aksinya perlu persetujuan |
 | D5 | Nama peserta | Lebih dari 150 karakter: lipat spasi lalu potong 150; kurang dari 2 karakter: perlu tindakan admin | dikerjakan pada pembangun payload |
 | D6 | Ledger berubah setelah invoice terbit | Tidak diblokir; peringatan baca-saja di panel; SOP memberi tahu Finance | dikerjakan |
 | D7 | Email otomatis | Untuk DP (invoice) dan pembayaran penuh (kwitansi) | dikerjakan |
@@ -384,7 +410,7 @@ Semua nilai di bawah adalah **default konservatif yang dipakai pengembang**; bel
 | D11 | Pembayaran antara go-live FMS dan deploy web | `fms:cocokkan-outbox --dry-run --sejak=YYYY-MM-DD`; baris susulan **tidak** diemail. Rekomendasi: samakan tanggal go-live dengan hari menyala (bagian 3 butir 9) | dikerjakan pada pencocok |
 | D12 | Penamaan dan menu | Tabel `fms_outbox`; item "Sinkron FMS" di grup Pembayaran, terlihat admin dan super-admin | dikerjakan |
 | D13 | ID transaksi Midtrans | Disimpan permanen di buku pembayaran (kolom nullable baru); baris lama memakai fallback ke API Midtrans (hanya pencocok dan "Bangun ulang", tidak pernah webhook) | dikerjakan pada pencatatan |
-| D14 | Jadwal self-paced | Tanggal jadwal dihilangkan (dikirim tanpa jadwal) | dikerjakan pada pembangun payload dan email |
+| D14 | Jadwal self-paced | Tanggal jadwal dihilangkan (dikirim tanpa jadwal) | dikerjakan pada pembangun payload dan email; **resmi (#116)**: rentang > 366 hari = tanpa jadwal, jadwal satu sisi = tidak lengkap; akibat di FMS **#115** |
 | D15 | Pertanyaan hosting | Daftar di bagian 13; belum dijawab | **perlu dijawab sebelum staging** |
 
 ---

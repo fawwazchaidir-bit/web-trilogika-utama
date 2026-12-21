@@ -168,8 +168,8 @@ CI (GitHub Actions, `.github/workflows/tests.yml`) menjalankan seluruh test dan 
 | [`docs/TUGAS-DEVELOPER.md`](docs/TUGAS-DEVELOPER.md) | Rencana tugas per fase beserta status, aturan kerja, dan checklist deploy |
 | [`docs/CHECKLIST-TIM.md`](docs/CHECKLIST-TIM.md) | Langkah deploy dan uji manual untuk tim |
 | [`docs/LMS-WEBHOOK-HMAC.md`](docs/LMS-WEBHOOK-HMAC.md) | Kontrak webhook LMS dan contoh kode pengirim |
-| [`docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md`](docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md) | Integrasi FMS (pembayaran Midtrans menjadi invoice otomatis): prinsip desain, keputusan D1 sampai D15, database, backend, tampilan, tes wajib, di luar cakupan (fase 2 dan 3 belum dibangun) |
-| [`docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md`](docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md) | Integrasi FMS (invoice otomatis): teks email peserta (draf, perlu persetujuan), UI admin, hak akses, keputusan D1 sampai D15, pertanyaan hosting |
+| [`docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md`](docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md) | Integrasi FMS (pembayaran Midtrans menjadi invoice otomatis; kontrak FMS v1.2): prinsip desain, keputusan D1 sampai D15, keputusan CEO resmi #104 sampai #117 dan prasyarat go-live sisi web, database, backend, tampilan, tes wajib, di luar cakupan (fase 2 dan 3 belum dibangun) |
+| [`docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md`](docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md) | Integrasi FMS (invoice otomatis; kontrak FMS v1.2): prasyarat go-live (#104 sampai #117), bukti webhook server Midtrans, teks email peserta (draf, perlu persetujuan), UI admin, hak akses, keputusan D1 sampai D15, pertanyaan hosting |
 | [`docs/meta-pixel-guide.md`](docs/meta-pixel-guide.md), [`docs/meta-pixel-quickref.md`](docs/meta-pixel-quickref.md) | Panduan Meta Pixel |
 
 ## Aturan kerja singkat
