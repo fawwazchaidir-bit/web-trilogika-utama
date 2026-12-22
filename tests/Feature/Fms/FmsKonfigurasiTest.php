@@ -64,6 +64,29 @@ function fmsTanpaEnv(Closure $kerjakan): mixed
     }
 }
 
+/**
+ * Seperti fmsTanpaEnv(), tetapi dengan variabel FMS_* tertentu DIISI ($env: nama => nilai teks, seperti yang dibaca dari .env),
+ * di $_ENV, $_SERVER, dan getenv(). Semua variabel FMS_* lain dihapus, dan keadaan semula dipulihkan sesudahnya.
+ */
+function fmsDenganEnv(array $env, Closure $kerjakan): mixed
+{
+    return fmsTanpaEnv(function () use ($env, $kerjakan) {
+        foreach ($env as $kunci => $nilai) {
+            putenv($kunci.'='.$nilai);
+            $_ENV[$kunci] = $_SERVER[$kunci] = $nilai;
+        }
+
+        try {
+            return $kerjakan();
+        } finally {
+            foreach (array_keys($env) as $kunci) {
+                putenv($kunci);
+                unset($_ENV[$kunci], $_SERVER[$kunci]);
+            }
+        }
+    });
+}
+
 beforeEach(function () {
     Cache::flush();
 });
@@ -257,3 +280,62 @@ it('batas waktu tidak pernah kurang dari satu detik', function () {
 it('konfigurasi FMS tidak menjadi rahasia wajib produksi (kredensial kosong tidak mematikan situs)', function () {
     expect(AppServiceProvider::REQUIRED_PRODUCTION_CONFIG)->toBe(['midtrans.server_key']);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Retensi dari .env: nilai kosong atau tidak sah tidak boleh menjadi "1 hari" (data terhapus sehari kemudian, tidak dapat dipulihkan)
+// ---------------------------------------------------------------------------------------------------------------------
+
+it('FMS_PAYLOAD_RETENSI_HARI dan FMS_PERCOBAAN_RETENSI_HARI dari env: bilangan bulat >= 1 dipakai, selain itu kembali ke 90', function (string $nilai, int $harapan) {
+    $fms = fmsDenganEnv(['FMS_PAYLOAD_RETENSI_HARI' => $nilai, 'FMS_PERCOBAAN_RETENSI_HARI' => $nilai], fn () => require base_path('config/fms.php'));
+
+    expect($fms['payload_retensi_hari'])->toBe($harapan)
+        ->and($fms['percobaan_retensi_hari'])->toBe($harapan);
+
+    config(['fms' => $fms]);
+
+    expect(app(FmsKonfigurasi::class)->payloadRetensiHari())->toBe($harapan)
+        ->and(app(FmsKonfigurasi::class)->percobaanRetensiHari())->toBe($harapan);
+})->with([
+    'sembilan puluh' => ['90', 90],
+    'tiga puluh' => ['30', 30],
+    'satu' => ['1', 1],
+    'seribu' => ['1000', 1000],
+    'dengan spasi' => [' 45 ', 45],
+    'kosong (hasil salinan .env.example yang dikosongkan)' => ['', 90],
+    'nol' => ['0', 90],
+    'negatif' => ['-5', 90],
+    'huruf' => ['abc', 90],
+    'campuran angka dan huruf' => ['9O', 90],
+    'pecahan' => ['3.5', 90],
+    'notasi ilmiah' => ['1e1', 90],
+    'spasi saja' => ['   ', 90],
+]);
+
+it('FMS_PAYLOAD_RETENSI_HARI dan FMS_PERCOBAAN_RETENSI_HARI tidak diatur: bawaan 90', function () {
+    $fms = fmsTanpaEnv(fn () => require base_path('config/fms.php'));
+
+    config(['fms' => $fms]);
+
+    expect(app(FmsKonfigurasi::class)->payloadRetensiHari())->toBe(90)
+        ->and(app(FmsKonfigurasi::class)->percobaanRetensiHari())->toBe(90);
+});
+
+it('retensi() membaca config yang disuntik langsung dengan aturan yang sama (bukan int >= 1 kembali ke 90)', function (mixed $nilai, int $harapan) {
+    config(['fms.payload_retensi_hari' => $nilai, 'fms.percobaan_retensi_hari' => $nilai]);
+
+    expect(app(FmsKonfigurasi::class)->payloadRetensiHari())->toBe($harapan)
+        ->and(app(FmsKonfigurasi::class)->percobaanRetensiHari())->toBe($harapan);
+})->with([
+    'satu' => [1, 1],
+    'tiga puluh' => [30, 30],
+    'string angka' => ['30', 30],
+    'nol' => [0, 90],
+    'negatif' => [-1, 90],
+    'null' => [null, 90],
+    'kosong' => ['', 90],
+    'huruf' => ['abc', 90],
+    'pecahan' => [30.5, 90],
+    'string pecahan' => ['30.5', 90],
+    'boolean' => [true, 90],
+    'larik' => [[30], 90],
+]);

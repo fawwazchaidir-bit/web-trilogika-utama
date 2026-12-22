@@ -146,7 +146,7 @@ final class FmsPenanganan
         }
 
         if (! $this->konfigurasi->emailDiaktifkan()) {
-            throw new FmsPenangananDitolak('Pengiriman email ke peserta belum dinyalakan (FMS_EMAIL_ENABLED=false), jadi email tidak akan terkirim. Nyalakan setelah templat email disetujui.');
+            throw new FmsPenangananDitolak('Pengiriman email ke peserta belum dinyalakan (FMS_EMAIL_ENABLED=false), jadi email tidak akan terkirim. Nyalakan setelah uji staging lulus.');
         }
 
         $hasil = DB::transaction(function () use ($baris, $oleh, $konfirmasi) {

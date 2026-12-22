@@ -44,8 +44,10 @@ final class FmsPemangkas
     {
         $ringkasan = new FmsRingkasan;
 
-        $batasPercobaan = Carbon::now()->subDays(max(1, (int) config('fms.percobaan_retensi_hari', 90)));
-        $batasPayload = Carbon::now()->subDays(max(1, (int) config('fms.payload_retensi_hari', 90)));
+        $konfigurasi = new FmsKonfigurasi;
+
+        $batasPercobaan = Carbon::now()->subDays($konfigurasi->percobaanRetensiHari());
+        $batasPayload = Carbon::now()->subDays($konfigurasi->payloadRetensiHari());
 
         $ringkasan->tambah('percobaan_dihapus', $this->hapusPercobaan($batasPercobaan, $dryRun));
         $ringkasan->tambah('payload_dikosongkan', $this->kosongkanPayload($batasPayload, $dryRun));

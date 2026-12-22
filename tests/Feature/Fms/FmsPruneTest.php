@@ -429,6 +429,21 @@ it('pengosongan payload dalam beberapa kelompok bila jumlahnya melebihi satu kel
     expect(DB::table('fms_outbox')->whereNotNull('payload')->pluck('id')->all())->toBe([$macet->id]);
 });
 
+it('retensi tidak sah di config (kosong, nol, negatif, teks) tidak menjadi satu hari: data tidak dihapus lebih awal dari 90 hari', function (mixed $nilai) {
+    config(['fms.payload_retensi_hari' => $nilai, 'fms.percobaan_retensi_hari' => $nilai]);
+    $baris = prunePayloadBaris(FmsOutbox::SENT, 30);
+    $percobaan = pruneRiwayat($baris, 30);
+    $payloadLama = prunePayloadBaris(FmsOutbox::SENT, 91);
+    $percobaanLama = pruneRiwayat($payloadLama, 91);
+
+    Artisan::call('fms:prune');
+
+    expect(pruneSegar($baris)->payload)->not->toBeNull()
+        ->and(DB::table('fms_outbox_percobaan')->where('id', $percobaan)->exists())->toBeTrue()
+        ->and(pruneSegar($payloadLama)->payload)->toBeNull()
+        ->and(DB::table('fms_outbox_percobaan')->where('id', $percobaanLama)->exists())->toBeFalse();
+})->with(['nol' => [0], 'kosong' => [''], 'negatif' => [-5], 'huruf' => ['abc'], 'null' => [null]]);
+
 it('pengosongan payload benar-benar dipecah per kelompok: tiap UPDATE hanya menyebut id kelompoknya, bukan satu UPDATE untuk semua baris', function () {
     $contoh = prunePayloadBaris(FmsOutbox::SENT, 91);
     $jumlah = FmsPemangkas::KELOMPOK * 2 + 4; // ditambah $contoh: tepat dua kelompok penuh dan satu sisa lima baris

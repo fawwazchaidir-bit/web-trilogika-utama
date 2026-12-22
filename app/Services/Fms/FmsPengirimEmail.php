@@ -23,8 +23,8 @@ use Throwable;
  * email_next_attempt_at, ...) dan TIDAK PERNAH menyentuh status_sinkron: invoice di FMS tidak ikut "gagal" hanya karena
  * email peserta bermasalah. Pengiriman ke FMS ada di FmsPengirimOutbox dan tidak bergantung pada kelas ini.
  *
- * SAKELAR: berjalan hanya bila FMS aktif (FmsKonfigurasi::aktif) DAN FMS_EMAIL_ENABLED=true (bawaan false: templat email
- * harus disetujui pemilik lebih dulu). Baris yang berstatus email kosong (sinkron SENT saat sakelar email masih mati)
+ * SAKELAR: berjalan hanya bila FMS aktif (FmsKonfigurasi::aktif) DAN FMS_EMAIL_ENABLED=true (bawaan false sampai uji staging
+ * lulus; templat email sudah disetujui pemilik pada 22 Des 2026). Baris yang berstatus email kosong (sinkron SENT saat sakelar email masih mati)
  * tidak pernah diambil: menyalakan sakelar kelak tidak membanjiri peserta dengan email lama.
  *
  * AT-LEAST-ONCE, BUKAN EXACTLY-ONCE. Pencegah email ganda ada dua lapis: (1) klaim atomik (UPDATE bersyarat, lihat

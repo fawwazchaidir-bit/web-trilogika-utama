@@ -222,6 +222,17 @@ it('FMS_EMAIL_PELUNASAN_HARI dari env: angka dibaca sebagai int; kosong atau buk
     'nol' => ['0', 0],
     'kosong (hasil salinan .env.example yang dikosongkan)' => ['', 7],
     'huruf' => ['abc', 7],
+    // Jalur env sungguhan (bukan config() yang disuntik langsung): pecahan dan notasi ilmiah tidak boleh dipotong atau dihitung dulu.
+    'pecahan' => ['3.5', 7],
+    'pecahan yang dibulatkan ke bawah' => ['5.9', 7],
+    'pecahan batas atas' => ['60.9', 7],
+    'notasi ilmiah' => ['1e1', 7],
+    'negatif' => ['-3', 7],
+    'di atas batas' => ['61', 7],
+    'sangat besar' => ['100', 7],
+    'campuran angka dan huruf' => ['9O', 7],
+    'dengan spasi' => [' 3 ', 3],
+    'batas atas' => ['60', 60],
 ]);
 
 it('emailPelunasanHari(): hanya bilangan bulat 0 sampai 60 yang dipakai; nilai tidak sah kembali ke 7', function (mixed $nilai, int $harapan) {
