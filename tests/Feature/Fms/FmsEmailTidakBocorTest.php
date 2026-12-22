@@ -33,6 +33,11 @@ use Tests\Support\PembayaranFixtures as F;
  * penolakan SMTP, pelanggaran RFC, galat program tak terduga). Sesudahnya seluruh baris di tempat-tempat di atas diserialisasi
  * dan dicari alamat utuh, versi huruf besar, versi URL-encoded, dan bagian lokalnya. Payload beku outbox sengaja tidak
  * diperiksa: ia memang memuat data peserta sampai dikosongkan fms:prune (itu urusan retensi, bukan log).
+ *
+ * KOLOM YANG DITIMPA: activity_log dan fms_outbox_percobaan hanya bertambah, jadi cukup dibaca di akhir. Kolom teks fms_outbox
+ * (email_pesan_terakhir, pesan_terakhir, alasan, ...) ditimpa langkah berikutnya (SENT mengosongkannya, tandai ditangani manual
+ * atau kirim ulang email menimpanya), sehingga kebocoran di sana hilang sebelum diperiksa bila keadaan akhir saja yang dibaca.
+ * Karena itu tiap kolom teks dipotret SETELAH SETIAP langkah (bcPotret) dan semua potret ikut dicari.
  */
 const BC_EMAIL = 'rahasia.unik.77@contoh-peserta.test';
 
@@ -43,6 +48,9 @@ class BcCatatan
 {
     /** @var list<string> */
     public static array $ditolak = [];
+
+    /** Potret kolom teks fms_outbox sesudah tiap langkah (kolom ini ditimpa langkah berikutnya). @var list<string> */
+    public static array $potret = [];
 }
 
 /** Model log yang menunjuk tabel yang tidak ada: INSERT-nya selalu gagal tanpa DDL (DDL di MySQL/MariaDB meng-commit transaksi tes). */
@@ -77,6 +85,7 @@ beforeEach(function () {
     $this->superAdmin = F::superAdmin();
 
     BcCatatan::$ditolak = [];
+    BcCatatan::$potret = [];
     $this->log = new TestHandler;
     Log::getLogger()->pushHandler($this->log);
 });
@@ -99,6 +108,27 @@ function bcCoba(Closure $aksi): void
     } catch (FmsPenangananDitolak $e) {
         BcCatatan::$ditolak[] = $e->getMessage();
     }
+
+    bcPotret();
+}
+
+/**
+ * Potret seluruh kolom fms_outbox kecuali payload (data peserta yang memang dibekukan) dan catatan_penanganan (alasan ketikan
+ * admin; hanya Activity Log yang menyamarkannya). Dipanggil sesudah SETIAP langkah karena kolom teksnya ditimpa langkah berikutnya.
+ */
+function bcPotret(): void
+{
+    BcCatatan::$potret[] = mb_strtolower((string) json_encode(
+        DB::table('fms_outbox')->get()->map(fn ($b) => collect((array) $b)->except(['payload', 'catatan_penanganan']))->all(),
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
+    ));
+}
+
+/** Jalankan command Artisan FMS lalu potret kolom fms_outbox. */
+function bcArtisan(string $command): void
+{
+    Artisan::call($command);
+    bcPotret();
 }
 
 function bcMaju(int $menit): void
@@ -130,12 +160,12 @@ function bcSmtp(?Throwable $galat): void
 
 function bcKirimOutbox(): void
 {
-    Artisan::call('fms:kirim-outbox');
+    bcArtisan('fms:kirim-outbox');
 }
 
 function bcKirimEmail(): void
 {
-    Artisan::call('fms:kirim-email');
+    bcArtisan('fms:kirim-email');
 }
 
 /** Semua catatan log aplikasi yang tertangkap, termasuk pesan dan jejak tumpukan dari exception yang dilaporkan. */
@@ -161,6 +191,7 @@ function bcKorpus(TestHandler $log): array
         'activity_log' => $teks(DB::table('activity_log')->get()->all()),
         'fms_outbox_percobaan' => $teks(DB::table('fms_outbox_percobaan')->get()->all()),
         'fms_outbox (selain payload dan catatan_penanganan)' => $teks(DB::table('fms_outbox')->get()->map(fn ($b) => collect((array) $b)->except(['payload', 'catatan_penanganan']))->all()),
+        'fms_outbox (potret kolom teks sesudah tiap langkah)' => implode("\n", BcCatatan::$potret),
         'laravel.log' => mb_strtolower(bcTeksLog($log)),
         'pesan penolakan ke admin' => $teks(BcCatatan::$ditolak),
     ];
@@ -234,10 +265,14 @@ it('alur sinkron: semua aksi admin dan pengirim, di jalur sukses dan gagal, tida
     expect(bcSegar($baris)->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN);
     bcMaju(60 * 24);
     FX::palsukan([bcGalatFms(500, 'INTERNAL_ERROR')]);
-    Artisan::call('fms:periksa-status');
+    bcArtisan('fms:periksa-status');
     bcMaju(60 * 24);
     FX::palsukan([new ConnectionException('cURL error 6: tidak dapat menemukan '.BC_EMAIL)]);
-    Artisan::call('fms:periksa-status');
+    bcArtisan('fms:periksa-status');
+    // Galat program tak terduga (bukan jaringan) di pemeriksa status, yang pesannya memuat alamat: hanya nama kelasnya yang boleh dilaporkan.
+    bcMaju(60 * 24);
+    FX::palsukan([new RuntimeException('Galat tak terduga pemeriksa status untuk '.BC_EMAIL)]);
+    bcArtisan('fms:periksa-status');
 
     // 5. Super-admin: bangun ulang, perbaiki email (sah dan tidak sah), lalu tandai ditangani manual dengan alasan berisi alamat.
     bcMaju(10);
@@ -252,8 +287,8 @@ it('alur sinkron: semua aksi admin dan pengirim, di jalur sukses dan gagal, tida
     expect(bcSegar($baris)->status_sinkron)->toBe(FmsOutbox::DISMISSED);
 
     // 6. Pekerja lain yang menyentuh baris yang sama.
-    Artisan::call('fms:cocokkan-outbox');
-    Artisan::call('fms:prune');
+    bcArtisan('fms:cocokkan-outbox');
+    bcArtisan('fms:prune');
 
     $korpus = bcKorpus($this->log);
 
@@ -264,7 +299,7 @@ it('alur sinkron: semua aksi admin dan pengirim, di jalur sukses dan gagal, tida
         ->toContain(FmsPenanganan::EVENT_KIRIM_ULANG, FmsPenanganan::EVENT_PAYLOAD_DIBANGUN_ULANG, FmsPenanganan::EVENT_DITANDAI_SELESAI, FmsPenanganan::EVENT_EMAIL_PESERTA_DIPERBAIKI)
         ->and($korpus['activity_log'])->toContain('r***@contoh-peserta.test')->toContain('p***@contoh-peserta.test')
         ->and($korpus['fms_outbox_percobaan'])->toContain('"tipe":"post"')->toContain('"tipe":"ulang"')->toContain('"tipe":"status"')
-        ->and($korpus['laravel.log'])->toContain('fms:')->toContain('runtimeexception')
+        ->and($korpus['laravel.log'])->toContain('fms:')->toContain('runtimeexception')->toContain('galat program saat memeriksa status')
         ->and(BcCatatan::$ditolak)->not->toBeEmpty();
 });
 

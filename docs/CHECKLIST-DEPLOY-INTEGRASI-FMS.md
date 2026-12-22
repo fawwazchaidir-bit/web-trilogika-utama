@@ -435,7 +435,8 @@ ini tidak punya tabel `audit_logs`).
   `fms:prune`, bagian 8), dan email yang dikirim ke peserta (serta `catatan_penanganan` bila admin mengetiknya sendiri). Tidak ada di
   `activity_log`, `fms_outbox_percobaan`, kolom teks `fms_outbox` selain `catatan_penanganan`, pesan sukses atau penolakan di panel, maupun
   `laravel.log`. Dijaga tes `FmsEmailTidakBocorTest` (semua aksi admin dan semua pengirim, jalur sukses dan gagal, termasuk galat SMTP,
-  RFC, jaringan, dan galat program yang pesannya memuat alamat).
+  RFC, jaringan, dan galat program yang pesannya memuat alamat; kolom teks `fms_outbox` yang ditimpa langkah berikutnya dipotret
+  sesudah setiap langkah, jadi kebocoran sesaat di `email_pesan_terakhir` pun tertangkap).
 - Batas yang tidak bisa dijaga kode FMS: `MAIL_MAILER=log` menulis seluruh email ke `laravel.log` (bagian 2).
 - Prinsip privasi lain tetap: log aplikasi hanya memuat uuid pesanan, id buku, status HTTP, `reason`, `X-Request-Id`, durasi, dan nama
   kelas galat; tidak pernah rahasia, badan, nama, atau email.
