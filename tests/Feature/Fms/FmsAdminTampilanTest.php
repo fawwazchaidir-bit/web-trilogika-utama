@@ -559,6 +559,146 @@ it('halaman Sinkron FMS: tombol per peran dan tanpa N+1', function () {
     expect($banyak)->toBe($sedikit);
 });
 
+// ---------------------------------------------------------------------------------------------------------------------
+// K-W4: peringatan "tidak bisa dibatalkan" di form Tandai ditangani manual (partial dipakai panel detail DAN halaman daftar)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Kalimat yang diputuskan pemilik (K-W4). Hanya klaim yang benar di tahap sinkron (DISMISSED) maupun email (DILEWATI). */
+function adKalimatPeringatanSelesai(): string
+{
+    return 'Tindakan ini tidak bisa dibatalkan: pengiriman otomatis untuk baris ini dihentikan dan penandaan ini tidak bisa dicabut.';
+}
+
+/** Semua formulir "Tandai ditangani manual" yang dirender di halaman (satu per baris yang boleh ditandai). */
+function adFormTandaiSelesai(string $html): array
+{
+    preg_match_all('#<form\b[^>]*data-form-fms="tandai-selesai".*?</form>#s', $html, $cocok);
+
+    return $cocok[0];
+}
+
+/** Teks (tanpa tag, spasi dirapatkan) tiap paragraf peringatan K-W4 yang dirender, apa adanya dari HTML. */
+function adTeksPeringatanSelesai(string $html): array
+{
+    preg_match_all('#<p\b[^>]*data-fms-selesai-peringatan[^>]*>(.*?)</p>#s', $html, $cocok);
+
+    return array_map(fn (string $isi) => trim(preg_replace('/\s+/', ' ', strip_tags($isi))), $cocok[1]);
+}
+
+it('K-W4: panel detail, super-admin: form Tandai ditangani manual memuat satu kalimat "tidak bisa dibatalkan" di dalam formnya, di dekat tombol bahaya', function () {
+    $baris = adDitolak();
+
+    $html = $this->actingAs($this->superAdmin)->get(route('admin.pesan-program.show', $baris->pesan_program_id))->assertOk()->getContent();
+    $form = adFormTandaiSelesai($html);
+    $teks = adTeksPeringatanSelesai($html);
+
+    expect($html)->toContain('data-fms-baris="'.$baris->id.'"')
+        ->and($form)->toHaveCount(1)
+        ->and($teks)->toBe([adKalimatPeringatanSelesai()])
+        // Satu kalimat: tepat satu tanda akhir kalimat, di ujung.
+        ->and(preg_match_all('/[.!?](?:\s|$)/u', $teks[0]))->toBe(1)
+        // Di dalam form yang sama dengan tombol bahaya, bukan di tempat lain di halaman.
+        ->and($form[0])->toContain('data-fms-selesai-peringatan')->toContain('btn btn-danger btn-sm');
+});
+
+it('K-W4: halaman daftar Sinkron FMS: setiap form Tandai ditangani manual memuat kalimat peringatan yang sama; tata letak form tidak berubah', function () {
+    FX::aktifkan();
+    adDitolak(['nama' => 'Peserta A']);
+    adDitolak(['nama' => 'Peserta B']);
+
+    $html = $this->actingAs($this->superAdmin)->get(route('admin.fms.index'))->assertOk()->getContent();
+    $form = adFormTandaiSelesai($html);
+
+    expect($form)->toHaveCount(2)
+        ->and(adTeksPeringatanSelesai($html))->toBe([adKalimatPeringatanSelesai(), adKalimatPeringatanSelesai()]);
+
+    foreach ($form as $isi) {
+        // Kalimat ada di antara paragraf penjelasan dan kolom alasan; kolom alasan dan tombol tetap ada.
+        expect($isi)->toContain('data-fms-selesai-peringatan')->toContain('name="alasan"')->toContain('data-cegah-ganda')
+            ->and(strpos($isi, 'data-fms-selesai-peringatan'))->toBeLessThan(strpos($isi, 'name="alasan"'));
+    }
+});
+
+it('K-W4: peran yang tidak berhak (admin) tidak melihat form maupun kalimatnya, di panel detail maupun halaman daftar', function () {
+    FX::aktifkan();
+    $baris = adDitolak();
+
+    $detail = $this->actingAs($this->admin)->get(route('admin.pesan-program.show', $baris->pesan_program_id))->assertOk()->getContent();
+    $daftar = $this->actingAs($this->admin)->get(route('admin.fms.index'))->assertOk()->getContent();
+
+    // Pembanding: halaman memang memuat baris dan tombol lain milik admin, hanya bagian super-admin yang tidak ada.
+    expect($detail)->toContain('data-fms-baris="'.$baris->id.'"')->toContain('data-aksi-fms="kirim-ulang"')
+        ->and($daftar)->toContain('data-fms-id="'.$baris->id.'"')->toContain('data-aksi-fms="kirim-ulang"');
+
+    foreach ([$detail, $daftar] as $html) {
+        expect(adFormTandaiSelesai($html))->toBe([])
+            ->and(adTeksPeringatanSelesai($html))->toBe([])
+            ->and($html)->not->toContain('data-fms-selesai-peringatan')->not->toContain('tidak bisa dibatalkan')
+            ->not->toContain('data-aksi-fms="tandai-selesai"');
+    }
+});
+
+it('K-W4: baris yang tidak boleh ditandai (terbit, diabaikan, ditandai, menunggu) tidak punya form maupun kalimat walau dilihat super-admin', function () {
+    FX::aktifkan();
+
+    foreach ([FmsOutbox::SENT, FmsOutbox::IGNORED, FmsOutbox::DISMISSED, FmsOutbox::PENDING] as $status) {
+        $baris = adBarisStatus('Peserta '.$status, $status);
+
+        $html = $this->actingAs($this->superAdmin)->get(route('admin.pesan-program.show', $baris->pesan_program_id))->assertOk()->getContent();
+
+        expect($html)->toContain('data-fms-baris="'.$baris->id.'"')
+            ->and(adFormTandaiSelesai($html))->toBe([])
+            ->and($html)->not->toContain('data-fms-selesai-peringatan')->not->toContain('data-aksi-fms="tandai-selesai"');
+    }
+});
+
+it('K-W4: tahap email (invoice terbit, email macet): kalimat yang sama tampil di panel detail dan halaman daftar', function () {
+    FX::aktifkan();
+    $baris = adBarisStatus('Peserta Email Macet', FmsOutbox::SENT, FmsOutbox::NEEDS_ADMIN);
+
+    $detail = $this->actingAs($this->superAdmin)->get(route('admin.pesan-program.show', $baris->pesan_program_id))->assertOk()->getContent();
+    $daftar = $this->actingAs($this->superAdmin)->get(route('admin.fms.index'))->assertOk()->getContent();
+
+    expect(adTeksPeringatanSelesai($detail))->toBe([adKalimatPeringatanSelesai()])
+        ->and(adTeksPeringatanSelesai($daftar))->toBe([adKalimatPeringatanSelesai()])
+        ->and(adFormTandaiSelesai($detail))->toHaveCount(1)->and(adFormTandaiSelesai($daftar))->toHaveCount(1);
+});
+
+it('K-W4: tidak ada aksi "Buka kembali": tidak ada tombol, tidak ada rute, dan baris yang sudah ditandai tidak punya aksi pembuka', function () {
+    FX::aktifkan();
+    $baris = adDitolak();
+    $url = route('admin.pesan-program.show', $baris->pesan_program_id);
+
+    $sebelum = $this->actingAs($this->superAdmin)->get($url)->assertOk()->getContent();
+    $daftar = $this->get(route('admin.fms.index'))->assertOk()->getContent();
+
+    // Keputusan pemilik: tanda ini final. Tidak ada rute admin.fms.* yang membuka kembali, apa pun namanya.
+    $namaRute = collect(Route::getRoutes()->getRoutesByName())->keys()->filter(fn (string $nama) => str_starts_with($nama, 'admin.fms.'))->values()->all();
+    expect($namaRute)->not->toBeEmpty()
+        ->and(collect($namaRute)->filter(fn (string $nama) => preg_match('/buka|kembali|reopen|pulih|batal/i', $nama) === 1)->all())->toBe([]);
+
+    foreach ([$sebelum, $daftar] as $html) {
+        expect($html)->not->toMatch('/<(button|a)\b[^>]*>\s*(Buka|Membuka)\s+kembali/iu')->not->toMatch('/data-aksi-fms="[^"]*(buka|kembali)[^"]*"/i');
+    }
+
+    $this->post(route('admin.fms.selesai', $baris), ['kembali' => 'detail', '_baris' => $baris->id, 'alasan' => 'Finance sudah mencatat manual di FMS'])->assertSessionHas('success');
+    $sesudah = $this->get($url)->assertOk()->getContent();
+
+    expect(adSegar($baris)->status_sinkron)->toBe(FmsOutbox::DISMISSED)
+        ->and($sesudah)->toContain('data-fms-status="DISMISSED"')
+        ->not->toContain('data-aksi-fms="kirim-ulang"')->not->toContain('data-aksi-fms="bangun-ulang"')->not->toContain('data-aksi-fms="tandai-selesai"')
+        ->not->toContain('data-fms-selesai-peringatan')
+        ->and($sesudah)->not->toMatch('/Buka\s+kembali/iu');
+
+    // Jalur lain pun tertutup: kirim ulang dan bangun ulang pada baris yang sudah ditandai ditolak, status tetap DISMISSED.
+    $resend = adSegar($baris)->resend_seq;
+
+    foreach (['admin.fms.kirim-ulang', 'admin.fms.bangun-ulang'] as $rute) {
+        $this->post(route($rute, $baris), ['kembali' => 'detail', '_baris' => $baris->id])->assertSessionHasErrors('fms');
+        expect(adSegar($baris)->status_sinkron)->toBe(FmsOutbox::DISMISSED)->and(adSegar($baris)->resend_seq)->toBe($resend);
+    }
+});
+
 it('halaman Sinkron FMS: nama peserta dan semua isian di-escape; payload tidak dimuat', function () {
     FX::aktifkan();
     $racun = '<script>alert("xss")</script>';

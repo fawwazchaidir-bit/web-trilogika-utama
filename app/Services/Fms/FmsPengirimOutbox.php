@@ -37,8 +37,32 @@ use Throwable;
  * menghentikan SELURUH batch dan menunda 15 menit; baris yang sedang dikerjakan dijadwalkan ulang tanpa menghabiskan
  * urutan backoff-nya. Ini melindungi web dari terkunci oleh blokir IP FMS (20 gagal-otentikasi per 5 menit).
  *
+ * GALAT PROGRAM TAK TERDUGA (keputusan pemilik R-8, F-2; melanjutkan temuan K-W5): bug yang muncul saat memproses SATU baris
+ * (pembangun, penangan balasan, riwayat gagal ditulis, dan sebagainya) tidak boleh menahan baris lain dan tidak boleh dicoba
+ * selamanya tanpa terlihat.
+ *  - Per baris: galat ke-1 dan ke-2 menjadwalkan baris lagi lima menit kemudian (FAILED_RETRYABLE, alasan GALAT_PROGRAM_<n>);
+ *    galat ke-3 BERUNTUN menjadikannya NEEDS_ADMIN/GALAT_PROGRAM (muncul di "perlu tindakan", badge sidebar, dan filter, dan
+ *    dapat dikirim ulang admin setelah bug diperbaiki). Putaran LANJUT ke baris berikutnya.
+ *  - Batas per putaran: setelah FmsAlasan::MAKS_GALAT_PER_PUTARAN (5) galat program, putaran BERHENTI (BERHENTI_GALAT) dan baris
+ *    yang tersisa tidak disentuh, supaya bug yang mengenai banyak baris sekaligus tidak menjadi badai galat. Baris yang baru
+ *    galat dijadwalkan lima menit ke depan, jadi putaran berikutnya langsung mengerjakan baris sesudahnya.
+ *  - Hitungan beruntun disimpan di kode alasan (lihat FmsAlasan::galatProgramKe): kolom yang sudah ada, ditulis dalam UPDATE
+ *    yang sama dengan perpindahan status, dan terputus sendiri oleh hasil lain apa pun (balasan sukses, gangguan sementara
+ *    FMS, kirim ulang, bangun ulang). Riwayat percobaan (fms_outbox_percobaan) sengaja TIDAK dipakai sebagai sumber hitungan:
+ *    penulisannya bisa justru yang gagal, dan satu baris riwayat POST yang sah di sela galat akan memutus rangkaian.
+ *    `percobaan` juga tidak dipakai: kolom itu menghitung POST yang selesai diklasifikasi (backoff, batas tiga percobaan
+ *    untuk balasan tak dikenal), jadi galat program mengembalikannya ke nilai sebelum klaim.
+ *  - Galat INFRASTRUKTUR (database putus, deadlock; FmsGalatInfrastruktur dan AuditLog::mematikanTransaksi) berlaku untuk
+ *    semua baris: putaran BERHENTI, baris dilepas tanpa dihitung (percobaan dikembalikan, lease dilepas) dan tidak pernah
+ *    dieskalasi karena database bermasalah. Bila pencatatan galat itu sendiri gagal, database dianggap bermasalah dan putaran
+ *    juga berhenti. Kegagalan klaim (database) tidak ditangkap: pengecualiannya keluar dari putaran dan menghentikannya,
+ *    baris belum disentuh.
+ *  - Setiap perpindahan status menulis lewat query Eloquent sehingga updated_at ikut diperbarui; untuk baris yang dieskalasi
+ *    updated_at = waktu eskalasi.
+ *
  * PRIVASI: riwayat dan log hanya memuat uuid pesanan, status HTTP, reason, X-Request-Id, dan durasi. Tidak pernah badan
- * permintaan/balasan, header otentikasi, rahasia, atau pesan bebas dari FMS.
+ * permintaan/balasan, header otentikasi, rahasia, atau pesan bebas dari FMS. Pesan pengecualian program tidak pernah
+ * disimpan atau dicatat (dapat memuat nilai bind atau data peserta); hanya nama kelasnya.
  */
 final class FmsPengirimOutbox
 {
@@ -56,7 +80,8 @@ final class FmsPengirimOutbox
 
     /**
      * Satu putaran: kirim paling banyak $limit baris yang jatuh tempo dalam $anggaranDetik. Berhenti lebih awal bila
-     * fitur mati, sirkuit terbuka, anggaran waktu habis, atau terjadi galat program.
+     * fitur mati, sirkuit terbuka, anggaran waktu habis, terjadi galat infrastruktur, atau sudah MAKS_GALAT_PER_PUTARAN galat
+     * program dalam putaran ini. Galat program pada satu baris selebihnya tidak menghentikan putaran (lihat docblock kelas).
      */
     public function jalankan(int $limit, int $anggaranDetik, ?FmsClient $klien = null): FmsRingkasan
     {
@@ -74,6 +99,7 @@ final class FmsPengirimOutbox
 
         $klien ??= FmsClient::dariKonfigurasi($this->konfigurasi);
         $batas = Carbon::now()->addSeconds(max(1, $anggaranDetik));
+        $galatProgram = 0;
 
         foreach ($this->kandidat(max(1, $limit)) as $id) {
             if (Carbon::now()->greaterThanOrEqualTo($batas)) {
@@ -98,10 +124,18 @@ final class FmsPengirimOutbox
             try {
                 $this->proses($baris, $klien, $ringkasan);
             } catch (Throwable $e) {
-                $this->lepaskanSetelahGalat($baris, $e);
                 $ringkasan->tambah('galat');
-                $ringkasan->berhenti = FmsRingkasan::BERHENTI_GALAT;
-                break;
+
+                if (! $this->tanganiGalat($baris, $e, $ringkasan)) {
+                    $ringkasan->berhenti = FmsRingkasan::BERHENTI_GALAT;
+                    break;
+                }
+
+                if (++$galatProgram >= FmsAlasan::MAKS_GALAT_PER_PUTARAN) {
+                    $ringkasan->berhenti = FmsRingkasan::BERHENTI_GALAT;
+                    $this->laporkanBatasPutaran($galatProgram);
+                    break;
+                }
             }
         }
 
@@ -430,26 +464,120 @@ final class FmsPengirimOutbox
     }
 
     /**
-     * Galat program tak terduga di tengah baris: lepaskan lease supaya baris tidak macet di SENDING sampai lease habis,
-     * jadwalkan lagi dengan jeda lima menit, dan laporkan tanpa pesan galat (dapat memuat nilai bind/data pribadi).
+     * Galat tak terduga di tengah satu baris. Mengembalikan true bila putaran boleh lanjut ke baris berikutnya (galat
+     * program: sudah dihitung pada baris ini), false bila harus berhenti (galat infrastruktur, atau pencatatan galat itu
+     * sendiri gagal sehingga database patut dicurigai). Tidak pernah melempar dan tidak pernah mencatat pesan pengecualian.
      */
-    private function lepaskanSetelahGalat(FmsOutbox $baris, Throwable $e): void
+    private function tanganiGalat(FmsOutbox $baris, Throwable $e, FmsRingkasan $ringkasan): bool
     {
-        try {
-            $this->penulis->ubahBila($baris->getKey(), ['status_sinkron' => FmsOutbox::SENDING, 'percobaan' => $baris->percobaan], [
-                'status_sinkron' => FmsOutbox::FAILED_RETRYABLE,
-                'alasan' => 'GALAT_PROGRAM',
-                'pesan_terakhir' => 'Galat program saat mengirim; dicoba lagi otomatis. Bila berulang, laporkan ke pengembang.',
-                'locked_until' => null,
-                'next_attempt_at' => Carbon::now()->addMinutes(5),
-            ]);
+        $infrastruktur = FmsGalatInfrastruktur::menghentikanPutaran($e);
+        $galatKe = 0;
+        $lanjut = ! $infrastruktur;
 
-            Log::error('FMS: galat program saat mengirim satu baris outbox; putaran dihentikan.', [
+        try {
+            if ($infrastruktur) {
+                $this->lepaskanTanpaHitung($baris);
+            } else {
+                $galatKe = $this->hitungGalatProgram($baris, $ringkasan);
+            }
+        } catch (Throwable) {
+            // Mencatat saja gagal: database sendiri bermasalah. Baris tetap SENDING dan dipulihkan setelah lease habis.
+            $lanjut = false;
+        }
+
+        $pesan = match (true) {
+            $infrastruktur => 'FMS: galat infrastruktur saat mengirim satu baris outbox; putaran dihentikan, baris tidak dihitung sebagai galat program.',
+            ! $lanjut => 'FMS: galat program saat mengirim satu baris outbox, dan pencatatan galat itu gagal; putaran dihentikan.',
+            $galatKe >= FmsAlasan::MAKS_GALAT_PROGRAM => 'FMS: galat program beruntun pada satu baris outbox mencapai batas; baris dieskalasi ke NEEDS_ADMIN/GALAT_PROGRAM, putaran dilanjutkan.',
+            default => 'FMS: galat program saat mengirim satu baris outbox; putaran dilanjutkan ke baris berikutnya.',
+        };
+
+        try {
+            Log::error($pesan, [
                 'order_uuid' => (string) $baris->order_uuid,
                 'exception' => $e::class,
+                'galat_beruntun' => $galatKe,
             ]);
         } catch (Throwable) {
-            // Tidak ada lagi tempat melapor; lease habis dalam LEASE_MENIT dan baris dipulihkan.
+            // Tidak ada lagi tempat melapor.
+        }
+
+        return $lanjut;
+    }
+
+    /**
+     * Galat program pada satu baris: tambahkan hitungan beruntun (dibaca dari kode alasan saat klaim, lihat
+     * FmsAlasan::galatProgramKe). Di bawah batas: FAILED_RETRYABLE/GALAT_PROGRAM_<n>, dicoba lagi lima menit kemudian. Pada
+     * batas: NEEDS_ADMIN/GALAT_PROGRAM dengan pesan dari katalog (tanpa pesan pengecualian), lease dilepas, tanpa jadwal.
+     * `percobaan` dikembalikan ke nilai sebelum klaim: galat program bukan hasil POST yang diklasifikasi, jadi tidak boleh
+     * menggeser backoff atau batas tiga percobaan. Ditulis dengan syarat yang sama dengan hasil lain (SENDING dan nilai
+     * percobaan saat klaim): bila lease sudah diambil proses lain, tidak ada yang berubah. Mengembalikan galat beruntun ke-n
+     * (0 bila penulisan dibuang karena klaim sudah milik proses lain).
+     */
+    private function hitungGalatProgram(FmsOutbox $baris, FmsRingkasan $ringkasan): int
+    {
+        $ke = FmsAlasan::hitungGalatProgram($baris->alasan) + 1;
+        $habis = $ke >= FmsAlasan::MAKS_GALAT_PROGRAM;
+        $milik = ['status_sinkron' => FmsOutbox::SENDING, 'percobaan' => $baris->percobaan];
+
+        $kolom = [
+            'percobaan' => max(0, $baris->percobaan - 1),
+            'locked_until' => null,
+        ];
+
+        if ($habis) {
+            $kolom += [
+                'status_sinkron' => FmsOutbox::NEEDS_ADMIN,
+                'alasan' => FmsAlasan::GALAT_PROGRAM,
+                'pesan_terakhir' => mb_substr(FmsAlasan::pesan(FmsAlasan::GALAT_PROGRAM), 0, 500),
+                // Dipakai fms:periksa-status sebagai jadwal pemeriksaan berikutnya (kosong = segera).
+                'next_attempt_at' => null,
+            ];
+        } else {
+            $alasan = FmsAlasan::galatProgramKe($ke);
+            $kolom += [
+                'status_sinkron' => FmsOutbox::FAILED_RETRYABLE,
+                'alasan' => $alasan,
+                'pesan_terakhir' => mb_substr(FmsAlasan::pesan($alasan), 0, 500),
+                'next_attempt_at' => Carbon::now()->addMinutes(FmsAlasan::JEDA_GALAT_PROGRAM_MENIT),
+            ];
+        }
+
+        if (! $this->penulis->ubahBila($baris->getKey(), $milik, $kolom)) {
+            return 0;
+        }
+
+        if ($habis) {
+            $ringkasan->tambah('perlu_admin');
+        }
+
+        return $ke;
+    }
+
+    /**
+     * Galat infrastruktur: lepaskan klaim tanpa menghitung. `percobaan` dikembalikan dan lease dilepas (locked_until kosong),
+     * status tetap SENDING; baris yang SENDING tanpa lease langsung jatuh tempo lagi (lihat jatuhTempo), jadi putaran
+     * berikutnya mencobanya segera. Alasan dan hitungan galat program tidak disentuh: percobaan yang terpotong oleh
+     * database tidak berarti apa-apa tentang baris ini. Bila database memang mati, penulisan ini ikut gagal dan baris
+     * dipulihkan oleh habisnya lease (LEASE_MENIT).
+     */
+    private function lepaskanTanpaHitung(FmsOutbox $baris): void
+    {
+        $this->penulis->ubahBila($baris->getKey(), ['status_sinkron' => FmsOutbox::SENDING, 'percobaan' => $baris->percobaan], [
+            'percobaan' => max(0, $baris->percobaan - 1),
+            'locked_until' => null,
+        ]);
+    }
+
+    /** Satu peringatan saat putaran dihentikan oleh batas galat program per putaran (tanpa data baris). */
+    private function laporkanBatasPutaran(int $jumlah): void
+    {
+        try {
+            Log::warning('FMS: putaran kirim-outbox dihentikan karena galat program berulang dalam satu putaran; baris sisanya menunggu putaran berikutnya.', [
+                'galat_program' => $jumlah,
+            ]);
+        } catch (Throwable) {
+            // Tidak ada lagi tempat melapor.
         }
     }
 }

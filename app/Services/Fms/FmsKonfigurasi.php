@@ -31,6 +31,15 @@ final class FmsKonfigurasi
     /** Bentuk Key ID kredensial FMS (KEY_ID_PATTERN di kontrak). */
     public const POLA_KEY_ID = '/^fmsk_[0-9a-f]{20}\z/';
 
+    /** Bawaan FMS_EMAIL_PELUNASAN_HARI: batas pelunasan di email invoice DP = H-7 jadwal. */
+    public const PELUNASAN_HARI_BAWAAN = 7;
+
+    /** Batas atas yang masuk akal untuk FMS_EMAIL_PELUNASAN_HARI; lebih dari ini dianggap salah ketik. */
+    public const PELUNASAN_HARI_MAKS = 60;
+
+    /** Bawaan FMS_PAYLOAD_RETENSI_HARI dan FMS_PERCOBAAN_RETENSI_HARI (keputusan pemilik D8, 22 Des 2026). */
+    public const RETENSI_HARI_BAWAAN = 90;
+
     private const KUNCI_CACHE_PERINGATAN = 'fms:peringatan-konfigurasi';
 
     /** Sakelar FMS_ENABLED saja, tanpa menilai kelengkapan. */
@@ -39,10 +48,79 @@ final class FmsKonfigurasi
         return (bool) config('fms.enabled', false);
     }
 
-    /** Sakelar FMS_EMAIL_ENABLED: email invoice/kwitansi ke peserta (bawaan mati; templat harus disetujui pemilik dulu). */
+    /** Sakelar FMS_EMAIL_ENABLED: email invoice/kwitansi ke peserta (bawaan mati sampai uji staging lulus; templat disetujui pemilik 22 Des 2026). */
     public function emailDiaktifkan(): bool
     {
         return (bool) config('fms.email_enabled', false);
+    }
+
+    /**
+     * Berapa hari sebelum tanggal mulai kelas email invoice DP meminta pelunasan (FMS_EMAIL_PELUNASAN_HARI, bawaan 7).
+     * Hanya bilangan bulat 0 sampai 60 yang diterima; selain itu (kosong, bukan angka, pecahan, notasi ilmiah, negatif,
+     * terlalu besar, atau bukan angka sama sekali) dibaca sebagai bawaan. Salah ketik di .env tidak boleh melempar galat
+     * di tengah pengiriman email, dan tidak boleh diam-diam menggeser batas pelunasan ke tanggal yang aneh.
+     */
+    public function emailPelunasanHari(): int
+    {
+        return self::pelunasanHariDari(config('fms.email_pelunasan_hari'));
+    }
+
+    /**
+     * Nilai FMS_EMAIL_PELUNASAN_HARI yang dipakai untuk $nilai mentah: bilangan bulat 0 sampai 60, selain itu 7. Dipanggil
+     * config/fms.php pada nilai env mentah (supaya "3.5" tidak terpotong menjadi 3 dan "1e1" tidak dihitung menjadi 10 sebelum
+     * divalidasi) dan emailPelunasanHari() pada nilai config (yang di tes bisa disuntik langsung).
+     */
+    public static function pelunasanHariDari(mixed $nilai): int
+    {
+        $hari = self::bilanganBulat($nilai);
+
+        return $hari !== null && $hari >= 0 && $hari <= self::PELUNASAN_HARI_MAKS ? $hari : self::PELUNASAN_HARI_BAWAAN;
+    }
+
+    /** Masa simpan payload beku (hari sejak dibuat) untuk fms:prune: bilangan bulat >= 1, selain itu 90. */
+    public function payloadRetensiHari(): int
+    {
+        return self::retensiHariDari(config('fms.payload_retensi_hari'));
+    }
+
+    /** Masa simpan riwayat percobaan (hari sejak dicatat) untuk fms:prune: bilangan bulat >= 1, selain itu 90. */
+    public function percobaanRetensiHari(): int
+    {
+        return self::retensiHariDari(config('fms.percobaan_retensi_hari'));
+    }
+
+    /**
+     * Hari retensi untuk $nilai mentah: bilangan bulat >= 1, selain itu 90 (RETENSI_HARI_BAWAAN). Nilai kosong, 0, negatif,
+     * pecahan, atau teks (mis. baris FMS_PAYLOAD_RETENSI_HARI= yang dikosongkan di .env) TIDAK boleh menjadi 1 hari: fms:prune
+     * menghapus riwayat dan mengosongkan payload yang lebih tua dari itu dan tidak dapat dipulihkan. Bawaan 90 adalah
+     * keputusan pemilik, jadi nilai yang tidak dapat dibaca jatuh ke sana, bukan ke batas terpendek.
+     */
+    public static function retensiHariDari(mixed $nilai): int
+    {
+        $hari = self::bilanganBulat($nilai);
+
+        return $hari !== null && $hari >= 1 ? $hari : self::RETENSI_HARI_BAWAAN;
+    }
+
+    /**
+     * Bilangan bulat murni dari int atau string ("14", " 10 "), atau null. Pecahan ("3.5"), notasi ilmiah ("1e1"), teks, kosong,
+     * boolean, larik, dan float ditolak: tidak ada pembulatan atau penghitungan diam-diam.
+     */
+    private static function bilanganBulat(mixed $nilai): ?int
+    {
+        if (is_string($nilai)) {
+            $nilai = trim($nilai);
+        } elseif (! is_int($nilai)) {
+            return null;
+        }
+
+        if ($nilai === '') {
+            return null;
+        }
+
+        $hasil = filter_var($nilai, FILTER_VALIDATE_INT);
+
+        return $hasil === false ? null : $hasil;
     }
 
     /**

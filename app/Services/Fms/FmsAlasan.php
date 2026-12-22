@@ -93,6 +93,31 @@ final class FmsAlasan
 
     public const PEMBAYARAN_DIREFUND = 'PEMBAYARAN_DIREFUND';
 
+    /**
+     * Galat program tak terduga (bug, bukan gangguan FMS atau jaringan) pada SATU baris, sebanyak MAKS_GALAT_PROGRAM kali
+     * beruntun: baris menjadi NEEDS_ADMIN dengan alasan ini (keputusan pemilik R-8, F-2). Selama belum mencapai batas, baris
+     * FAILED_RETRYABLE membawa alasan GALAT_PROGRAM_<n> (n = galat beruntun yang sudah terjadi), lihat galatProgramKe().
+     */
+    public const GALAT_PROGRAM = 'GALAT_PROGRAM';
+
+    /** Banyak galat program beruntun pada satu baris sebelum pengiriman otomatis dihentikan (keputusan pemilik R-8). */
+    public const MAKS_GALAT_PROGRAM = 3;
+
+    /**
+     * Banyak galat program (baris mana pun) dalam SATU putaran command sebelum putaran dihentikan, supaya bug yang mengenai
+     * banyak baris sekaligus tidak menjadi badai galat. Baris yang belum disentuh menunggu putaran berikutnya.
+     */
+    public const MAKS_GALAT_PER_PUTARAN = 5;
+
+    /** Jeda sebelum baris dicoba lagi setelah galat program yang belum mencapai MAKS_GALAT_PROGRAM (menit). */
+    public const JEDA_GALAT_PROGRAM_MENIT = 5;
+
+    /**
+     * Teks akhir untuk email peserta yang berhenti karena galat program berulang (status_email NEEDS_ADMIN). Tidak ada kolom
+     * alasan untuk email, jadi teks ini tersimpan di email_pesan_terakhir dan tampil apa adanya di halaman Sinkron FMS.
+     */
+    public const PESAN_GALAT_PROGRAM_EMAIL = 'Terjadi galat program berulang saat mengirim email. Hubungi developer; setelah diperbaiki, gunakan Kirim ulang email.';
+
     public const PERBAIKI_FMS = 'FMS';
 
     public const PERBAIKI_WEB = 'WEB';
@@ -151,10 +176,10 @@ final class FmsAlasan
             self::KUNCI_TIDAK_VALID => ['pesan' => 'Kunci pengiriman untuk baris ini tidak memenuhi aturan FMS (kesalahan program). Laporkan ke pengembang.', 'perbaikan' => $teknis, 'bangun_ulang' => false],
             self::PEMBAYARAN_DIBATALKAN => ['pesan' => 'Pembayaran sumber sudah dibatalkan (void) di web sebelum sempat dikirim, jadi tidak dilaporkan ke FMS.', 'perbaikan' => $manual, 'bangun_ulang' => false],
             self::PEMBAYARAN_DIREFUND => ['pesan' => 'Pembayaran sumber sudah dikembalikan penuh (refund) di web sebelum sempat dikirim, jadi tidak dilaporkan ke FMS.', 'perbaikan' => $manual, 'bangun_ulang' => false],
+            self::GALAT_PROGRAM => ['pesan' => 'Terjadi galat program berulang saat mengirim. Hubungi developer; setelah diperbaiki, gunakan Kirim ulang.', 'perbaikan' => $teknis, 'bangun_ulang' => false],
 
             // --- Penyebab gangguan sementara (tersimpan pada baris FAILED_RETRYABLE; dicoba lagi otomatis atau menunggu sirkuit) ---
             'JARINGAN' => ['pesan' => 'Tidak ada jawaban dari FMS (timeout atau koneksi gagal); dicoba lagi otomatis dengan kunci yang sama.', 'perbaikan' => $teknis, 'bangun_ulang' => false],
-            'GALAT_PROGRAM' => ['pesan' => 'Terjadi galat program saat mengirim; dicoba lagi otomatis. Bila berulang, laporkan ke pengembang.', 'perbaikan' => $teknis, 'bangun_ulang' => false],
             'IDEMPOTENCY_IN_PROGRESS' => ['pesan' => 'FMS masih memproses permintaan dengan kunci yang sama; dicoba lagi otomatis.', 'perbaikan' => $teknis, 'bangun_ulang' => false],
             'CONCURRENT_DUPLICATE' => ['pesan' => 'FMS menerima dua permintaan bersamaan untuk pesanan ini; dikirim ulang otomatis dengan kunci baru.', 'perbaikan' => $teknis, 'bangun_ulang' => false],
             'RATE_LIMITED' => ['pesan' => 'FMS membatasi laju permintaan; pengiriman ditunda sementara lalu dilanjutkan otomatis.', 'perbaikan' => $teknis, 'bangun_ulang' => false],
@@ -205,6 +230,13 @@ final class FmsAlasan
             return 'Gangguan sementara di FMS (HTTP '.$cocok[1].'); dicoba lagi otomatis dengan kunci yang sama.';
         }
 
+        $galatKe = self::hitungGalatProgram($kode);
+
+        if ($galatKe > 0) {
+            return 'Terjadi galat program saat mengirim (ke-'.$galatKe.' dari '.self::MAKS_GALAT_PROGRAM.' berturut-turut); dicoba lagi otomatis dalam beberapa menit. '
+                .'Bila terjadi '.self::MAKS_GALAT_PROGRAM.' kali berturut-turut, pengiriman dihentikan dan baris ini masuk Perlu tindakan.';
+        }
+
         return self::katalog()[$kode]['pesan']
             ?? 'FMS menolak dengan alasan "'.$kode.'" yang belum dikenal web. Perlakukan sebagai penolakan permanen: periksa di Pengecualian integrasi FMS atau hubungi pengembang beserta X-Request-Id.';
     }
@@ -235,6 +267,64 @@ final class FmsAlasan
         $kode = self::bersihkanKode($alasan);
 
         return $kode !== null && (self::katalog()[$kode]['bangun_ulang'] ?? false);
+    }
+
+    /**
+     * Alasan baris yang akan dicoba lagi setelah galat program ke-$ke berturut-turut (1 sampai MAKS_GALAT_PROGRAM - 1).
+     * Hitungan galat beruntun sengaja disimpan DI kode alasan ini (kolom yang sudah ada, tanpa migrasi): setiap hasil lain
+     * yang ditulis pengirim (balasan sukses, gangguan sementara FMS, kirim ulang manual, bangun ulang) menimpa kolom
+     * `alasan`, sehingga rangkaian "beruntun" terputus sendiri tanpa kode pembersih tambahan. Ditulis dalam UPDATE yang
+     * sama dengan perpindahan status, jadi tidak bergantung pada riwayat percobaan (yang justru bisa menjadi penyebab galat).
+     */
+    public static function galatProgramKe(int $ke): string
+    {
+        return self::GALAT_PROGRAM.'_'.max(1, min($ke, self::MAKS_GALAT_PROGRAM - 1));
+    }
+
+    /**
+     * Galat program beruntun yang tercermin pada kode alasan: n untuk GALAT_PROGRAM_<n> (1 sampai MAKS_GALAT_PROGRAM - 1),
+     * selain itu 0. Alasan akhir GALAT_PROGRAM (baris sudah NEEDS_ADMIN) dan kode lain tidak dihitung.
+     */
+    public static function hitungGalatProgram(?string $alasan): int
+    {
+        if ($alasan === null || preg_match('/^GALAT_PROGRAM_([1-9][0-9]?)\z/', $alasan, $cocok) !== 1) {
+            return 0;
+        }
+
+        $n = (int) $cocok[1];
+
+        return $n < self::MAKS_GALAT_PROGRAM ? $n : 0;
+    }
+
+    /**
+     * Pesan email_pesan_terakhir untuk email yang akan dicoba lagi setelah galat program ke-$ke berturut-turut (1 sampai
+     * MAKS_GALAT_PROGRAM - 1). Email tidak punya kolom alasan, jadi hitungan beruntunnya disimpan sebagai penanda
+     * terstruktur di AWAL pesan ("GALAT_PROGRAM_<n>: ...") yang diurai ketat oleh hitungGalatEmail(). Setiap hasil lain yang
+     * ditulis pengirim email (sukses, gangguan sementara, dilewati, perlu tindakan) maupun tombol "Kirim ulang email"
+     * menimpa email_pesan_terakhir, sehingga rangkaian "beruntun" terputus sendiri. Tanpa migrasi; tanpa pesan galat mentah.
+     */
+    public static function pesanGalatEmailKe(int $ke): string
+    {
+        $n = max(1, min($ke, self::MAKS_GALAT_PROGRAM - 1));
+
+        return self::GALAT_PROGRAM.'_'.$n.': Terjadi galat program saat mengirim email (ke-'.$n.' dari '.self::MAKS_GALAT_PROGRAM.' berturut-turut); dicoba lagi otomatis dalam beberapa menit. '
+            .'Bila terjadi '.self::MAKS_GALAT_PROGRAM.' kali berturut-turut, pengiriman email dihentikan dan baris ini masuk Perlu tindakan.';
+    }
+
+    /**
+     * Galat program beruntun yang tercermin pada email_pesan_terakhir: n untuk pesan berawalan "GALAT_PROGRAM_<n>: " (n dari
+     * 1 sampai MAKS_GALAT_PROGRAM - 1), selain itu 0. Hanya awal pesan yang dibaca dan harus persis; teks akhir
+     * (PESAN_GALAT_PROGRAM_EMAIL), pesan lain, dan kosong tidak dihitung.
+     */
+    public static function hitungGalatEmail(?string $pesan): int
+    {
+        if ($pesan === null || preg_match('/^'.self::GALAT_PROGRAM.'_([1-9][0-9]?): /', $pesan, $cocok) !== 1) {
+            return 0;
+        }
+
+        $n = (int) $cocok[1];
+
+        return $n < self::MAKS_GALAT_PROGRAM ? $n : 0;
     }
 
     /**
