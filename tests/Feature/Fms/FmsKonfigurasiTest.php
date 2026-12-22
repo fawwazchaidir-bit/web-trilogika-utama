@@ -42,7 +42,10 @@ it('mati secara bawaan: .env.example memuat FMS_ENABLED=false dan semua kredensi
         ->and($env['FMS_KEY_ID'])->toBe('')
         ->and($env['FMS_SECRET'])->toBe('')
         ->and($env['FMS_GO_LIVE_DATE'])->toBe('')
-        ->and($env['FMS_RETRY_HARI'])->toBe('7');
+        ->and($env['FMS_RETRY_HARI'])->toBe('7')
+        ->and($env['FMS_PERCOBAAN_RETENSI_HARI'])->toBe('90')
+        // Keputusan pemilik D8 (22 Des 2026): payload dikosongkan 90 hari setelah status akhir (bukan 365 hari sejak dibuat).
+        ->and($env['FMS_PAYLOAD_RETENSI_HARI'])->toBe('90');
 });
 
 it('config bawaan: fitur dan email mati, tanpa kredensial, batas waktu sesuai kontrak', function () {
@@ -61,7 +64,7 @@ it('config bawaan: fitur dan email mati, tanpa kredensial, batas waktu sesuai ko
         ->and($fms['email_batch'])->toBe(10)
         ->and($fms['retry_hari'])->toBe(7)
         ->and($fms['percobaan_retensi_hari'])->toBe(90)
-        ->and($fms['payload_retensi_hari'])->toBe(365);
+        ->and($fms['payload_retensi_hari'])->toBe(90);
 });
 
 it('tidak aktif dan tidak berisik pada bawaan (sakelar mati)', function () {
