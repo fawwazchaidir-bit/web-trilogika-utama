@@ -24,6 +24,46 @@ function fmsKonfigurasiLengkap(array $ubah = []): void
     ], $ubah)]);
 }
 
+/**
+ * Jalankan $kerjakan dengan seluruh variabel FMS_* dihapus dari lingkungan proses ($_ENV, $_SERVER, dan getenv), lalu pulihkan.
+ * env() membaca ketiganya, jadi tanpa ini nilai bawaan config/fms.php bercampur dengan isi .env mesin yang menjalankan tes:
+ * .env hasil salinan .env.example memuat FMS_BASE_URL= (kosong, hasilnya '' bukan null), dan .env staging memuat kredensial
+ * sungguhan. Yang diuji tes "config bawaan" adalah bawaan berkasnya, bukan isi .env siapa pun.
+ */
+function fmsTanpaEnv(Closure $kerjakan): mixed
+{
+    $semula = ['env' => [], 'server' => [], 'proses' => []];
+
+    foreach ([['env', $_ENV], ['server', $_SERVER], ['proses', getenv()]] as [$tempat, $isi]) {
+        foreach ($isi as $kunci => $nilai) {
+            if (is_string($kunci) && str_starts_with($kunci, 'FMS_')) {
+                $semula[$tempat][$kunci] = $nilai;
+            }
+        }
+    }
+
+    foreach (array_unique([...array_keys($semula['env']), ...array_keys($semula['server']), ...array_keys($semula['proses'])]) as $kunci) {
+        unset($_ENV[$kunci], $_SERVER[$kunci]);
+        putenv($kunci);
+    }
+
+    try {
+        return $kerjakan();
+    } finally {
+        foreach ($semula['env'] as $kunci => $nilai) {
+            $_ENV[$kunci] = $nilai;
+        }
+
+        foreach ($semula['server'] as $kunci => $nilai) {
+            $_SERVER[$kunci] = $nilai;
+        }
+
+        foreach ($semula['proses'] as $kunci => $nilai) {
+            putenv($kunci.'='.$nilai);
+        }
+    }
+}
+
 beforeEach(function () {
     Cache::flush();
 });
@@ -49,7 +89,8 @@ it('mati secara bawaan: .env.example memuat FMS_ENABLED=false dan semua kredensi
 });
 
 it('config bawaan: fitur dan email mati, tanpa kredensial, batas waktu sesuai kontrak', function () {
-    $fms = require base_path('config/fms.php');
+    // Bawaan berkas config, bukan isi .env mesin ini: lihat fmsTanpaEnv(). Lulus untuk .env gaya CI maupun hasil salinan .env.example.
+    $fms = fmsTanpaEnv(fn () => require base_path('config/fms.php'));
 
     expect($fms['enabled'])->toBeFalse()
         ->and($fms['email_enabled'])->toBeFalse()
@@ -67,7 +108,21 @@ it('config bawaan: fitur dan email mati, tanpa kredensial, batas waktu sesuai ko
         ->and($fms['payload_retensi_hari'])->toBe(90);
 });
 
+it('kredensial kosong ("" dari .env hasil salinan .env.example) diperlakukan sama dengan tidak diisi (null)', function (?string $kosong) {
+    fmsKonfigurasiLengkap(['base_url' => $kosong, 'key_id' => $kosong, 'secret' => $kosong, 'go_live_date' => $kosong]);
+    $konfigurasi = app(FmsKonfigurasi::class);
+
+    expect($konfigurasi->aktif())->toBeFalse()
+        ->and($konfigurasi->baseUrl())->toBeNull()
+        ->and($konfigurasi->keyId())->toBeNull()
+        ->and($konfigurasi->secret())->toBeNull()
+        ->and($konfigurasi->goLive())->toBeNull()
+        ->and($konfigurasi->kekurangan())->toBe(['FMS_BASE_URL', 'FMS_KEY_ID', 'FMS_SECRET', 'FMS_GO_LIVE_DATE']);
+})->with(['null' => [null], 'string kosong' => ['']]);
+
 it('tidak aktif dan tidak berisik pada bawaan (sakelar mati)', function () {
+    // Bawaan berkas config, bukan isi .env mesin ini (.env staging dapat memuat FMS_ENABLED=true): lihat fmsTanpaEnv().
+    config(['fms' => fmsTanpaEnv(fn () => require base_path('config/fms.php'))]);
     Log::spy();
 
     expect(app(FmsKonfigurasi::class)->aktif())->toBeFalse();
