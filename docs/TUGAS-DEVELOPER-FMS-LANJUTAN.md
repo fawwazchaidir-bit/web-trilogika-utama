@@ -1,4 +1,4 @@
-# Tugas Developer: PR lanjutan integrasi FMS (syarat sebelum go-live 1 Feb 2027)
+# Tugas Developer: PR lanjutan integrasi FMS (syarat sebelum go-live FMS)
 
 **Tanggal:** 22 Des 2026
 **Base:** `main` setelah PR #66 di-merge. Bila #66 belum di-merge, buat branch dari `claude/fms-integration-ypdl2e` dan rebase ke `main` setelah #66 masuk. Satu PR.
@@ -15,6 +15,7 @@ Keputusan pemilik yang menjadi dasar dokumen ini (22 Des 2026):
 | R-8 | Eskalasi galat program **wajib** sebelum go-live. |
 | D8 | Retensi payload **90 hari** (bukan 365), sama dengan LMS. |
 | D2, D4–D6, D9–D14 | Default PR #66 **disetujui apa adanya**. |
+| **Go-live (D1)** | **Mengikuti keputusan resmi #104** (CEO, 22 Des 2026), menggantikan K-U1 (1 Feb 2027): go-live FMS **sesudah tutup buku akrual Januari 2027** dan sesudah PR FMS #6 ada di produksi; saldo awal akun Midtrans mulai 1 Jan 2027. Target praktis: H+1 setelah tutup buku Januari (sekitar pertengahan Februari 2027). `FMS_GO_LIVE_DATE` diisi tanggal itu saat fitur dinyalakan. Pembayaran web sebelum tanggal itu (termasuk 1 Feb sampai go-live) tetap dicatat manual oleh Finance, dan `fms:cocokkan-outbox --sejak` tidak boleh sebelum tanggal go-live. |
 
 ---
 
@@ -117,7 +118,7 @@ Full suite hijau di **dua** kondisi `.env` (gaya CI dan `cp .env.example .env`),
 2. Cek crontab: `crontab -l` harus memuat `schedule:run` tiap menit.
 3. Tunggu 15 menit, lalu jalankan `php artisan app:cek-jadwal` (atau `fms:status`). `payments:sync-pending` harus tercatat berjalan dalam 10 menit terakhir.
 4. Tambahkan `FMS_EMAIL_PELUNASAN_HARI=7` dan `FMS_PAYLOAD_RETENSI_HARI=90` ke `.env` produksi, lalu `php artisan config:cache`.
-5. `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` **tetap `false`** sampai uji staging lulus (paling lambat 28 Jan) dan go-live 1 Feb.
+5. `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` **tetap `false`** sampai uji staging lulus (paling lambat seminggu sebelum go-live) dan tanggal go-live sesuai keputusan #104 (sesudah tutup buku Januari 2027).
 
 ## Di luar cakupan
 
