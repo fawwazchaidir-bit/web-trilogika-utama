@@ -127,6 +127,15 @@ class PesanProgram extends Model
     }
 
     /**
+     * Baris outbox integrasi FMS pesanan ini (satu per pembayaran Midtrans yang dilaporkan; pada praktiknya satu).
+     * Hanya dibaca halaman admin (lencana, panel); jangan lupa eager-load di daftar: lazy loading dilarang di non-produksi.
+     */
+    public function fmsOutbox(): HasMany
+    {
+        return $this->hasMany(FmsOutbox::class, 'pesan_program_id');
+    }
+
+    /**
      * Total yang harus dibayar penuh (tanpa biaya admin). Pesanan lama yang belum di-backfill belum punya
      * total_tagihan; angkanya lalu ditentukan dengan aturan yang sama dengan backfill (TagihanResolver), TANPA
      * menyimpannya (membaca tidak boleh menulis).

@@ -2,8 +2,10 @@
 
 namespace App\DataTables;
 
+use App\Models\FmsOutbox;
 use App\Models\PesanProgram;
 use App\Models\Program;
+use App\Services\Fms\FmsTampilan;
 use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PanelPembayaran;
 use App\Support\DataTableOrder;
@@ -128,6 +130,15 @@ class PesanProgramDataTable
     {
         $query = PesanProgram::with(['program.schedules', 'schedule'])->select('pesan_programs.*');
 
+        // Kolom dan filter "FMS" (sinkron invoice otomatis) hanya ada bila integrasinya menyala; dengan bawaan (mati) tidak ada
+        // query tambahan sama sekali. Relasi di-eager-load dengan kolom seperlunya (lazy loading dilarang, dan satu baris satu
+        // query = N+1): satu query untuk seluruh halaman, tanpa payload.
+        $fmsTampil = FmsTampilan::terlihat();
+
+        if ($fmsTampil) {
+            $query->with(['fmsOutbox' => fn ($q) => $q->select(['id', 'pesan_program_id', 'status_sinkron', 'status_email', 'alasan'])]);
+        }
+
         // Scope by Webinar or PBK category
         $webinarCategoryId = self::WEBINAR_CATEGORY_ID;
         if ($isWebinar) {
@@ -175,6 +186,20 @@ class PesanProgramDataTable
         // Filter "Belum bayar" (?belum_bayar=1): status process_*; definisi sama dengan kartu di dasbor.
         if (request()->boolean('belum_bayar')) {
             $query->whereIn('pesan_programs.status', MidtransPaymentService::PENDING_STATUSES);
+        }
+
+        // Filter status FMS (?fms=perlu_tindakan|mencoba_lagi|menunggu|terkirim), pola yang sama dengan ?ada_sisa=1. Perlu tindakan
+        // = FmsOutbox::scopePerluTindakan (definisi yang sama dengan halaman Sinkron FMS dan badge sidebar). Nilai lain diabaikan.
+        $fms = request()->input('fms');
+        if ($fmsTampil && is_string($fms) && array_key_exists($fms, FmsTampilan::FILTER)) {
+            $query->whereHas('fmsOutbox', function ($q) use ($fms) {
+                match ($fms) {
+                    'perlu_tindakan' => $q->perluTindakan(),
+                    'mencoba_lagi' => $q->where('status_sinkron', FmsOutbox::FAILED_RETRYABLE),
+                    'menunggu' => $q->whereIn('status_sinkron', [FmsOutbox::PENDING, FmsOutbox::SENDING]),
+                    default => $q->where('status_sinkron', FmsOutbox::SENT),
+                };
+            });
         }
 
         // Paging, pencarian, dan sorting dikerjakan di SQL (LIMIT/OFFSET), bukan di PHP.
@@ -225,7 +250,10 @@ class PesanProgramDataTable
             // Dibayar / Tagihan dari kolom total_* (tanpa query per baris); pesanan lama yang belum di-backfill dihitung
             // dari program yang sudah di-eager-load. Bukan kolom tabel: tidak dicari dan tidak diurutkan.
             ->addColumn('pembayaran', fn (PesanProgram $row) => self::kolomPembayaran($row))
-            ->rawColumns(['created_at', 'status', 'program.title', 'jadwal', 'tipe_lms', 'pembayaran'])
+            // Lencana FMS dari relasi yang sudah di-eager-load (bukan kolom tabel: tidak dicari dan tidak diurutkan). HTML hanya
+            // dari konstanta dan kode alasan yang sudah dibersihkan, tetap di-escape di FmsTampilan.
+            ->addColumn('fms', fn (PesanProgram $row) => $fmsTampil ? FmsTampilan::lencanaDaftar($row) : '')
+            ->rawColumns(['created_at', 'status', 'program.title', 'jadwal', 'tipe_lms', 'pembayaran', 'fms'])
             ->editColumn('created_at', function ($data) {
                 return date('d-m-Y', strtotime($data->created_at));
             })

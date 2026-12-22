@@ -107,7 +107,8 @@ class PembayaranPesanan extends Model
     protected function auditAttributes(): array
     {
         return [
-            'pesan_program_id', 'jenis', 'nominal', 'admin_fee', 'sumber', 'metode', 'midtrans_order_id', 'dibayar_at',
+            'pesan_program_id', 'jenis', 'nominal', 'admin_fee', 'sumber', 'metode', 'midtrans_order_id',
+            'midtrans_transaction_id', 'midtrans_transaction_status', 'dibayar_at',
             'no_kwitansi', 'bukti_bayar', 'dicatat_oleh', 'perlu_rekonsiliasi',
             'dibatalkan_at', 'dibatalkan_oleh', 'alasan_batal',
         ];

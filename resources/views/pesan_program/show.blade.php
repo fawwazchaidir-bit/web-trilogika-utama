@@ -253,6 +253,9 @@
     {{-- Riwayat pembayaran: ringkasan tagihan, daftar pembayaran, dan aksi (catat, batalkan, refund, anggap lunas) --}}
     @include('pesan_program.partials.panel-pembayaran', ['pesanProgram' => $pesanProgram, 'panel' => $panel])
 
+    {{-- Sinkron FMS (invoice otomatis): status, alasan, riwayat, dan tombol kirim ulang; tidak tampil bila integrasi mati dan tanpa riwayat --}}
+    @include('pesan_program.partials.panel-fms', ['fms' => $fms])
+
     <div class="container">
         <div class="d-flex justify-content-center mb-5">
             <div>

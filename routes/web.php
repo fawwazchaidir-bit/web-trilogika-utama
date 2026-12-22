@@ -17,6 +17,7 @@ use App\Http\Controllers\PartnerController;
 use App\Http\Controllers\RobotsController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\Admin\PembayaranPesananController;
+use App\Http\Controllers\Admin\FmsSinkronController;
 use App\Http\Controllers\Admin\RekonsiliasiPembayaranController;
 use App\Http\Controllers\PesanProgramController;
 use App\Http\Controllers\PesertaController;
@@ -176,6 +177,13 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
     Route::post('pesan-program/{pesanProgram}/pembayaran', [PembayaranPesananController::class, 'store'])->name('pesan-program.pembayaran.store');
     Route::get('pesan-program/{pesanProgram}/pembayaran/{pembayaran}/bukti', [PembayaranPesananController::class, 'bukti'])->name('pesan-program.pembayaran.bukti');
 
+    // Sinkron FMS (invoice otomatis dari pembayaran Midtrans), menu Pembayaran > Sinkron FMS. Daftar "perlu tindakan", Kirim
+    // ulang, dan Kirim ulang email: admin + super-admin. Bangun ulang, Tandai ditangani manual, dan Perbaiki email peserta:
+    // grup super-admin di bawah. Semua penulisan lewat FmsPenanganan (wewenang diperiksa lagi di sana).
+    Route::get('pembayaran/sinkron-fms', [FmsSinkronController::class, 'index'])->name('fms.index');
+    Route::post('pembayaran/sinkron-fms/{fmsOutbox}/kirim-ulang', [FmsSinkronController::class, 'kirimUlang'])->name('fms.kirim-ulang');
+    Route::post('pembayaran/sinkron-fms/{fmsOutbox}/email-ulang', [FmsSinkronController::class, 'emailUlang'])->name('fms.email-ulang');
+
     // Pendaftaran Webinar (halaman terpisah)
     Route::get('pesan-webinar', [PesanProgramController::class, 'webinarIndex'])->name('pesan-webinar.index');
     Route::post('pesan-webinar/export', [PesanProgramController::class, 'export'])->name('pesan-webinar.export');
@@ -273,6 +281,10 @@ Route::prefix('admin')->name('admin.')->middleware(['noindex', 'auth', 'auth.ses
         Route::post('pembayaran/rekonsiliasi/{pembayaran}/konfirmasi', [RekonsiliasiPembayaranController::class, 'konfirmasi'])->name('pembayaran.rekonsiliasi.konfirmasi');
         Route::post('pembayaran/rekonsiliasi/{pembayaran}/koreksi', [RekonsiliasiPembayaranController::class, 'koreksi'])->name('pembayaran.rekonsiliasi.koreksi');
         Route::post('pembayaran/rekonsiliasi/{pembayaran}/bukan-pelunasan', [RekonsiliasiPembayaranController::class, 'bukanPelunasan'])->name('pembayaran.rekonsiliasi.bukan-pelunasan');
+        // Sinkron FMS: tindakan yang mengubah data atau menutup baris (lihat grup admin + super-admin di atas untuk yang lain)
+        Route::post('pembayaran/sinkron-fms/{fmsOutbox}/bangun-ulang', [FmsSinkronController::class, 'bangunUlang'])->name('fms.bangun-ulang');
+        Route::post('pembayaran/sinkron-fms/{fmsOutbox}/selesai', [FmsSinkronController::class, 'selesai'])->name('fms.selesai');
+        Route::post('pembayaran/sinkron-fms/{fmsOutbox}/perbaiki-email', [FmsSinkronController::class, 'perbaikiEmail'])->name('fms.perbaiki-email');
         Route::post('esertif/{id}/publish', [ESertifController::class, 'publish'])->name('esertif.publish');
         Route::post('sertifikat-kompetensi/{id}/publish', [SertifikatKompetensiController::class, 'publish'])->name('sertifikat-kompetensi.publish');
         Route::post('surat/{id}/publish', [SuratController::class, 'publish'])->middleware('fitur:surat')->name('surat.publish');

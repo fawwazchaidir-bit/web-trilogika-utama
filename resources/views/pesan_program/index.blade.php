@@ -73,6 +73,18 @@
                                 <input class="form-check-input" type="checkbox" id="filter-belum-bayar" value="1" @checked(request()->boolean('belum_bayar'))>
                                 <label class="form-check-label" for="filter-belum-bayar">Belum bayar</label>
                             </div>
+                            @if ($fmsTampil ?? false)
+                                {{-- Status sinkron invoice otomatis ke FMS; ?fms=perlu_tindakan menautkan ke baris yang menunggu admin --}}
+                                <div class="d-flex align-items-center gap-2">
+                                    <label for="filter-fms" class="form-check-label mb-0">Status FMS</label>
+                                    <select id="filter-fms" class="form-select form-select-sm w-auto">
+                                        <option value="">Semua</option>
+                                        @foreach (\App\Services\Fms\FmsTampilan::FILTER as $nilai => $label)
+                                            <option value="{{ $nilai }}" @selected(request('fms') === $nilai)>{{ $label }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @endif
                         </div>
                     </div>
                 </div>
@@ -88,6 +100,9 @@
                                     <th>Program</th>
                                     <th>Dibayar / Tagihan</th>
                                     <th>Status</th>
+                                    @if ($fmsTampil ?? false)
+                                        <th>FMS</th>
+                                    @endif
                                     <th>Aksi</th>
                                 </tr>
                             </thead>
@@ -160,6 +175,9 @@
                         d.ada_sisa = $('#filter-ada-sisa').is(':checked') ? 1 : '';
                         d.sumber = $('#filter-sumber').val();
                         d.belum_bayar = $('#filter-belum-bayar').is(':checked') ? 1 : '';
+                        @if ($fmsTampil ?? false)
+                        d.fms = $('#filter-fms').val();
+                        @endif
                     }
                 },
                 pageLength: 10,
@@ -198,6 +216,13 @@
                             `;
                     }
                 },
+                @if ($fmsTampil ?? false)
+                {
+                    data: 'fms',
+                    orderable: false,
+                    searchable: false
+                },
+                @endif
                 {
                     data: 'action',
                     orderable: false,
@@ -209,7 +234,7 @@
             });
 
             // Reload table when filter changes
-            $('#filter-lms-type, #filter-ada-sisa, #filter-sumber, #filter-belum-bayar').on('change', function () {
+            $('#filter-lms-type, #filter-ada-sisa, #filter-sumber, #filter-belum-bayar{{ ($fmsTampil ?? false) ? ', #filter-fms' : '' }}').on('change', function () {
                 table.ajax.reload();
             });
 
