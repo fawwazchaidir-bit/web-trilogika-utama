@@ -14,8 +14,11 @@ use Illuminate\Support\Collection;
  * Cek apakah cron Laravel benar-benar jalan: proc_open tersedia atau tidak, mode jadwal yang dipakai (process atau
  * in-process, lihat App\Console\Kernel::jadwalkan), dan kapan tiap command terjadwal terakhir BERHASIL.
  *
- * Hanya membaca (jadwal di memori dan cache); tidak menjalankan command terjadwal dan tidak menampilkan nilai konfigurasi.
- * Aman dijalankan di produksi. Dasar checklist deploy: payments:sync-pending harus tercatat berjalan dalam 10 menit terakhir.
+ * Tidak menjalankan command terjadwal, tidak menulis waktu terakhir berhasil, dan tidak menampilkan nilai konfigurasi; aman
+ * dijalankan di produksi. Satu catatan jujur: kolom "Lolos filter" untuk entri withoutOverlapping memanggil pemeriksaan kunci milik
+ * Laravel (CacheEventMutex::exists), yang pada cache berkunci (file, database, redis) MENGAMBIL lalu segera MELEPAS kunci itu. Satu
+ * kali panggilan manual membuka jendela mikrodetik tempat schedule:run yang berpapasan melewati putaran command itu; jangan
+ * dijalankan dalam loop rapat. Dasar checklist deploy: payments:sync-pending harus tercatat berjalan dalam 10 menit terakhir.
  */
 class CekJadwal extends Command
 {
