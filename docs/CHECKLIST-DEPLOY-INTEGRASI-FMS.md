@@ -435,7 +435,7 @@ ini tidak punya tabel `audit_logs`).
   `fms:prune`, bagian 8), dan email yang dikirim ke peserta (serta `catatan_penanganan` bila admin mengetiknya sendiri). Tidak ada di
   `activity_log`, `fms_outbox_percobaan`, kolom teks `fms_outbox` selain `catatan_penanganan`, pesan sukses atau penolakan di panel, maupun
   `laravel.log`, termasuk bila penulisan database aksi admin gagal (deadlock, lock wait timeout, koneksi putus): `FmsPenanganan` melempar
-  ulang galat tanpa SQL dan nilai bind (hanya jenis pengecualian dan SQLSTATE; pada "Perbaiki email peserta", "Kirim ulang",
+  ulang galat tanpa SQL dan nilai bind (hanya jenis pengecualian dan SQLSTATE; juga untuk `DeadlockException` dan `LostConnectionException`; pada "Perbaiki email peserta", "Kirim ulang",
   "Bangun ulang & kirim", dan "Tandai ditangani manual"), bukan `QueryException` yang membawa alamat atau seluruh payload ke log.
   Dijaga tes `FmsEmailTidakBocorTest` (semua aksi admin dan semua pengirim, jalur sukses dan gagal, termasuk galat SMTP,
   RFC, jaringan, dan galat program yang pesannya memuat alamat; kolom teks `fms_outbox` yang ditimpa langkah berikutnya dipotret

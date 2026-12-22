@@ -617,5 +617,6 @@ it('kegagalan database pada aksi admin tetap dilempar sebagai galat (bukan ditel
     expect($dilempar)->toBeInstanceOf(RuntimeException::class)
         ->and($dilempar->getPrevious())->toBeNull()
         ->and($dilempar->getMessage())->not->toContain(BC_EMAIL_BARU)->not->toContain('update')
-        ->and($dilempar->getMessage())->toContain('QueryException')->toContain('SQLSTATE 40001');
+        // Jenisnya QueryException; DeadlockException bila transaksi bersarang (mis. tes MariaDB yang dibungkus transaksi).
+        ->and($dilempar->getMessage())->toMatch('/\((QueryException|DeadlockException), SQLSTATE 40001\)/');
 });

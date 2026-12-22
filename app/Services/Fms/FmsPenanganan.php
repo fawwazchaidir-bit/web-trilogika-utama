@@ -9,10 +9,14 @@ use App\Models\User;
 use App\Support\AuditLog;
 use App\Support\EmailSamar;
 use Closure;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\LostConnectionException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use PDOException;
 use RuntimeException;
+use Throwable;
 
 /**
  * Tindakan manusia (admin web) pada baris sinkron FMS: dipanggil controller tipis dari tombol di panel detail pesanan dan di
@@ -403,10 +407,11 @@ final class FmsPenanganan
      * Jalankan penulisan database aksi admin yang memuat data pribadi: alamat email baru ("Perbaiki email peserta"), payload beku
      * (nama, email, telepon peserta; "Kirim ulang" dan "Bangun ulang & kirim"), dan alasan ketikan admin ("Tandai ditangani
      * manual", yang bisa memuat email). Pesan QueryException (deadlock, lock wait timeout, koneksi putus) membawa SQL lengkap
-     * berikut NILAI BIND terisi, dan penangan galat Laravel menulisnya ke storage/logs/laravel.log. Karena itu yang dilempar ulang
-     * adalah galat baru yang hanya memuat jenis pengecualian dan SQLSTATE, tanpa pengecualian sebelumnya (jejaknya ikut
-     * mencetak pesan aslinya). Transaksi sudah dibatalkan saat galat ini sampai, dan jalur galatnya tetap sama (HTTP 500 lewat
-     * penangan Laravel); galat bisnis (FmsPenangananDitolak) tidak tersentuh.
+     * berikut NILAI BIND terisi, dan penangan galat Laravel menulisnya ke storage/logs/laravel.log. DeadlockException (deadlock
+     * di dalam transaksi bersarang) dan LostConnectionException menyalin pesan yang sama. Karena itu yang dilempar ulang adalah
+     * galat baru yang hanya memuat jenis pengecualian dan SQLSTATE, tanpa pengecualian sebelumnya (jejaknya ikut mencetak pesan
+     * aslinya). Transaksi sudah dibatalkan saat galat ini sampai, dan jalur galatnya tetap sama (HTTP 500 lewat penangan
+     * Laravel); galat bisnis (FmsPenangananDitolak) tidak tersentuh.
      *
      * @template T
      *
@@ -417,12 +422,20 @@ final class FmsPenanganan
     {
         try {
             return $tulis();
-        } catch (QueryException $e) {
-            $sqlState = is_array($e->errorInfo) && is_string($e->errorInfo[0] ?? null) && preg_match('/^[0-9A-Z]{5}$/', $e->errorInfo[0]) === 1
-                ? ', SQLSTATE '.$e->errorInfo[0]
-                : '';
-
-            throw new RuntimeException('FMS: penulisan database gagal pada aksi admin ('.class_basename($e).$sqlState.').');
+        } catch (QueryException|DeadlockException|LostConnectionException $e) {
+            throw new RuntimeException('FMS: penulisan database gagal pada aksi admin ('.class_basename($e).self::sqlState($e).').');
         }
+    }
+
+    /** ", SQLSTATE xxxxx" dari pengecualian driver di rantai $e, atau kosong. Hanya kodenya; teks dari server tidak dipakai (bisa memuat nilai data). */
+    private static function sqlState(Throwable $e): string
+    {
+        for ($x = $e; $x !== null; $x = $x->getPrevious()) {
+            if ($x instanceof PDOException && is_array($x->errorInfo) && is_string($x->errorInfo[0] ?? null) && preg_match('/^[0-9A-Z]{5}$/', $x->errorInfo[0]) === 1) {
+                return ', SQLSTATE '.$x->errorInfo[0];
+            }
+        }
+
+        return '';
     }
 }
