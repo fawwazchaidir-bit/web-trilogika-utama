@@ -2,6 +2,7 @@
 
 use App\Console\Commands\CekJadwal;
 use App\Support\JadwalCron;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -171,3 +172,65 @@ it('command terdaftar dan memakai deteksi proc_open sungguhan secara bawaan (tan
     expect($kode)->toBe(0)
         ->and($keluaran->fetch())->toContain('proc_open tersedia: '.(JadwalCron::procOpenTersedia() ? 'ya' : 'tidak'));
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Cabang mode jadwal yang tidak terjangkau jadwal asli (jadwal asli selalu seragam) dan schedule:list di kedua mode
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Jalankan app:cek-jadwal terhadap Schedule buatan sendiri (deteksi proc_open dikunci "tidak"); mengembalikan keluarannya. */
+function jdwcKeluaranUntuk(Schedule $schedule): string
+{
+    app()->instance(Schedule::class, $schedule);
+
+    $command = new class extends CekJadwal
+    {
+        protected function procOpenTersedia(): bool
+        {
+            return false;
+        }
+    };
+    Artisan::registerCommand($command);
+    Artisan::call('app:cek-jadwal', [], $keluaran = new BufferedOutput);
+
+    return $keluaran->fetch();
+}
+
+it('mode campuran: sebagian entri in-process dan sebagian command biasa dicetak lengkap dengan hitungannya', function () {
+    $schedule = new Schedule(config('app.timezone'));
+    $schedule->command('fms:prune')->name('fms:prune')->dailyAt('02:40');
+    $schedule->call(fn () => true)->name('payments:sync-pending')->everyTenMinutes();
+
+    $keluaran = jdwcKeluaranUntuk($schedule);
+
+    expect($keluaran)->toContain('mode jadwal: campuran (1 dari 2 entri in-process)')
+        ->and($keluaran)->not->toContain('mode jadwal: process')
+        ->and($keluaran)->not->toContain('mode jadwal: in-process')
+        ->and(jdwcBaris($keluaran, 'fms:prune')[1])->toBe('40 2 * * *')
+        ->and(jdwcBaris($keluaran, 'payments:sync-pending')[1])->toBe('*/10 * * * *');
+});
+
+it('tanpa entri jadwal sama sekali: mode dicetak "tidak ada entri jadwal" dan command tidak gagal', function () {
+    $keluaran = jdwcKeluaranUntuk(new Schedule(config('app.timezone')));
+
+    expect($keluaran)->toContain('mode jadwal: tidak ada entri jadwal')
+        ->and($keluaran)->not->toContain('mode jadwal: process')
+        ->and($keluaran)->not->toContain('mode jadwal: in-process');
+});
+
+it('schedule:list menampilkan kesembilan entri dengan ekspresi cron di kedua mode', function (bool $procOpenTersedia) {
+    JadwalUji::bangun($procOpenTersedia);
+
+    $kode = Artisan::call('schedule:list', [], $keluaran = new BufferedOutput);
+    $teks = $keluaran->fetch();
+
+    expect($kode)->toBe(0);
+
+    foreach (['payments:sync-pending', 'audit:prune-auth --days=180', 'activitylog:clean --days=365 --force', 'auth:clear-resets invites', 'fms:kirim-outbox', 'fms:kirim-email', 'fms:periksa-status', 'fms:cocokkan-outbox', 'fms:prune'] as $perintah) {
+        expect($teks)->toContain($perintah);
+    }
+
+    expect($teks)->toContain('*/10 * * * *')->toContain('0,30 * * * *');
+})->with([
+    'mode proses' => [true],
+    'mode dalam-proses' => [false],
+]);
