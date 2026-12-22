@@ -261,6 +261,55 @@ it('emailPelunasanHari(): hanya bilangan bulat 0 sampai 60 yang dipakai; nilai t
 ]);
 
 // ---------------------------------------------------------------------------------------------------------------------
+// F-3c: nomor dokumen dari FMS juga melewati satuBaris(), seperti nama dan judul
+// ---------------------------------------------------------------------------------------------------------------------
+
+it('nomor invoice melewati satuBaris(): pengatur arah (RLO), pemisah baris Unicode, dan karakter kontrol tidak lolos ke subjek, HTML, teks, maupun pesan WhatsApp', function (string $dokumen) {
+    [$pesanan, $buku] = eiSiapkan(['jenis' => $dokumen === 'KWITANSI' ? 'FULL' : 'DP']);
+    $kotor = "00457\u{202E}9\u{2028}Baris2\u{0085}X\u{2066}Y\u{0007}Z";
+
+    $isi = eiIsi($pesanan, $buku, $dokumen, $kotor);
+
+    expect($isi->nomorDokumen)->toBe('004579 Baris2 XY Z');
+
+    $awal = $dokumen === 'KWITANSI' ? 'Kwitansi' : 'Invoice';
+    $html = eiHtml($isi);
+    $teks = eiTeks($isi);
+    $semua = $isi->subjek()."\n".$html."\n".$teks.($isi->urlWaPelunasan ?? '').($isi->urlWaAdmin ?? '');
+
+    expect($isi->subjek())->toStartWith($awal.' 004579 Baris2 XY Z - ');
+
+    foreach (["\u{202E}", "\u{2028}", "\u{0085}", "\u{2066}", "\u{0007}"] as $terlarang) {
+        expect(str_contains($semua, $terlarang))->toBeFalse('mengandung karakter terlarang U+'.dechex(mb_ord($terlarang)));
+    }
+
+    if ($dokumen === 'INVOICE') {
+        expect(eiPesanWa((string) $isi->urlWaPelunasan))->toContain('(No. 004579 Baris2 XY Z)');
+    }
+})->with(['invoice DP' => ['INVOICE'], 'kwitansi' => ['KWITANSI']]);
+
+it('nomor cadangan dari baris outbox juga disaring, dan nomor yang tinggal karakter terlarang dianggap kosong', function () {
+    [$pesanan, $buku] = eiSiapkan();
+
+    $dariCadangan = eiIsi($pesanan, $buku, 'INVOICE', null, "00458\u{202E}1");
+    expect($dariCadangan->nomorDokumen)->toBe('004581')
+        ->and($dariCadangan->subjek())->toStartWith('Invoice 004581 - ');
+
+    $kosong = eiIsi($pesanan, $buku, 'INVOICE', "\u{202E}\u{2028}  \u{0007}");
+    expect($kosong->nomorDokumen)->toBeNull()
+        ->and($kosong->subjek())->toStartWith('Invoice pembayaran - ');
+});
+
+it('nomor invoice yang tidak wajar panjangnya dipotong 60 karakter di subjek dan rincian', function () {
+    [$pesanan, $buku] = eiSiapkan();
+
+    $isi = eiIsi($pesanan, $buku, 'INVOICE', str_repeat('9', 200));
+
+    expect(mb_strlen((string) $isi->nomorDokumen))->toBe(60)
+        ->and($isi->subjek())->toStartWith('Invoice '.str_repeat('9', 60).' - ');
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
 // F-3a: invoice DP, sisa pembayaran
 // ---------------------------------------------------------------------------------------------------------------------
 

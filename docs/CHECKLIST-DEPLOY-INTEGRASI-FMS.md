@@ -350,7 +350,7 @@ Sertifikat, jadwal pengiriman materi, promosi, diskon, banner, dan potongan atau
 ### Keamanan templat
 
 Nama peserta dan judul program berasal dari pengguna/admin dan **di-escape**; keduanya ditaruh di blok HTML (bukan teks Markdown),
-sehingga nama seperti `[Klik](https://...)` tidak menjadi tautan di email resmi. Semua nilai dinamis melewati `satuBaris()` (yang juga membuang karakter pengatur arah tulisan seperti RLO). URL login LMS yang tidak aman (skema selain http/https, `user:password@`, spasi, kutip) tidak pernah ditampilkan. Alamat email peserta tidak ikut ke badan email maupun tautan WhatsApp. Dijaga tes `FmsEmailTest`, `FmsEmailIsiTest`, dan `FmsEmailTidakBocorTest`.
+sehingga nama seperti `[Klik](https://...)` tidak menjadi tautan di email resmi. Semua nilai dinamis melewati `satuBaris()` (yang juga membuang karakter pengatur arah tulisan seperti RLO), termasuk nomor invoice atau kwitansi dari FMS (dibatasi 60 karakter; pemisah baris Unicode dan karakter kontrol menjadi spasi). URL login LMS yang tidak aman (skema selain http/https, `user:password@`, spasi, kutip) tidak pernah ditampilkan. Alamat email peserta tidak ikut ke badan email maupun tautan WhatsApp. Dijaga tes `FmsEmailTest`, `FmsEmailIsiTest`, dan `FmsEmailTidakBocorTest`.
 
 ### Perilaku bawaan yang belum diputuskan pemilik (boleh diubah; bukan bagian persetujuan 22 Des)
 

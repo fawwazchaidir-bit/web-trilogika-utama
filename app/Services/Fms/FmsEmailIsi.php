@@ -40,6 +40,9 @@ final class FmsEmailIsi
 
     private const MAKS_NOMOR_WA = 40;
 
+    /** Panjang maksimum nomor dokumen (invoice/kwitansi) di subjek dan rincian; nomor FMS yang wajar jauh lebih pendek. */
+    private const MAKS_NOMOR = 60;
+
     /** Panjang maksimum URL login LMS yang ditampilkan (URL sah yang lebih panjang dari ini dianggap tidak wajar). */
     private const MAKS_URL = 2000;
 
@@ -87,7 +90,10 @@ final class FmsEmailIsi
     {
         $nama = self::satuBaris((string) $pesanan->nama, 150);
         $judul = self::satuBaris((string) $pesanan->program?->title, 300);
-        $nomor = $pdf->nomorInvoice ?? $nomorCadangan;
+        // Nomor dokumen datang dari FMS (atau baris outbox) dan masuk ke subjek, rincian, teks, dan pesan WhatsApp: seperti nama
+        // dan judul, melewati satuBaris() supaya pengatur arah tulisan, pemisah baris Unicode, dan karakter kontrol tidak lolos.
+        $nomor = self::satuBaris((string) ($pdf->nomorInvoice ?? $nomorCadangan), self::MAKS_NOMOR);
+        $nomor = $nomor !== '' ? $nomor : null;
 
         $kwitansi = $pdf->jenisDokumen === 'KWITANSI';
         $dp = $buku->jenis === PembayaranPesanan::JENIS_DP;
