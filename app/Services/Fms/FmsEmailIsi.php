@@ -4,7 +4,11 @@ namespace App\Services\Fms;
 
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
+use App\Services\LmsService;
+use App\Services\Payment\MidtransPaymentService;
+use App\Services\Payment\PanelPembayaran;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 /**
@@ -16,11 +20,34 @@ use Illuminate\Support\Str;
  * Isi yang berasal dari pendaftar (nama) dan admin (judul program) tetap dianggap TIDAK tepercaya: templat menaruhnya di
  * dalam blok HTML yang di-escape Blade (bukan teks Markdown), supaya nama seperti "[klik](https://...)" tidak menjadi
  * tautan di email resmi (lihat resources/views/emails/fms).
+ *
+ * Isi tambahan menurut tipe dokumen (keputusan pemilik 22 Des 2026, F-3), SEMUANYA dihitung sekali di sini dan dibaca
+ * apa adanya oleh versi HTML dan versi teks, supaya kedua versi tidak pernah berbeda angka atau tanggal:
+ *  - invoice DP: sisa tagihan (dari PanelPembayaran::angkaDaftar, bukan rumus baru), batas pelunasan (tanggal mulai
+ *    jadwal dikurangi FMS_EMAIL_PELUNASAN_HARI hari, WIB), dan tautan WhatsApp admin dengan pesan terisi;
+ *  - kwitansi: langkah berikutnya (URL login LMS untuk program LMS, atau kabar WhatsApp untuk program lain) dan satu baris
+ *    ajakan di bawah. Tanpa promosi, diskon, atau banner.
  */
 final class FmsEmailIsi
 {
     /** Panjang maksimum judul program di baris subjek email. */
     private const MAKS_JUDUL_SUBJEK = 70;
+
+    /** Batas panjang (karakter, bukan byte) nilai dinamis di pesan WhatsApp pelunasan, supaya tautan tidak membengkak. */
+    private const MAKS_NAMA_WA = 60;
+
+    private const MAKS_JUDUL_WA = 80;
+
+    private const MAKS_NOMOR_WA = 40;
+
+    /** Panjang maksimum URL login LMS yang ditampilkan (URL sah yang lebih panjang dari ini dianggap tidak wajar). */
+    private const MAKS_URL = 2000;
+
+    /** Pengganti tanggal batas bila jadwal tidak ada, belajar mandiri, atau batas H-N sudah terlewati saat email dibuat. */
+    public const TEKS_SEBELUM_KELAS = 'sebelum kelas dimulai';
+
+    /** Satu-satunya kalimat ajakan yang diizinkan di bawah kwitansi (F-3c). */
+    public const AJAKAN_REKAN = 'Punya rekan yang butuh pelatihan serupa? Hubungi kami.';
 
     public function __construct(
         public readonly string $namaPeserta,
@@ -34,26 +61,60 @@ final class FmsEmailIsi
         public readonly int $nominal,
         public readonly int $biayaLayanan,
         public readonly ?CarbonInterface $dibayarPada,
+        /** Pembayaran sumber berjenis DP (dari buku pembayaran, bukan dari jenis dokumen). */
+        public readonly bool $pembayaranDp = false,
+        /** Sisa tagihan pesanan (rupiah) saat email disusun; 0 = lunas, gratis, dibatalkan, atau bukan invoice DP. */
+        public readonly int $sisaPelunasan = 0,
+        /** Tanggal batas pelunasan ("03 Desember 2026") atau TEKS_SEBELUM_KELAS. */
+        public readonly string $batasPelunasan = self::TEKS_SEBELUM_KELAS,
+        /** Tautan WhatsApp admin dengan pesan pelunasan terisi, atau null (nomor WhatsApp lembaga kosong). */
+        public readonly ?string $urlWaPelunasan = null,
+        /** Program terhubung LMS (programs.lms_course_id terisi). */
+        public readonly bool $programLms = false,
+        /** URL login LMS yang lolos pemeriksaan skema http/https, atau null (bukan kwitansi LMS, atau URL tidak tersedia). */
+        public readonly ?string $urlLoginLms = null,
+        /** Tautan WhatsApp admin polos (tanpa pesan), atau null bila nomor WhatsApp lembaga kosong. */
+        public readonly ?string $urlWaAdmin = null,
+        /** Ada setidaknya satu kontak lembaga (email, WhatsApp, atau telepon) yang akan tampil di bagian kontak. */
+        public readonly bool $adaKontak = false,
     ) {}
 
     /**
      * @param  PesanProgram  $pesanan  relasi program dan schedule harus sudah dimuat (pembaca memuatnya dengan query eksplisit)
+     * @param  CarbonInterface|null  $sekarang  "hari ini" untuk menilai batas pelunasan sudah lewat atau belum (bawaan: saat ini, WIB)
      */
-    public static function dari(PesanProgram $pesanan, PembayaranPesanan $buku, FmsPdf $pdf, ?string $nomorCadangan = null): self
+    public static function dari(PesanProgram $pesanan, PembayaranPesanan $buku, FmsPdf $pdf, ?string $nomorCadangan = null, ?CarbonInterface $sekarang = null): self
     {
         $nama = self::satuBaris((string) $pesanan->nama, 150);
         $judul = self::satuBaris((string) $pesanan->program?->title, 300);
+        $nomor = $pdf->nomorInvoice ?? $nomorCadangan;
+
+        $kwitansi = $pdf->jenisDokumen === 'KWITANSI';
+        $dp = $buku->jenis === PembayaranPesanan::JENIS_DP;
+        $programLms = filled($pesanan->program?->lms_course_id);
+
+        // Blok sisa pelunasan hanya untuk invoice DP; bahan lainnya hanya dihitung bila dipakai.
+        $sisa = ! $kwitansi && $dp ? self::sisaTagihan($pesanan) : 0;
+        $adaWa = wa_number() !== '';
 
         return new self(
             namaPeserta: $nama !== '' ? $nama : 'Peserta',
             judulProgram: $judul !== '' ? $judul : 'program pelatihan Anda',
             jadwal: self::jadwal($pesanan),
             jenisDokumen: $pdf->jenisDokumen,
-            nomorDokumen: $pdf->nomorInvoice ?? $nomorCadangan,
+            nomorDokumen: $nomor,
             jenisPembayaran: $buku->frasaPembayaran(),
             nominal: (int) $buku->nominal,
             biayaLayanan: (int) ($buku->admin_fee ?? 0),
             dibayarPada: $buku->dibayar_at?->copy()->setTimezone(FmsKonfigurasi::ZONA),
+            pembayaranDp: $dp,
+            sisaPelunasan: $sisa,
+            batasPelunasan: $sisa > 0 ? self::batasPelunasan($pesanan, $sekarang) : self::TEKS_SEBELUM_KELAS,
+            urlWaPelunasan: $sisa > 0 && $adaWa ? self::urlWaPelunasan($nama !== '' ? $nama : 'Peserta', $judul, $nomor) : null,
+            programLms: $programLms,
+            urlLoginLms: $kwitansi && $programLms ? self::urlLoginLms() : null,
+            urlWaAdmin: $adaWa ? wa_url() : null,
+            adaKontak: filled(config('contact.email')) || $adaWa || phone_number() !== '',
         );
     }
 
@@ -67,6 +128,51 @@ final class FmsEmailIsi
         return $this->nominal + $this->biayaLayanan;
     }
 
+    /** Blok "Sisa pembayaran" tampil? Hanya pada invoice DP yang pesanannya masih punya sisa tagihan. */
+    public function adaSisaPelunasan(): bool
+    {
+        return ! $this->kwitansi() && $this->pembayaranDp && $this->sisaPelunasan > 0;
+    }
+
+    /**
+     * Kalimat pengantar tombol WhatsApp pelunasan. Tanpa tautan WhatsApp (nomor lembaga kosong) kalimatnya menyesuaikan,
+     * supaya tidak menyebut tombol atau kontak yang tidak ada.
+     */
+    public function caraPelunasan(): string
+    {
+        if ($this->urlWaPelunasan !== null) {
+            return 'Untuk pelunasan, hubungi admin melalui WhatsApp:';
+        }
+
+        return $this->adaKontak
+            ? 'Untuk pelunasan, silakan hubungi admin kami melalui kontak di bawah ini.'
+            : 'Untuk pelunasan, silakan hubungi admin kami.';
+    }
+
+    /** Kwitansi program LMS dengan URL login yang sah: baris "Akses kelas online Anda di ...". */
+    public function langkahAksesLms(): bool
+    {
+        return $this->kwitansi() && $this->programLms && $this->urlLoginLms !== null;
+    }
+
+    /** Kwitansi program non-LMS: kabar bahwa tim akan menghubungi lewat WhatsApp. */
+    public function langkahHubungiWhatsApp(): bool
+    {
+        return $this->kwitansi() && ! $this->programLms;
+    }
+
+    /** Blok "Langkah berikutnya" punya isi? Program LMS tanpa URL login tidak punya langkah, jadi judulnya ikut hilang. */
+    public function adaLangkahBerikutnya(): bool
+    {
+        return $this->langkahAksesLms() || $this->langkahHubungiWhatsApp();
+    }
+
+    /** Baris ajakan di bawah kwitansi hanya tampil bila ada kontak yang bisa dihubungi (tidak menggantung). */
+    public function adaAjakanRekan(): bool
+    {
+        return $this->kwitansi() && $this->adaKontak;
+    }
+
     /** "Invoice 00457 - Judul program" / "Kwitansi 00457 - Judul program"; satu baris, judul dipotong. */
     public function subjek(): string
     {
@@ -76,12 +182,108 @@ final class FmsEmailIsi
         return $awal.' - '.Str::limit($this->judulProgram, self::MAKS_JUDUL_SUBJEK, '...');
     }
 
-    /** Teks satu baris: spasi dan baris baru berurutan dilipat, karakter kontrol dibuang, dipotong. */
+    /**
+     * Teks satu baris: spasi dan baris baru berurutan dilipat, karakter kontrol dibuang, dipotong. Karakter pengatur arah
+     * tulisan (embedding, override, dan isolate, U+202A-202E dan U+2066-2069) juga dibuang: nama yang mengandung
+     * "RLO" dapat membalik teks di sekitarnya pada email resmi. Huruf RTL biasa (Arab, Ibrani) tidak terpengaruh.
+     */
     private static function satuBaris(string $teks, int $maks): string
     {
-        $teks = trim((string) preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', mb_scrub($teks)));
+        $teks = (string) preg_replace('/[\x{202A}-\x{202E}\x{2066}-\x{2069}]+/u', '', mb_scrub($teks));
+        $teks = trim((string) preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', $teks));
 
         return trim(mb_substr($teks, 0, $maks));
+    }
+
+    /** Potong ke paling banyak $maks karakter (bukan byte; tidak memotong di tengah karakter multibyte), "..." bila terpotong. */
+    private static function potong(string $teks, int $maks): string
+    {
+        if (mb_strlen($teks) <= $maks) {
+            return $teks;
+        }
+
+        return rtrim(mb_substr($teks, 0, max(1, $maks - 3))).'...';
+    }
+
+    /**
+     * Sisa tagihan pesanan dari angka resmi yang sama dengan daftar pendaftar dan ekspor (PanelPembayaran::angkaDaftar:
+     * total_tagihan dan total_dibayar yang dijaga PembayaranService, bukan rumus baru). Pesanan dibatalkan atau gratis
+     * tidak pernah ditagih.
+     */
+    private static function sisaTagihan(PesanProgram $pesanan): int
+    {
+        if ($pesanan->status === MidtransPaymentService::STATUS_CANCELED || $pesanan->payment_type === MidtransPaymentService::PAYMENT_TYPE_FREE) {
+            return 0;
+        }
+
+        return max(0, (int) PanelPembayaran::angkaDaftar($pesanan)['sisa']);
+    }
+
+    /**
+     * Batas pelunasan: tanggal mulai jadwal (tanggal kalender WIB) dikurangi FMS_EMAIL_PELUNASAN_HARI hari. "Sudah lewat"
+     * dibandingkan dengan HARI INI (WIB) saat email disusun, bukan saat pembayaran; batas yang jatuh hari ini masih
+     * berlaku ("paling lambat" hari ini). Tanpa jadwal, jadwal belajar mandiri, atau batas yang sudah lewat: teks umum.
+     *
+     * start_time dibaca dengan zona aplikasi (app.timezone = Asia/Jakarta, nilainya tersimpan sebagai waktu WIB), lalu
+     * dipastikan ke WIB sebelum diambil tanggalnya, sehingga kelas yang mulai 00:30 atau 23:30 WIB tetap memakai tanggal
+     * kalender WIB yang sama (aturan yang sama dengan jadwal()).
+     */
+    private static function batasPelunasan(PesanProgram $pesanan, ?CarbonInterface $sekarang): string
+    {
+        $jadwal = $pesanan->schedule;
+
+        if ($jadwal === null || $jadwal->start_time === null || $jadwal->isSelfPaced()) {
+            return self::TEKS_SEBELUM_KELAS;
+        }
+
+        $batas = $jadwal->start_time->copy()->setTimezone(FmsKonfigurasi::ZONA)->startOfDay()
+            ->subDays(app(FmsKonfigurasi::class)->emailPelunasanHari());
+        $hariIni = Carbon::instance($sekarang ?? Carbon::now())->setTimezone(FmsKonfigurasi::ZONA)->startOfDay();
+
+        return $batas->lessThan($hariIni) ? self::TEKS_SEBELUM_KELAS : $batas->translatedFormat('d F Y');
+    }
+
+    /**
+     * Tautan WhatsApp admin dengan pesan pelunasan terisi. Pesan diberikan MENTAH ke wa_url() (yang meng-encode sekali
+     * dengan rawurlencode), nilai dinamis dibatasi panjangnya, dan "(No. ...)" dihilangkan bila nomor kosong.
+     */
+    private static function urlWaPelunasan(string $nama, string $judul, ?string $nomor): ?string
+    {
+        if (wa_number() === '') {
+            return null;
+        }
+
+        $nomor = self::satuBaris((string) $nomor, self::MAKS_NOMOR_WA);
+
+        $pesan = 'Halo Admin, saya '.self::potong($nama, self::MAKS_NAMA_WA)
+            .' ingin melunasi pembayaran program '.($judul !== '' ? self::potong($judul, self::MAKS_JUDUL_WA) : 'pelatihan')
+            .($nomor !== '' ? ' (No. '.$nomor.')' : '').'.';
+
+        return wa_url($pesan);
+    }
+
+    /** URL login LMS untuk peserta, hanya bila berskema http/https (LmsService::loginUrl sudah memeriksa; diperiksa lagi di sini). */
+    private static function urlLoginLms(): ?string
+    {
+        $url = app(LmsService::class)->loginUrl();
+
+        if (! is_string($url)) {
+            return null;
+        }
+
+        $url = trim($url);
+
+        if ($url === '' || strlen($url) > self::MAKS_URL || preg_match('/[\s\p{C}"\'<>\\\\`]/u', $url) === 1) {
+            return null;
+        }
+
+        $bagian = parse_url($url);
+
+        if (! is_array($bagian) || isset($bagian['user']) || isset($bagian['pass']) || empty($bagian['host'])) {
+            return null;
+        }
+
+        return in_array(strtolower((string) ($bagian['scheme'] ?? '')), ['http', 'https'], true) ? $url : null;
     }
 
     /**

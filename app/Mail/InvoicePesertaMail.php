@@ -20,7 +20,9 @@ use Illuminate\Mail\Mailables\Envelope;
  * memakai resources/views/vendor/mail yang sudah ada. PDF dilampirkan dari memori (Attachment::fromData): tidak pernah
  * ditulis ke disk maupun database. Email ini TIDAK diantrekan (tidak ada worker antrean; pengirimnya command terjadwal).
  *
- * DRAF: teks templat belum disetujui pemilik. Lihat docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md sebelum FMS_EMAIL_ENABLED=true.
+ * Teks templat disetujui pemilik (22 Des 2026) dengan tambahan F-3: invoice DP memuat sisa pembayaran, batas pelunasan, dan
+ * tombol WhatsApp admin; kwitansi memuat "Langkah berikutnya" (lihat FmsEmailIsi). Tanpa promosi atau diskon. FMS_EMAIL_ENABLED
+ * tetap false sampai uji staging lulus (docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md).
  */
 class InvoicePesertaMail extends Mailable
 {

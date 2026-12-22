@@ -32,6 +32,9 @@
 | - email_enabled  : sakelar pengiriman email invoice/kwitansi ke peserta (bawaan false: templat email harus
 |                    disetujui pemilik sebelum dinyalakan).
 | - email_batch    : jumlah maksimum email per putaran command.
+| - email_pelunasan_hari : selisih hari antara batas pelunasan di email invoice DP dan tanggal mulai jadwal kelas
+|                    (batas = tanggal mulai - N hari, WIB). Bawaan 7. Nilai kosong, bukan angka, negatif, atau di atas 60
+|                    dibaca sebagai 7 (FmsKonfigurasi::emailPelunasanHari); salah ketik tidak boleh menggagalkan email.
 | - percobaan_retensi_hari / payload_retensi_hari : retensi riwayat percobaan dan payload beku (data pribadi peserta).
 */
 
@@ -62,6 +65,8 @@ return [
     'email_enabled' => filter_var(env('FMS_EMAIL_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
 
     'email_batch' => (int) env('FMS_EMAIL_BATCH', 10),
+
+    'email_pelunasan_hari' => is_numeric(env('FMS_EMAIL_PELUNASAN_HARI', 7)) ? (int) env('FMS_EMAIL_PELUNASAN_HARI', 7) : 7,
 
     'percobaan_retensi_hari' => (int) env('FMS_PERCOBAAN_RETENSI_HARI', 90),
 

@@ -31,6 +31,12 @@ final class FmsKonfigurasi
     /** Bentuk Key ID kredensial FMS (KEY_ID_PATTERN di kontrak). */
     public const POLA_KEY_ID = '/^fmsk_[0-9a-f]{20}\z/';
 
+    /** Bawaan FMS_EMAIL_PELUNASAN_HARI: batas pelunasan di email invoice DP = H-7 jadwal. */
+    public const PELUNASAN_HARI_BAWAAN = 7;
+
+    /** Batas atas yang masuk akal untuk FMS_EMAIL_PELUNASAN_HARI; lebih dari ini dianggap salah ketik. */
+    public const PELUNASAN_HARI_MAKS = 60;
+
     private const KUNCI_CACHE_PERINGATAN = 'fms:peringatan-konfigurasi';
 
     /** Sakelar FMS_ENABLED saja, tanpa menilai kelengkapan. */
@@ -43,6 +49,25 @@ final class FmsKonfigurasi
     public function emailDiaktifkan(): bool
     {
         return (bool) config('fms.email_enabled', false);
+    }
+
+    /**
+     * Berapa hari sebelum tanggal mulai kelas email invoice DP meminta pelunasan (FMS_EMAIL_PELUNASAN_HARI, bawaan 7).
+     * Hanya bilangan bulat 0 sampai 60 yang diterima; selain itu (kosong, bukan angka, pecahan, negatif, terlalu besar,
+     * atau bukan angka sama sekali) dibaca sebagai bawaan. Salah ketik di .env tidak boleh melempar galat di tengah
+     * pengiriman email, dan tidak boleh diam-diam menggeser batas pelunasan ke tanggal yang aneh.
+     */
+    public function emailPelunasanHari(): int
+    {
+        $nilai = config('fms.email_pelunasan_hari');
+
+        if (! is_int($nilai) && ! (is_string($nilai) && trim($nilai) !== '')) {
+            return self::PELUNASAN_HARI_BAWAAN;
+        }
+
+        $hari = filter_var(is_string($nilai) ? trim($nilai) : $nilai, FILTER_VALIDATE_INT);
+
+        return $hari !== false && $hari >= 0 && $hari <= self::PELUNASAN_HARI_MAKS ? $hari : self::PELUNASAN_HARI_BAWAAN;
     }
 
     /**
