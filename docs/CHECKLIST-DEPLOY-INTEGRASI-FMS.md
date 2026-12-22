@@ -1,27 +1,43 @@
 # Checklist deploy: Integrasi FMS (invoice otomatis dari pembayaran Midtrans)
 
-Instruksi sumber: `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md`. Satu PR (cabang `claude/fms-integration-ypdl2e`, dari `main` commit `dd449f0`).
+Instruksi sumber: `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md` (PR integrasi #66, sudah di-merge ke `main` commit `aaf04a0`) dan `docs/TUGAS-DEVELOPER-FMS-LANJUTAN.md` (PR lanjutan F-1 sampai F-6). Langkah deploy PR lanjutan ada di bagian **Deploy FMS lanjutan** (sesudah bagian 3).
 Kontrak: `docs/INTEGRASI-WEB-UTAMA.md` v1.1 di repositori FMS (khusus panduan uji: §17; prasyarat go-live: §11).
-Server: cPanel, MySQL/MariaDB, `QUEUE_CONNECTION=sync`, cron `* * * * * php artisan schedule:run` (wajib tiap menit untuk integrasi ini).
+Server: cPanel, MySQL/MariaDB, `QUEUE_CONNECTION=sync`, cron `* * * * * cd ~/public_html && php artisan schedule:run >> /dev/null 2>&1` (wajib tiap menit untuk integrasi ini; `proc_open` boleh mati untuk PHP CLI, lihat bagian Deploy FMS lanjutan).
 
 **Fitur ini MATI secara bawaan** (`FMS_ENABLED=false`, `FMS_EMAIL_ENABLED=false`, `FMS_GO_LIVE_DATE` kosong). Dengan bawaan itu
-situs, webhook Midtrans, dan semua halaman admin berperilaku seperti sebelum integrasi ada: tanpa kolom, menu, atau badge
-baru dan tanpa query tambahan di daftar pendaftar dan sidebar (hook outbox kembali seketika, nol baris `fms_outbox`). Dua pengecualian
-jumlah query: halaman detail pesanan tetap menjalankan satu query `SELECT` ke `fms_outbox` walau fitur mati (`FmsPanel::muatBaris`
-dipanggil sebelum pengecekan sakelar; tidak ada panel yang tampil), dan jalur pencatatan pembayaran Midtrans menambah dua query
-`information_schema` (bagian 11 butir 12). Konfigurasi FMS **tidak** masuk daftar rahasia wajib produksi: kredensial kosong
-berarti fitur mati, bukan situs mati.
+hook outbox kembali seketika (nol baris `fms_outbox`, nol query di hook), tidak ada kolom, filter, menu, atau badge FMS di daftar
+pendaftar dan sidebar dan tidak ada query tambahan di keduanya, dan command pengirim, email, pemeriksa status, dan pencocok tidak
+berjalan. Konfigurasi FMS **tidak** masuk daftar rahasia wajib produksi: kredensial kosong berarti fitur mati, bukan situs mati.
 
-Tanda **[perlu persetujuan]** menandai keputusan D2 sampai D15 yang masih default pengembang dan belum disetujui pemilik (daftar lengkap di bagian 12). D1 (tanggal go-live) sudah dijawab pemilik: 2027-02-01 (K-U1, dikonfirmasi 21 Des 2026).
+Fitur mati **bukan** berarti nol jejak. Yang tetap ada saat mati (terukur dari kode, semuanya disengaja):
 
-## Status keputusan pemilik per 21 Des 2026
+1. Pencatatan pembayaran Midtrans menyimpan id dan status transaksi di dua kolom buku dan memeriksa skemanya dengan dua query
+   `SELECT` ke `information_schema` (sekali per instans layanan; bagian 11 butir 12).
+2. Halaman detail pesanan menjalankan satu query `SELECT` ke `fms_outbox` (`FmsPanel::untuk` membaca baris sebelum memeriksa
+   sakelar); panel tampil hanya bila pesanan itu sudah punya baris.
+3. `fms:prune` terjadwal harian (02:40 WIB) tetap membaca dan memangkas tabel FMS untuk retensi.
+4. Halaman Pembayaran > Sinkron FMS yang dibuka lewat alamat langsung tetap membaca tabel (menunya tersembunyi; halaman
+   menerangkan bahwa integrasi dimatikan, di atas daftar baris yang sudah ada).
+5. JSON DataTable daftar pendaftar memuat kunci `fms` berisi string kosong.
+6. Penjadwal (F-1): setiap command terjadwal yang berhasil menulis satu kunci cache `jadwal:terakhir:{nama}` untuk
+   `app:cek-jadwal`. Berlaku untuk semua command terjadwal, bukan hanya FMS.
+
+Tanda **[perlu persetujuan]** di bagian lain dokumen ini kini terutama berlaku untuk dua hal: kebijakan pengakuan produk self-paced
+(bagian 5, milik pemilik dan Finance) dan jawaban hosting D15 (bagian 13). Keputusan D1 sampai D14 sudah diputuskan pemilik (tabel di
+bawah dan bagian 12).
+
+## Status keputusan pemilik per 22 Des 2026
 
 | Keputusan | Status | Catatan |
 |---|---|---|
-| D1 Tanggal go-live web | **Terjawab** (K-U1) | Go-live web 2027-02-01; `FMS_GO_LIVE_DATE` = tanggal go-live kredensial di FMS = 2027-02-01, diisi paling akhir bersama `FMS_ENABLED=true`. Pesanan web Januari 2027 tetap diproses manual dan tidak dikirim ke FMS; `--sejak` tidak dipakai sebelum 2027-02-01 |
-| D2 sampai D7 | Belum disetujui pemilik | D3 (teks email) dan D7 (email otomatis) menahan `FMS_EMAIL_ENABLED=true`: tetap `false` sampai disetujui |
-| D8 Retensi (payload dikosongkan setelah 365 hari) | Belum diputuskan | Berbeda dari retensi LMS 90 hari (K-U2); nilai tidak diubah sebelum pemilik memutuskan |
-| D9 sampai D15 | Belum disetujui pemilik | D15 (jawaban hosting) menahan uji staging |
+| D1 Tanggal go-live web | **Terjawab** (K-U1, 21 Des 2026) | Go-live web 2027-02-01; `FMS_GO_LIVE_DATE` = tanggal go-live kredensial di FMS = 2027-02-01, diisi paling akhir bersama `FMS_ENABLED=true`. Pesanan web Januari 2027 tetap diproses manual dan tidak dikirim ke FMS; `--sejak` tidak dipakai sebelum 2027-02-01 |
+| D2, D4, D5, D6, D9 sampai D14 | **Disetujui** (22 Des 2026) | Default PR #66 disetujui apa adanya (izin tombol, perbaikan email, nama peserta, perubahan buku setelah invoice terbit tidak diblokir, latensi per menit, pemberitahuan lewat badge dan filter, pencocokan celah, penamaan dan menu, id transaksi Midtrans, jadwal self-paced) |
+| D3 Teks email dan D7 Email otomatis | **Disetujui** (22 Des 2026), dengan tambahan F-3 | Invoice DP memuat sisa pembayaran, batas pelunasan, dan tombol WhatsApp; kwitansi memuat langkah berikutnya (LMS atau WhatsApp); tanpa promosi atau diskon (bagian 6). Dinyalakan sejak go-live 1 Februari 2027, tetapi `FMS_EMAIL_ENABLED` **tetap `false` sampai uji staging lulus** (paling lambat 28 Januari 2027) |
+| D8 Retensi payload | **Diputuskan 90 hari** (22 Des 2026) | 90 hari **setelah status akhir** (`SENT`, `DISMISSED`, `IGNORED`), bukan 365 hari sejak dibuat; sama dengan LMS (K-U2). Riwayat percobaan 90 hari sejak dicatat. Baris belum selesai tidak pernah dipangkas. `.env` hasil salinan `.env.example` lama berisi 365 dan harus diubah (bagian Deploy FMS lanjutan butir 4) |
+| R-3 Email peserta di Log Aktivitas | **Disamarkan** (22 Des 2026) | `b***@domain`, bagian 7 |
+| R-8 Eskalasi galat program | **Wajib sebelum go-live** (22 Des 2026) | Dikerjakan di F-2: alasan `GALAT_PROGRAM` setelah 3 galat berturut-turut pada satu baris, bagian 8 |
+| D15 Jawaban hosting | **Belum dijawab** | Menahan uji staging (bagian 13) |
+| Di luar cakupan | Ditunda pemilik | Pelunasan online lewat Midtrans, FMS fase 2 (pelunasan manual, refund, void), dan pengalihan e-learning (W-2; program self-paced ditangani Finance dengan menandai produk `WEB-<id>` "diakui saat terbit", bagian 5) |
 | Aturan mundur | Usulan (pemilik dapat mengubah) | Bila uji staging (G-W3) belum lulus pada 28 Januari 2027, go-live mundur ke 2027-03-01; developer tidak menggeser tanggal sendiri |
 
 Rincian per keputusan ada di bagian 12.
@@ -35,17 +51,21 @@ Rincian per keputusan ada di bagian 12.
 | Buku pembayaran | Dua kolom nullable baru di `pembayaran_pesanan`: `midtrans_transaction_id` dan `midtrans_transaction_status` (D13). Diisi hanya untuk pembayaran Midtrans baru, dan hanya bila kolomnya sudah ada. |
 | Outbox | Tabel baru `fms_outbox` (satu baris per pembayaran Midtrans yang dilaporkan, payload JSON beku) dan `fms_outbox_percobaan` (riwayat panggilan, tanpa data pribadi). Satu `INSERT` di transaksi yang SAMA dengan baris buku (`PembayaranService::catatDariMidtrans`); tidak ada HTTP atau email di jalur webhook/callback; kegagalan hook tidak pernah menahan uang. |
 | Pengirim | `fms:kirim-outbox` tiap menit: POST bertanda tangan HMAC ke FMS, kunci idempotensi `wp:midtrans:<uuid>` yang stabil, backoff 1 mnt, 5 mnt, 15 mnt, 1 jam, lalu 6 jam, sakelar sirkuit agar IP tidak terkunci FMS. |
-| Pemeriksa dan perawatan | `fms:periksa-status` (30 menit; baris menunggu Finance otomatis `SENT` setelah "Proses ulang"), `fms:cocokkan-outbox` (tiap jam; menutup celah), `fms:prune` (harian; retensi data pribadi). |
-| Email peserta | Mailable `App\Mail\InvoicePesertaMail` (Markdown, tema dan logo `resources/views/vendor/mail` yang sudah ada) dengan dua templat: **INVOICE** (umumnya DP) dan **KWITANSI** (umumnya lunas). Templat dipilih menurut `documentType` pada PDF dari FMS, bukan menurut jenis pembayaran di web. |
+| Galat program (R-8, F-2) | Galat tak terduga pada **satu** baris tidak lagi menghentikan putaran: putaran lanjut ke baris berikutnya. Setelah 3 galat berturut-turut pada baris yang sama, baris menjadi `NEEDS_ADMIN` dengan alasan `GALAT_PROGRAM` (masuk "Perlu tindakan", badge sidebar, dan filter). Berlaku untuk pengirim sinkron, pengirim email, dan pemeriksa status (bagian 8). Tanpa migrasi. |
+| Jadwal cron (F-1) | Semua command terjadwal didaftarkan lewat `Kernel::jadwalkan()`. Bila `proc_open` mati untuk PHP CLI (cPanel), command dijalankan di dalam proses `schedule:run` lewat `Artisan::call`. `php artisan app:cek-jadwal` menampilkan mode dan waktu terakhir tiap command berhasil (bagian Deploy FMS lanjutan). |
+| Pemeriksa dan perawatan | `fms:periksa-status` (30 menit; baris menunggu Finance otomatis `SENT` setelah "Proses ulang"), `fms:cocokkan-outbox` (tiap jam; menutup celah), `fms:prune` (harian; retensi data pribadi: riwayat percobaan 90 hari sejak dicatat, payload 90 hari setelah status akhir, D8). |
+| Email peserta | Mailable `App\Mail\InvoicePesertaMail` (Markdown, tema dan logo `resources/views/vendor/mail` yang sudah ada) dengan dua templat: **INVOICE** (umumnya DP; memuat sisa pembayaran, batas pelunasan, dan tombol WhatsApp bila pesanan masih punya sisa) dan **KWITANSI** (umumnya lunas; memuat "Langkah berikutnya"). Templat dipilih menurut `documentType` pada PDF dari FMS, bukan menurut jenis pembayaran di web. Teks disetujui pemilik 22 Des 2026 (bagian 6). |
 | Lampiran | PDF **diambil ulang dari FMS saat email dikirim** (selalu versi terkini), diverifikasi (base64 ketat, sha256, awalan `%PDF`, maksimal 8 MB), dilampirkan dari memori. **PDF tidak disimpan** di database maupun disk; yang tercatat hanya nomor dokumen, jenis, ukuran, dan sha256 di riwayat percobaan. |
 | Command email | `fms:kirim-email` tiap menit (`withoutOverlapping`), batas `FMS_EMAIL_BATCH` (10) per putaran dan `FMS_ANGGARAN_DETIK` (40 dtk). Hanya berjalan bila `FMS_ENABLED` **dan** `FMS_EMAIL_ENABLED` menyala. |
 | Pencegah email ganda | Klaim atomik (`UPDATE` bersyarat, tanpa `SKIP LOCKED`) dan `email_sent_at`. Sifatnya **at-least-once**: bila proses mati tepat setelah SMTP menerima email dan sebelum `email_sent_at` tertulis, email dikirim sekali lagi (celah ini diterima dan dicatat di docblock `FmsPengirimEmail`). |
-| Kegagalan email | Backoff sendiri (1 mnt, 5 mnt, 15 mnt, 1 jam, lalu 6 jam) maksimal 8 percobaan, lalu `status_email = NEEDS_ADMIN`. **Tidak pernah menyentuh `status_sinkron`**: invoice di FMS tidak ikut gagal karena email peserta bermasalah. |
+| Kegagalan email | Backoff sendiri (1 mnt, 5 mnt, 15 mnt, 1 jam, lalu 6 jam) maksimal 8 percobaan, lalu `status_email = NEEDS_ADMIN`. Galat program tak terduga memakai batas 3 berturut-turut (bagian 8). **Tidak pernah menyentuh `status_sinkron`**: invoice di FMS tidak ikut gagal karena email peserta bermasalah. |
 | UI admin | Kolom lencana **FMS** dan filter `?fms=` di daftar pendaftar PBK dan webinar; panel **Sinkron FMS** di detail pesanan; halaman **Pembayaran > Sinkron FMS** (perlu tindakan); badge jumlah di sidebar. |
-| Tindakan admin | Kirim ulang, Kirim ulang email, Bangun ulang & kirim, Tandai ditangani manual, Perbaiki email peserta; semuanya tercatat di Log Aktivitas dengan 5 event baru berlabel Indonesia. |
+| Tindakan admin | Kirim ulang, Kirim ulang email, Bangun ulang & kirim, Tandai ditangani manual (dengan peringatan "tidak bisa dibatalkan"), Perbaiki email peserta; semuanya tercatat di Log Aktivitas dengan 5 event baru berlabel Indonesia. Alamat email peserta di Log Aktivitas **tersamar** (`b***@domain`, bagian 7). |
 
 Yang **tidak** berubah: arti kolom pesanan, status pembayaran (tetap hanya lewat `MidtransPaymentService`/`PembayaranService`), perilaku webhook,
-callback, dan sinkron Midtrans, checkout publik, pesanan gratis dan manual (tidak pernah dilaporkan), dan semua tes lama.
+callback, dan sinkron Midtrans, checkout publik, pesanan gratis dan manual (tidak pernah dilaporkan). PR lanjutan tidak menyentuh
+`PembayaranService` maupun alur Enroll dan tidak menambah migrasi. Tes lama tetap berjalan; asersi tiga berkas tes lama disesuaikan
+dengan keputusan 22 Des 2026 (bagian 11).
 
 **Belum dibangun (fase 2 dan 3):** pelunasan, refund, void, dan pembatalan tidak diteruskan ke FMS; rekonsiliasi pencairan Midtrans belum ada.
 Lihat bagian 8 (SOP) dan bagian 11.
@@ -70,12 +90,13 @@ Rujukan: kontrak §11. Centang semua sebelum `FMS_ENABLED=true` di web. Beberapa
 
 - [ ] **Backup database** sebelum `migrate`. Akun database aplikasi punya hak `CREATE`, `ALTER`, `REFERENCES` (tabel baru dan kunci asing ke `pesan_programs`, `pembayaran_pesanan`, `users`).
 - [ ] **Versi PHP >= 8.1** dan versi MySQL/MariaDB diketahui (pertanyaan D15, bagian 13). Tidak ada paket Composer baru.
-- [ ] **Cron `schedule:run` tiap menit** benar-benar berjalan (bukan 5 atau 15 menit); bila tidak, invoice dan email terlambat sebanding.
+- [ ] **Cron `schedule:run` tiap menit** benar-benar berjalan (bukan 5 atau 15 menit); bila tidak, invoice dan email terlambat sebanding. Cron yang berjalan tetapi `proc_open` mati untuk PHP CLI tidak menjalankan satu command pun sebelum F-1; sesudah F-1 command berjalan di dalam proses. Buktikan dengan `php artisan app:cek-jadwal` (bagian Deploy FMS lanjutan butir 3), jangan menganggap "cron ada" sama dengan "cron bekerja".
 - [ ] **IP keluar server web** diketahui dan tetap (shared hosting sering memakai IP keluar yang berbeda dari IP masuk). Cara memastikan: dari server, `curl -s https://api.ipify.org` atau tanyakan hosting. Daftarkan IP ini di allowlist kredensial FMS. Bila di belakang Cloudflare atau proxy, `TRUSTED_PROXIES` mengatur IP pengunjung, **bukan** IP keluar.
 - [ ] **Jam server web sinkron NTP** (FMS menolak selisih jam lebih dari 5 menit dan `paidAt` lebih dari 5 menit di depan).
 - [ ] **`APP_URL`** berisi alamat publik situs (https), karena logo di email diambil dari sana.
-- [ ] **SMTP produksi** benar (`MAIL_MAILER`, `MAIL_HOST`, `MAIL_FROM_ADDRESS`), SPF, DKIM, dan DMARC domain pengirim beres.
-- [ ] **Teks email disetujui pemilik** (bagian 6) **[perlu persetujuan]**: tanpa ini `FMS_EMAIL_ENABLED` tetap `false`.
+- [ ] **SMTP produksi** benar (`MAIL_MAILER`, `MAIL_HOST`, `MAIL_FROM_ADDRESS`), SPF, DKIM, dan DMARC domain pengirim beres. `MAIL_MAILER` produksi **bukan `log`**: mailer `log` menulis seluruh email, termasuk alamat tujuan dan lampiran PDF, ke `laravel.log` (batas di luar kode FMS yang tidak bisa dijaga tes; `.env.example` sudah `smtp`).
+- [ ] **Isi email terisi di produksi** (bagian 6): `CONTACT_WHATSAPP` (tombol "Lunasi via WhatsApp" dan tautan WhatsApp admin), `LMS_LOGIN_URL` atau `LMS_API_URL` (baris "Akses kelas online Anda di ..." pada kwitansi program LMS), dan `FMS_EMAIL_PELUNASAN_HARI`. Bila kosong, bagian terkait hilang dan email tetap terkirim.
+- [ ] **Teks email disetujui pemilik** (bagian 6): sudah disetujui 22 Des 2026 dengan tambahan F-3. `FMS_EMAIL_ENABLED` tetap `false` sampai uji staging lulus.
 - [ ] **Jawaban pertanyaan hosting D15** (bagian 13).
 
 ---
@@ -89,7 +110,7 @@ Rujukan: kontrak §11. Centang semua sebelum `FMS_ENABLED=true` di web. Beberapa
    `2026_12_20_100000_add_midtrans_transaksi_to_pembayaran_pesanan_table` dan `2026_12_20_100100_create_fms_outbox_tables`.
    Bila kode terlanjur aktif sebelum `migrate`, uang tetap aman (bagian 7, "Jendela sebelum migrate"), tetapi jalankan `migrate` segera.
 3. `composer install --no-dev --optimize-autoloader`, lalu bersihkan cache karena ada rute dan view baru: `php artisan config:clear && php artisan route:clear && php artisan view:clear`, lalu `config:cache`, `route:cache`, `view:cache`.
-4. Cocokkan `.env` dengan `.env.example`: blok `FMS_*` baru. **Biarkan** `FMS_ENABLED=false`, `FMS_EMAIL_ENABLED=false`, `FMS_GO_LIVE_DATE` kosong.
+4. Cocokkan `.env` dengan `.env.example`: blok `FMS_*` baru. **Biarkan** `FMS_ENABLED=false`, `FMS_EMAIL_ENABLED=false`, `FMS_GO_LIVE_DATE` kosong. Nilai retensi dan batas pelunasan email: `FMS_PAYLOAD_RETENSI_HARI=90` dan `FMS_EMAIL_PELUNASAN_HARI=7` (bagian Deploy FMS lanjutan butir 4; blok `FMS_*` dari `.env.example` PR #66 berisi 365).
 5. **Verifikasi fitur mati:** buka daftar pendaftar, detail pesanan, dan sidebar sebagai admin dan super-admin (tidak boleh ada kolom, filter, menu, atau panel FMS); lakukan satu pembayaran uji kecil dan pastikan `SELECT COUNT(*) FROM fms_outbox` tetap **0** dan pembayaran tercatat seperti biasa. `php artisan schedule:list` menampilkan lima tugas FMS walau sakelar mati (daftar itu hanya menunjukkan jadwal; sakelar diperiksa saat tugas jatuh tempo, dan dengan bawaan hanya `fms:prune` yang benar-benar berjalan).
 
 ### B. Isi kredensial (masih belum menyala)
@@ -104,12 +125,69 @@ Rujukan: kontrak §11. Centang semua sebelum `FMS_ENABLED=true` di web. Beberapa
 
 8. **Tanggal go-live web: 2027-02-01 (D1 terjawab, K-U1, dikonfirmasi pemilik 21 Des 2026):** `FMS_GO_LIVE_DATE` harus SAMA dengan **tanggal go-live kredensial di FMS**, yaitu 2027-02-01. Web boleh lebih lambat dari FMS, **tidak boleh lebih awal**: pembayaran yang dibayar sebelum go-live FMS ditolak `BEFORE_GO_LIVE` (baris menjadi `IGNORED`). Pembayaran sebelum 00:00 WIB tanggal go-live web tidak pernah dilaporkan; pembayaran di antara kedua tanggal dicatat Finance manual di FMS. Pesanan web Januari 2027 tetap diproses manual seperti sekarang dan TIDAK dikirim ke FMS.
 9. **Ketetapan: `FMS_GO_LIVE_DATE=2027-02-01` dan `FMS_ENABLED=true` diisi pada hari yang sama, 1 Februari 2027 (K-U1; rekomendasi D11 menjadi prosedur).** Alasannya: pencocokan celah per jam akan membuat baris untuk SEMUA pembayaran Midtrans sejak tanggal go-live yang belum punya baris (dikirim ke FMS, **tanpa email**). Karena tanggal go-live sama dengan hari menyala, pencocokan celah tidak menjaring pembayaran lama (tidak ada pembayaran lama yang terkirim), dan pesanan Januari 2027 berada di luar jendela. Perintah `fms:cocokkan-outbox --dry-run` hanya dapat dijalankan setelah fitur menyala (saat mati, perintah itu keluar dengan "nonaktif").
-10. Isi `FMS_GO_LIVE_DATE=2027-02-01` dan `FMS_ENABLED=true` (**keduanya diisi TERAKHIR**, pada 1 Februari 2027), lalu `php artisan config:cache`. `FMS_EMAIL_ENABLED` tetap `false` sampai pemilik menyetujui teks (D3) dan penyalaan (D7); tidak ada tenggat penyalaannya.
+10. Isi `FMS_GO_LIVE_DATE=2027-02-01` dan `FMS_ENABLED=true` (**keduanya diisi TERAKHIR**, pada 1 Februari 2027), lalu `php artisan config:cache`. D3 dan D7 sudah disetujui pemilik (22 Des 2026) dan email dinyalakan sejak go-live: isi `FMS_EMAIL_ENABLED=true` pada langkah yang sama, **hanya bila uji staging lulus** (G-W3, paling lambat 28 Januari 2027; uji email di bagian 4 skenario khusus web butir 5 dan 8). Baris yang sudah `SENT` sebelum sakelar email menyala tidak diemail (`status_email` kosong), jadi menyalakan sakelar email di hari yang sama menjamin pembayaran pertama ikut diemail. Bila uji staging belum lulus, kedua sakelar tetap `false` dan berlaku aturan mundur di bawah.
 11. Satu menit kemudian: `php artisan fms:kirim-outbox` menjawab bukan "nonaktif" (konfigurasi terbaca lengkap) dan cron berjalan (`storage/logs` tanpa peringatan "konfigurasi belum lengkap"). Jalankan `php artisan fms:cocokkan-outbox --dry-run` dan baca daftarnya. JANGAN memakai `--sejak` dengan tanggal sebelum 2027-02-01: pesanan Januari 2027 diproses manual dan tidak boleh dikirim ke FMS.
 12. **Pembayaran sungguhan pertama:** pantau sampai kolom FMS menampilkan `Invoice terbit`, nomor invoice muncul di panel, invoice ada di FMS (Pelanggan bersumber "Web utama", Invoice, Pembayaran di akun Midtrans), dan **Pembayaran > Sinkron FMS kosong**.
-13. **Menyalakan email (terakhir):** Bukan bagian go-live 1 Februari 2027; dilakukan kapan pun sesudahnya, hanya bila pemilik telah menyetujui teks (D3) dan penyalaan (D7). Sampai saat itu `FMS_EMAIL_ENABLED=false`. Setelah teks disetujui dan uji email staging lulus (bagian 6), isi `FMS_EMAIL_ENABLED=true` dan `config:cache`. Baris yang sudah `SENT` sebelum sakelar menyala tidak diemail (`status_email` kosong); hanya pembayaran berikutnya.
+13. **Email pada hari pertama (D3 dan D7, disetujui 22 Des 2026):** sakelar `FMS_EMAIL_ENABLED` dinyalakan pada butir 10, bukan sesudahnya. Satu sampai tiga menit setelah pembayaran sungguhan pertama menjadi `Invoice terbit`, periksa panel (status email `Email terkirim`) dan kotak surat penerima: lampiran PDF, sisa pembayaran dan batas pelunasan pada invoice DP, "Langkah berikutnya" pada kwitansi. Bila sakelar email baru dinyalakan sesudah pembayaran sudah berstatus `SENT`, baris itu tidak diemail otomatis; admin memakai "Kirim ulang email".
 
 **Aturan mundur (usulan, pemilik dapat mengubah):** bila G-W3 belum lulus pada 28 Januari 2027, go-live web mundur ke 2027-03-01 (hari pertama bulan berikutnya, tanpa backfill); `FMS_GO_LIVE_DATE` dan tanggal go-live kredensial di FMS diubah bersama. Pesanan web tetap manual sampai itu. Developer tidak menggeser tanggal sendiri.
+
+---
+
+## Deploy FMS lanjutan (F-1 sampai F-6)
+
+PR lanjutan (spesifikasi `docs/TUGAS-DEVELOPER-FMS-LANJUTAN.md`) dipasang **sebelum** uji staging (20 sampai 27 Januari 2027) dan go-live 1 Februari 2027, dan sesudah kode PR #66 (bagian 3, langkah A) terpasang. Selama seluruh bagian ini `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`. Isinya: jadwal cron tanpa `proc_open` (F-1), eskalasi galat program (F-2), isi email invoice DP dan kwitansi (F-3), email tersamar di Log Aktivitas (F-4), retensi payload 90 hari (F-5), dan tes konfigurasi yang tahan isi `.env` (F-6, hanya tes).
+
+1. **Deploy standar, tanpa migrasi.** Ikuti README "Checklist rilis": backup database, `git pull`, `composer install --no-dev --optimize-autoloader`, cocokkan `.env` dengan `.env.example`, `php artisan migrate --force`, lalu `php artisan view:clear` (ada view email baru) dan `config:cache`, `route:cache`, `view:cache`. PR ini **tidak menambah migrasi**: `migrate` harus menjawab "Nothing to migrate". F-2 tidak butuh kolom baru karena hitungan galat beruntun disimpan di kolom `alasan` (sinkron) dan di awal `email_pesan_terakhir` (email) yang sudah ada.
+2. **Cek crontab.** `crontab -l` harus memuat `schedule:run` tiap menit:
+   ```
+   * * * * * cd ~/public_html && php artisan schedule:run >> /dev/null 2>&1
+   ```
+   Path aplikasi dan biner PHP boleh disesuaikan seperti di README bagian Cron (mis. `/usr/local/bin/php`); pakai PHP yang sama dengan yang dipakai cron, versi 8.1 atau lebih baru.
+3. **Tunggu 15 menit, lalu `php artisan app:cek-jadwal`.** **Lulus** bila baris terakhirnya berbunyi `payments:sync-pending berjalan X menit lalu.` dengan X tidak lebih dari 10 (command itu dijadwalkan tiap 10 menit, pada menit 0, 10, 20, dan seterusnya, jadi setelah 15 menit pasti sudah ada satu putaran).
+4. **Tambahkan ke `.env` produksi** `FMS_EMAIL_PELUNASAN_HARI=7` dan `FMS_PAYLOAD_RETENSI_HARI=90`, lalu `php artisan config:cache`. **Perhatikan:** `.env` yang disalin dari `.env.example` PR #66 berisi `FMS_PAYLOAD_RETENSI_HARI=365`; nilai itu menimpa bawaan kode (90) dan **harus diubah** menjadi 90 (atau barisnya dihapus). Verifikasi nilai efektif sesudah `config:cache`: `php artisan config:show fms.payload_retensi_hari` harus menjawab 90 dan `php artisan config:show fms.email_pelunasan_hari` harus menjawab 7 (perintah ini hanya menampilkan satu kunci, tidak membuka rahasia FMS). `FMS_EMAIL_PELUNASAN_HARI` hanya menerima bilangan bulat 0 sampai 60 (batas pelunasan di email invoice DP = tanggal mulai jadwal dikurangi sekian hari, WIB); nilai kosong, bukan angka, pecahan, negatif, atau di atas 60 dibaca 7 tanpa galat.
+5. **`FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`** sampai uji staging lulus (paling lambat 28 Januari 2027) dan go-live 1 Februari 2027 (bagian 3, langkah D).
+
+### Arti keluaran `php artisan app:cek-jadwal` (butir 3)
+
+Perintah ini hanya membaca (jadwal di memori dan cache): tidak menjalankan command terjadwal, tidak menulis cache, tidak menampilkan nilai konfigurasi.
+
+| Keluaran | Arti |
+|---|---|
+| `proc_open tersedia: ya` atau `tidak` | Hasil deteksi `function_exists('proc_open')` dan `disable_functions` di php.ini, untuk PHP yang menjalankan perintah ini |
+| `mode jadwal: process` | `proc_open` tersedia: tiap command terjadwal berjalan di proses PHP sendiri (perilaku lama) |
+| `mode jadwal: in-process` | `proc_open` mati: command dijalankan di dalam proses `schedule:run` lewat `Artisan::call`. Di cPanel yang mematikan `proc_open` untuk CLI yang tampil harus `tidak` dan `in-process`. `campuran (...)` tidak seharusnya muncul: laporkan ke pengembang |
+| Tabel sembilan entri | Kolom: perintah, ekspresi cron, `Lolos filter`, `Terakhir berhasil (WIB)`. Waktu hanya dicatat bila command selesai dengan exit code 0; `belum pernah` berarti belum pernah berhasil sejak deploy (atau cache terhapus) |
+| `Lolos filter: tidak` | Wajar untuk `fms:kirim-outbox`, `fms:kirim-email`, `fms:periksa-status`, dan `fms:cocokkan-outbox` selama `FMS_ENABLED=false` (`fms:kirim-email` juga selama `FMS_EMAIL_ENABLED=false`); waktu terakhir mereka `belum pernah` sampai FMS dinyalakan. `fms:prune` dan tiga command log tetap `ya`. `tidak` juga muncul bila command sedang berjalan (kunci `withoutOverlapping`) |
+| `payments:sync-pending berjalan X menit lalu.` (hijau) | Cron bekerja. Lulus bila X <= 10 |
+| `PERINGATAN: payments:sync-pending belum pernah tercatat berjalan.` atau `terakhir berjalan N menit lalu (batas 15 menit)` | Cron tidak berjalan, command gagal, atau cache tidak menyimpan. Peringatan baru muncul di atas 15 menit supaya satu putaran yang terlambat tidak langsung dianggap mati |
+| `PERINGATAN: driver cache "array"` | `CACHE_DRIVER=array` tidak menyimpan data antar proses sehingga semua waktu `belum pernah`. Pakai `file` (bawaan `.env.example`), `database`, atau `redis`. Hindari `memcached` (nama kunci memuat spasi) |
+
+Baris `proc_open` dan `mode jadwal` mencerminkan PHP yang menjalankan perintah ini (shell SSH), belum tentu PHP yang dipakai cron. Bukti bahwa cron bekerja adalah waktu `Terakhir berhasil`, yang hanya ditulis oleh `schedule:run`.
+
+**Bila tidak lulus** (peringatan atau X > 10), lakukan berurutan dan jangan lanjut ke staging sebelum lulus (tanpa cron yang bekerja outbox tidak terkirim sama sekali):
+
+1. `crontab -l`: baris persis seperti butir 2, tiap menit (bukan 5 atau 15 menit), folder aplikasi benar, PHP versi 8.1 atau lebih baru.
+2. `php artisan config:show cache.default` harus `file`, `database`, atau `redis` (bukan `array`), dan `storage/framework/cache` dapat ditulis oleh pengguna cron.
+3. Baca `storage/logs/laravel-*.log` hari ini: `Perintah terjadwal melempar galat; putaran schedule:run dilanjutkan.` (konteks: nama command dan kelas galat), `Perintah terjadwal selesai dengan exit code bukan 0.` (nama command dan kode; keluaran command sengaja tidak dicatat), atau `The Process class relies on proc_open` (kode lama masih aktif: deploy belum selesai atau cache config lama).
+4. Jalankan `php artisan schedule:run` sendiri pada menit kelipatan 10 (mis. pukul 10:20 WIB), lalu `php artisan app:cek-jadwal` lagi. Bila waktu kini tercatat, penyebabnya cron yang belum jalan (kembali ke langkah 1); bila tidak, lihat log (langkah 3).
+5. `php artisan app:cek-jadwal --periksa` keluar dengan kode 1 untuk keadaan yang sama (belum pernah atau lebih dari 15 menit) dan 0 bila sehat; aman dipakai skrip pemantau. Tanpa `--periksa` kodenya selalu 0.
+
+### Catatan `proc_open` (F-1): kenapa jadwal berjalan di dalam proses, dampaknya, dan cara memeriksa
+
+- **Penyebab.** Di server produksi (cPanel) `proc_open` dimatikan untuk PHP CLI (terbukti saat deploy 15 Des: `composer install` gagal di `package:discover` dengan pesan "The Process class relies on proc_open, which is not available"). `$schedule->command()` menjalankan tiap command lewat Symfony Process, yang memakai `proc_open`. Akibatnya, sebelum F-1, `php artisan schedule:run` tidak bisa menjalankan satu pun command terjadwal: `payments:sync-pending`, `audit:prune-auth`, `activitylog:clean`, `auth:clear-resets`, dan semua command FMS. Pada uji dengan `proc_open` dimatikan (`-d disable_functions=proc_open`), kode lama bahkan tetap mencetak "DONE" dalam beberapa milidetik; galatnya hanya tercatat di `storage/logs`, sedangkan crontab membuang keluaran ke `/dev/null`. Itu sebabnya "cron ada" tidak cukup: buktikan dengan `app:cek-jadwal`.
+- **Perbaikan.** Semua entri di `App\Console\Kernel` didaftarkan lewat `jadwalkan()`. Bila `proc_open` tersedia, perilaku sama seperti sebelumnya (satu proses PHP per command). Bila tidak, command dijalankan **di dalam proses `schedule:run` yang sama** lewat `Artisan::call`. Deteksinya otomatis dari php.ini; tidak ada konfigurasi atau env baru. Frekuensi, `withoutOverlapping`, dan `when()` tiap entri tidak berubah.
+- **Dampak yang perlu diketahui.**
+  - Command berjalan **berurutan dalam satu proses cron**, bukan paralel (tanpa `proc_open` tidak mungkin ada proses latar belakang; dengan `proc_open` pun kode ini tidak memakai `runInBackground`, jadi urutannya sama). Satu putaran bisa lebih dari semenit (anggaran `FMS_ANGGARAN_DETIK` 40 detik untuk pengirim sinkron dan 40 detik untuk pengirim email, ditambah command lain); putaran menit berikutnya tetap dimulai oleh cron dan command yang masih dipegang putaran sebelumnya dilewati oleh `withoutOverlapping` (kunci cache; dilepas walau command gagal).
+  - Satu command yang melempar galat tidak menghentikan command berikutnya di putaran yang sama: galat ditangkap dan dicatat di log hanya berupa nama command dan kelas galat (tanpa pesan, karena bisa memuat data peserta). Exit code bukan 0 dicatat sebagai peringatan (nama command dan kode saja).
+  - Galat fatal PHP (kehabisan memori, `exit()`) di satu command mengakhiri **seluruh** putaran `schedule:run` menit itu; putaran menit berikutnya tetap jalan. Di mode process, galat seperti itu hanya mematikan proses anak command itu.
+  - Memori dan waktu dipakai bersama sepanjang putaran: `fms:kirim-email` memuat PDF sampai 8 MB ke memori. `memory_limit` dan `max_execution_time` CLI (pertanyaan D15 nomor 7) berlaku untuk satu putaran penuh.
+  - Entri jadwal baru di masa depan **wajib** lewat `jadwalkan()`; `$schedule->command()` langsung akan gagal diam-diam di produksi tanpa `proc_open`.
+- **Cara memeriksa.** `php artisan app:cek-jadwal` (butir 3). Untuk melihat pengaturan PHP yang dipakai cron, jalankan dengan biner PHP yang sama: `php -r 'var_dump(function_exists("proc_open"), ini_get("disable_functions"));'`. Uji mode in-process di mesin yang punya `proc_open` dengan `php -d disable_functions=proc_open artisan schedule:run`, hanya di mesin yang dipasang dengan `composer install --no-dev` (pada mesin dengan paket dev, autoload `nunomaduro/collision` memuat `sebastian/version` yang menjalankan `git describe` lewat `proc_open` dan fatal sebelum aplikasi jalan; itu bukan bug F-1 dan tidak terjadi di produksi `--no-dev`).
+
+### Efek yang diharapkan sesudah deploy
+
+Bila sebelumnya `proc_open` mati menahan semuanya (sesuai temuan 15 Des), command terjadwal lama ikut **benar-benar berjalan untuk pertama kalinya**: `payments:sync-pending` (jaring pengaman webhook Midtrans, tiap 10 menit), `audit:prune-auth --days=180` dan `activitylog:clean --days=365 --force` (menghapus log lama; putaran pertama bisa menghapus banyak baris sekaligus, jadi pastikan backup butir 1), `auth:clear-resets invites` (token undangan kedaluwarsa), dan `fms:prune` (retensi FMS). Command FMS lain tetap tidak berjalan selama `FMS_ENABLED=false`.
 
 ---
 
@@ -153,6 +231,10 @@ Skenario khusus web (tidak ada di kontrak):
 5. **Email:** nyalakan `FMS_EMAIL_ENABLED=true` di staging, tunggu satu menit, periksa email ke alamat sendiri (lampiran PDF, tampilan ponsel, logo). Ulangi **Kirim ulang email** dan pastikan konfirmasi diminta bila email sudah pernah terkirim. Matikan SMTP sementara dan pastikan email `Mencoba lagi` sementara status FMS tetap `Invoice terbit`.
 6. **Celah:** matikan `FMS_ENABLED`, lakukan pembayaran, nyalakan lagi: dalam satu jam `fms:cocokkan-outbox` membuat baris susulan yang terkirim ke FMS dan **tidak diemail**.
 7. **Atomik:** webhook ganda dan callback browser untuk pesanan yang sama tetap menghasilkan satu baris `fms_outbox` dan satu invoice.
+8. **Isi email F-3** (harus lulus sebelum `FMS_EMAIL_ENABLED=true` di produksi). Kirim satu invoice DP dan satu kwitansi LMS dan non-LMS ke kotak surat uji, lalu periksa: (a) sisa pembayaran dan batas pelunasan benar (tanggal mulai jadwal dikurangi `FMS_EMAIL_PELUNASAN_HARI` hari; "sebelum kelas dimulai" untuk program tanpa jadwal atau self-paced atau batas yang sudah lewat); (b) tombol "Lunasi via WhatsApp" membuka chat admin dengan pesan "Halo Admin, saya {nama} ingin melunasi pembayaran program {judul} (No. {nomor})." terisi; (c) URL login LMS pada kwitansi program LMS dapat dibuka; (d) bagian `text/plain` memuat sisa, batas, dan tautan yang sama dengan HTML; (e) tidak ada kata "diskon" atau "promo" di kedua versi.
+9. **Email tersamar (F-4, R-3):** setelah "Perbaiki email peserta", buka Log Aktivitas: `email_lama` dan `email_baru` berbentuk `b***@domain` dan `email_diubah` bernilai `true`; tidak ada alamat utuh. Bila staging pernah menjalankan kode PR #66 lalu admin memakai "Perbaiki email peserta", baris Log Aktivitas lama berevent `fms_email_peserta_diperbaiki` masih memuat alamat utuh: hapus baris itu atau sunting propertinya sebelum go-live (produksi belum pernah menjalankan aksi ini karena FMS belum menyala).
+10. **Galat program (F-2, R-8; opsional, sudah dikunci tes otomatis):** tidak ada tombol untuk memicunya. Hanya developer di staging yang dapat menyiapkan baris yang sengaja merusak pembangun atau penulisan riwayat; hasil yang diharapkan: baris lain di putaran yang sama tetap terkirim, baris rusak menjadi `NEEDS_ADMIN/GALAT_PROGRAM` setelah 3 putaran (sekitar 10 menit), tampil di halaman Sinkron FMS dengan badge sidebar +1, dan **Kirim ulang** sesudah penyebabnya diperbaiki mengirim baris itu dengan kunci baru dan hitungan mulai dari awal.
+11. **Retensi (F-5, D8):** `php artisan fms:prune --dry-run` menghitung tanpa menulis; pada staging dengan baris `SENT` berumur lebih dari 90 hari, hanya baris status akhir (`SENT`, `DISMISSED`, `IGNORED`) yang payload-nya dihitung, dan baris `NEEDS_ADMIN` atau yang masih dikirim tidak pernah.
 
 ---
 
@@ -160,7 +242,7 @@ Skenario khusus web (tidak ada di kontrak):
 
 Berdasarkan pemetaan dampak buku akrual FMS (tahap sebelumnya; dasar angka tahun 2027). Tanggal go-live 2027-02-01 sudah diputuskan pemilik (K-U1). Kebijakan pengakuan produk self-paced masih **[perlu persetujuan]** dari pemilik dan Finance.
 
-- Buku akrual FMS dimulai **2027-01-01** (`accrualStartDate`). Invoice bertanggal pada atau sesudah itu **wajib punya periode pelaksanaan program** (`scheduleStart`/`scheduleEnd`); tanpa itu FMS menolak `PROGRAM_PERIOD_REQUIRED` (baris `Perlu tindakan`, permanen sampai diperbaiki). Web mengirim jadwal bila program berjadwal sah (D14); program **belajar mandiri** dikirim tanpa jadwal sehingga akan menjadi `PROGRAM_PERIOD_REQUIRED` di era akrual sampai Finance memutuskan kebijakan pengakuan pendapatan per produk (Admin atau Finance Manager FMS menandai produk `WEB-<id>` sebagai "diakui saat terbit", lalu **Proses ulang**). Itu keputusan akuntansi, bukan keputusan kode; **putuskan sebelum go-live** agar tidak membanjiri Pengecualian. Go-live 2027-02-01 sepenuhnya di era akrual, jadi SETIAP pesanan program self-paced (termasuk program kategori LMS yang dibuat webhook LMS, jadwal "Self-Paced") ditolak `PROGRAM_PERIOD_REQUIRED` sejak hari pertama, kecuali (a) pengalihan e-learning murni ke checkout LMS (W-2, K-U1) selesai sebelum 1 Februari 2027, atau (b) Finance menandai produk `WEB-<id>` "diakui saat terbit". Program BNSP tetap di web. Keputusan (b) milik Finance dan pemilik, bukan developer.
+- Buku akrual FMS dimulai **2027-01-01** (`accrualStartDate`). Invoice bertanggal pada atau sesudah itu **wajib punya periode pelaksanaan program** (`scheduleStart`/`scheduleEnd`); tanpa itu FMS menolak `PROGRAM_PERIOD_REQUIRED` (baris `Perlu tindakan`, permanen sampai diperbaiki). Web mengirim jadwal bila program berjadwal sah (D14); program **belajar mandiri** dikirim tanpa jadwal sehingga akan menjadi `PROGRAM_PERIOD_REQUIRED` di era akrual sampai Finance memutuskan kebijakan pengakuan pendapatan per produk (Admin atau Finance Manager FMS menandai produk `WEB-<id>` sebagai "diakui saat terbit", lalu **Proses ulang**). Itu keputusan akuntansi, bukan keputusan kode; **putuskan sebelum go-live** agar tidak membanjiri Pengecualian. Go-live 2027-02-01 sepenuhnya di era akrual, jadi SETIAP pesanan program self-paced (termasuk program kategori LMS yang dibuat webhook LMS, jadwal "Self-Paced") ditolak `PROGRAM_PERIOD_REQUIRED` sejak hari pertama, kecuali (a) pengalihan e-learning murni ke checkout LMS (W-2, K-U1) selesai sebelum 1 Februari 2027 (W-2 **di luar cakupan** PR integrasi dan PR lanjutan; belum dibangun), atau (b) Finance menandai produk `WEB-<id>` "diakui saat terbit". Program BNSP tetap di web. Keputusan (b) milik Finance dan pemilik, bukan developer.
 - **Go-live ditetapkan 2027-02-01** (K-U1; era akrual penuh). Akun Midtrans dibuat sebelum Desember 2026 ditutup (saldo awal 0, tanggal saldo awal <= 2026-12-31; Paket 0-B). Pembekuan buku akhir tahun (sekitar 23 Desember sampai 5 Januari) tidak lagi memengaruhi go-live. Tutup buku Januari 2027 paling cepat 20 Februari 2027 (K-U3).
 - Perubahan jadwal oleh web **setelah** invoice terbit tidak diteruskan (fase 2); Finance memakai "Ubah jadwal" di FMS.
 - `PROGRAM_PERIOD_INVALID` (jadwal terbalik di web) diperbaiki dengan memperbaiki jadwal program di web lalu **Bangun ulang & kirim** (**Proses ulang** di FMS tidak membantu). `PROGRAM_PERIOD_REQUIRED` untuk program berjadwal diperbaiki dengan cara yang sama; untuk program tanpa jadwal Finance menandai produknya "diakui saat terbit" di FMS lalu menekan **Proses ulang**. `SETTLED_BY_CREDIT_NOTE` berarti invoice pesanan itu sudah punya nota kredit sehingga tidak ada sisa tagihan: Finance Manager membatalkan nota kredit bila keliru lalu **Proses ulang**; bila benar, uang peserta dikembalikan (refund) lalu baris ditandai **ditangani manual**. Ketiganya berhenti di `Perlu tindakan` sampai diperbaiki dan kirim ulang memakai kunci baru.
@@ -171,13 +253,15 @@ Sampaikan secara tertulis: (1) mulai 1 Februari 2027 pembayaran peserta lewat we
 
 ---
 
-## 6. Teks email peserta: DRAF, perlu persetujuan pemilik (keputusan D3 dan D7)
+## 6. Teks email peserta: disetujui pemilik 22 Des 2026 (keputusan D3 dan D7)
 
-> **Default yang dipakai, perlu persetujuan.** Teks di bawah ditulis oleh pengembang sebagai draf. Email memuat data keuangan
-> peserta, jadi **jangan menyalakan `FMS_EMAIL_ENABLED=true` sebelum pemilik menyetujui (atau mengubah) teks ini.**
-> Perubahan teks dilakukan di `resources/views/emails/fms/` (`invoice-peserta`, `kwitansi-peserta`, `teks-peserta`, `partials/`).
+> **Status: disetujui** pemilik pada 22 Des 2026, dengan tambahan F-3 (sisa pembayaran dan cara pelunasan di invoice DP, langkah
+> berikutnya di kwitansi, tanpa promosi atau diskon). Email memuat data keuangan peserta, jadi **`FMS_EMAIL_ENABLED` tetap `false`
+> sampai uji staging lulus** (paling lambat 28 Januari 2027) dan dinyalakan sejak go-live 1 Februari 2027 (bagian 3, langkah D butir 10).
+> Teks ada di `resources/views/emails/fms/` (`invoice-peserta`, `kwitansi-peserta`, `teks-peserta`, `partials/`) dan nilainya disusun
+> di `App\Services\Fms\FmsEmailIsi`.
 
-| Hal | Default yang dipakai, perlu persetujuan |
+| Hal | Yang dipakai |
 |---|---|
 | Pengirim | `MAIL_FROM_ADDRESS` / `MAIL_FROM_NAME` di `.env` (bawaan Laravel) |
 | Reply-To | `CONTACT_EMAIL` (`config/contact.php`, bawaan `info@trilogikaedutama.id`) |
@@ -185,13 +269,14 @@ Sampaikan secara tertulis: (1) mulai 1 Februari 2027 pembayaran peserta lewat we
 | Penerima | Alamat email pada pesanan **saat email dikirim** (jadi email yang sudah diperbaiki admin yang dipakai, bukan email lama pada data beku) |
 | Kapan dikirim | Otomatis untuk **DP (INVOICE) dan pembayaran penuh (KWITANSI)** (D7), 1 sampai 3 menit setelah invoice tercatat di FMS (cron tiap menit, tanpa pengiriman segera: D9) |
 | Pesanan lama / susulan | Baris susulan hasil `fms:cocokkan-outbox` **tidak pernah** diemail otomatis (`status_email = DILEWATI`); admin dapat memakai "Kirim ulang email" |
+| Sakelar | `FMS_EMAIL_ENABLED` (bawaan `false`) |
 
 ### Subjek
 
 - Invoice: `Invoice {nomor} - {judul program}` (tanpa nomor: `Invoice pembayaran - {judul program}`)
 - Kwitansi: `Kwitansi {nomor} - {judul program}`
 
-Judul program dipotong 70 karakter di subjek.
+Judul program dipotong 70 karakter di subjek. Subjek tidak berubah oleh tambahan F-3.
 
 ### Isi templat INVOICE
 
@@ -214,45 +299,82 @@ Judul program dipotong 70 karakter di subjek.
 > | Total dibayar | Rp {nominal + biaya layanan} |
 > | Tanggal pembayaran | {tanggal, jam} WIB |
 >
+> **Sisa pembayaran: Rp {sisa}**
+> Mohon dilunasi paling lambat **{batas}**.
+> Untuk pelunasan, hubungi admin melalui WhatsApp: **[Lunasi via WhatsApp]**
+> (blok sisa pembayaran ini hanya pada invoice DP yang pesanannya masih punya sisa, aturannya di bawah)
+>
 > Bila ada data yang tidak sesuai atau Anda membutuhkan informasi lebih lanjut, silakan hubungi kami melalui:
 > Email: {CONTACT_EMAIL} / WhatsApp: {nomor} / Telepon: {nomor}
 >
 > Salam, {nama aplikasi}
 
+Aturan blok sisa pembayaran (F-3a):
+
+- **Kapan tampil:** dokumen INVOICE, pembayaran sumber berjenis DP, dan sisa tagihan pesanan lebih dari 0. Tidak tampil pada kwitansi, invoice pembayaran penuh, pesanan dibatalkan atau gratis, atau sisa 0 (lunas lewat pelunasan, kelebihan bayar, atau ditutup sebagai potongan).
+- **Sisa** = angka resmi pesanan yang sama dengan daftar pendaftar (`PanelPembayaran::angkaDaftar`: total tagihan dikurangi total dibayar); tidak ada rumus baru. Angka dibaca saat email **disusun**, bukan saat DP dibayar: bila email tertunda (retry) dan admin sempat mencatat pelunasan, blok hilang; refund sebagian menaikkan sisa. Karena itu angka di email DP bisa berbeda dari angka pada PDF invoice DP yang dibuat FMS saat DP.
+- **Batas pelunasan** = tanggal mulai jadwal (tanggal kalender WIB) dikurangi `FMS_EMAIL_PELUNASAN_HARI` hari (bawaan 7). Memakai teks *"sebelum kelas dimulai"* bila program tanpa jadwal, jadwal belajar mandiri, atau batas itu sudah lewat dibanding hari ini (WIB) saat email disusun (batas yang jatuh hari ini masih berlaku). Teks yang sama dipakai juga bila kelas sebenarnya sudah berjalan (email terbit terlambat).
+- **Tombol WhatsApp** memakai `wa_url()` ke `CONTACT_WHATSAPP` dengan pesan terisi: *"Halo Admin, saya {nama} ingin melunasi pembayaran program {judul} (No. {nomor invoice})."* Nama dibatasi 60, judul 80, dan nomor 40 karakter, nilai di-encode satu kali. Bila nomor WhatsApp lembaga kosong, tombol hilang dan kalimatnya menjadi "Untuk pelunasan, silakan hubungi admin kami melalui kontak di bawah ini." (atau "...silakan hubungi admin kami." bila tidak ada kontak sama sekali).
+
 ### Isi templat KWITANSI
 
-Sama dengan di atas, dengan perbedaan: judul **Kwitansi pembayaran Anda**; kalimat kedua "Terima kasih. Kami telah menerima pembayaran
+Sama dengan di atas (tanpa blok sisa pembayaran), dengan perbedaan: judul **Kwitansi pembayaran Anda**; kalimat kedua "Terima kasih. Kami telah menerima pembayaran
 Anda untuk program {judul program}."; kalimat ketiga "Kwitansi terlampir pada email ini dalam format PDF. Mohon simpan sebagai bukti
-pembayaran Anda."; baris tabel "Nomor kwitansi".
+pembayaran Anda."; baris tabel "Nomor kwitansi". Setelah rincian ditambah blok **"Langkah berikutnya"** (F-3b):
+
+- **Program terhubung LMS** (`programs.lms_course_id` terisi): *"Akses kelas online Anda di {URL login LMS}. Bila belum punya password, cek email 'Atur password' dari LMS atau gunakan 'Lupa password'."* URL dari `LmsService::loginUrl()` (`LMS_LOGIN_URL`, atau `{asal LMS_API_URL}/login`) dan hanya bila berskema http/https tanpa user:password. Tanpa URL login, **seluruh blok (judulnya juga) hilang** dan peserta tidak mendapat teks pengganti.
+- **Program lain:** *"Tim kami akan menghubungi Anda melalui WhatsApp sebelum kelas dimulai untuk informasi teknis."* ditambah tautan WhatsApp admin bila nomornya ada.
+- Di bawah blok kontak ada satu baris *"Punya rekan yang butuh pelatihan serupa? Hubungi kami."* (hanya kwitansi, hanya bila ada kontak yang tampil).
+- Blok ini mengikuti jenis dokumen dari FMS: tampil untuk setiap dokumen KWITANSI, walau (seharusnya tidak terjadi di fase 1) web masih mencatat sisa tagihan.
+
+### Aturan isi (F-3c)
+
+- **Tanpa promosi, diskon, atau banner** di invoice dan kwitansi; satu-satunya kalimat ajakan adalah baris "rekan" di atas. Rincian email tidak menampilkan potongan atau kode promo (hanya program, jadwal, nomor, jenis, nominal, biaya layanan, total, dan tanggal bayar). Pada pesanan berpromo, sisa mengikuti total tagihan setelah potongan. Dijaga tes: tidak ada kata "diskon" atau "promo" di kedua versi.
+- Versi HTML dan `text/plain` memuat sisa, batas, dan tautan yang sama: semuanya dihitung sekali di `FmsEmailIsi`.
+
+### Prasyarat isi di produksi
+
+Bila nilai berikut kosong, bagian terkait **hilang** dan email tetap terkirim (tidak ada galat):
+
+| Variabel `.env` | Bila kosong |
+|---|---|
+| `CONTACT_WHATSAPP` (bawaan config `6285711196319`; format internasional tanpa `+`) | Tombol "Lunasi via WhatsApp" pada invoice DP dan tautan WhatsApp admin pada kwitansi program non-LMS hilang; kalimat pelunasan menunjuk ke kontak di bawah |
+| `LMS_LOGIN_URL` atau `LMS_API_URL` | Blok "Langkah berikutnya" pada kwitansi program LMS hilang seluruhnya |
+| `FMS_EMAIL_PELUNASAN_HARI` | Dibaca 7. Hanya bilangan bulat 0 sampai 60 yang dipakai; nilai lain dibaca 7 tanpa galat |
+| `CONTACT_EMAIL`, `CONTACT_PHONE` | Baris kontak yang bersangkutan hilang |
 
 ### Sengaja TIDAK ada di teks (agar tidak menjanjikan yang belum tentu benar)
 
-Sisa tagihan, tanggal pelunasan, akses belajar atau LMS, sertifikat, jadwal pengiriman materi, dan tautan masuk. Angka yang tampil
-hanya yang sudah tercatat di web (nominal, biaya layanan, tanggal bayar); isi resmi ada pada PDF dari FMS.
+Sertifikat, jadwal pengiriman materi, promosi, diskon, banner, dan potongan atau kode promo. Sisa tagihan, batas pelunasan, dan akses LMS hanya muncul pada kasus yang dijelaskan di atas. Angka yang tampil hanya yang sudah tercatat di web (nominal, biaya layanan, tanggal bayar, sisa pembayaran); isi resmi ada pada PDF dari FMS.
 
 ### Keamanan templat
 
 Nama peserta dan judul program berasal dari pengguna/admin dan **di-escape**; keduanya ditaruh di blok HTML (bukan teks Markdown),
-sehingga nama seperti `[Klik](https://...)` tidak menjadi tautan di email resmi. Dijaga tes `FmsEmailTest`.
+sehingga nama seperti `[Klik](https://...)` tidak menjadi tautan di email resmi. Semua nilai dinamis melewati `satuBaris()` (yang juga membuang karakter pengatur arah tulisan seperti RLO). URL login LMS yang tidak aman (skema selain http/https, `user:password@`, spasi, kutip) tidak pernah ditampilkan. Alamat email peserta tidak ikut ke badan email maupun tautan WhatsApp. Dijaga tes `FmsEmailTest`, `FmsEmailIsiTest`, dan `FmsEmailTidakBocorTest`.
+
+### Perilaku bawaan yang belum diputuskan pemilik (boleh diubah; bukan bagian persetujuan 22 Des)
+
+Pilihan developer yang tidak ditentukan spesifikasi dan mudah diubah: (1) program LMS tanpa URL login tidak mendapat teks pengganti; (2) batas pelunasan yang sudah lewat memakai "sebelum kelas dimulai" juga untuk kelas yang sudah berjalan; (3) sisa dibaca saat email disusun (bukan saat DP dibayar); (4) baris ajakan "rekan" hanya di kwitansi, tidak di invoice; (5) batas panjang pesan WhatsApp (60, 80, 40 karakter) dan rentang `FMS_EMAIL_PELUNASAN_HARI` 0 sampai 60.
 
 ### Sebelum menyalakan email
 
-1. Pemilik menyetujui atau merevisi teks di atas (catat tanggal persetujuan di bawah).
+1. Uji email staging lulus (bagian 4, skenario khusus web butir 5 dan 8).
 2. SPF, DKIM, dan DMARC domain pengirim sudah benar; batas kirim email per jam di hosting diketahui (pertanyaan D15).
 3. Uji ke alamat sendiri di staging: buat pembayaran uji, tunggu invoice tercatat, nyalakan `FMS_EMAIL_ENABLED=true`, jalankan
    `php artisan config:clear` (atau `config:cache`), tunggu satu menit, periksa email, lampiran PDF, dan tampilan di ponsel.
-4. Pastikan `MAIL_MAILER`, `MAIL_HOST`, dan `MAIL_FROM_ADDRESS` produksi terisi (bawaan `.env.example` adalah contoh).
+4. Pastikan `MAIL_MAILER`, `MAIL_HOST`, dan `MAIL_FROM_ADDRESS` produksi terisi (bawaan `.env.example` adalah contoh) dan `MAIL_MAILER` bukan `log`.
 5. Pastikan `APP_URL` berisi alamat publik situs (https). Email dikirim dari command terjadwal (tanpa permintaan web), jadi alamat logo di
    header email diambil dari `APP_URL`; bila masih `http://localhost`, logo tidak tampil di email peserta.
-6. Setelah mengubah `.env`: `php artisan config:cache`.
+6. Pastikan variabel di tabel "Prasyarat isi di produksi" terisi.
+7. Setelah mengubah `.env`: `php artisan config:cache`.
 
-Persetujuan teks email: **belum** (tanggal: ____ , oleh: ____ ).
+Persetujuan teks email: **disetujui** pemilik pada 22 Des 2026 (D3 dan D7, dengan tambahan F-3).
 
 ---
 
 ## 7. UI admin: akses, perilaku, dan keputusan
 
-### Akses per peran (keputusan D2: default yang dipakai, perlu persetujuan)
+### Akses per peran (keputusan D2: disetujui pemilik 22 Des 2026)
 
 | Tindakan | admin | super-admin | Catatan |
 |---|:--:|:--:|---|
@@ -260,7 +382,7 @@ Persetujuan teks email: **belum** (tanggal: ____ , oleh: ____ ).
 | Kirim ulang (kunci idempotensi baru, data beku yang sama) | ya | ya | hanya bila data pengiriman sudah terbentuk |
 | Kirim ulang email | ya | ya | wajib mencentang konfirmasi bila email sudah pernah terkirim |
 | Bangun ulang & kirim (data dibangun dari data pesanan terkini) | tidak | ya | untuk baris yang datanya belum lolos (email tidak sah, jadwal, harga) |
-| Tandai ditangani manual (alasan wajib, minimal 5 karakter) | tidak | ya | sinkron macet menjadi `DISMISSED`; email macet menjadi `DILEWATI` |
+| Tandai ditangani manual (alasan wajib, minimal 5 karakter) | tidak | ya | sinkron macet menjadi `DISMISSED`; email macet menjadi `DILEWATI`. Formulirnya (panel detail pesanan dan halaman Sinkron FMS) memuat peringatan tegas "Tindakan ini tidak bisa dibatalkan" (K-W4): tidak ada tombol atau rute "Buka kembali"; baris `DISMISSED` tidak bisa dikirim ulang atau dibangun ulang. Email berstatus `DILEWATI` masih bisa dikirim lewat "Kirim ulang email", jadi kalimat peringatan hanya mengklaim bahwa penandaan tidak bisa dicabut dan pengiriman otomatis berhenti |
 | Perbaiki email peserta (D4) | tidak | ya | hanya mengubah email di pesanan itu; akun alumni/LMS tidak ikut berubah |
 
 Wewenang diperiksa di route, Form Request, dan layanan `FmsPenanganan` (tiga lapis). Tombol yang pasti ditolak tidak ditampilkan.
@@ -270,15 +392,20 @@ Wewenang diperiksa di route, Form Request, dan layanan `FmsPenanganan` (tiga lap
 - **Kolom FMS** di daftar pendaftar: `Menunggu kirim`, `Mencoba lagi`, `Invoice terbit`, `Perlu tindakan`, `Diabaikan`,
   `Ditangani manual`, atau `-` (gratis, manual, atau sebelum go-live). Lencana menaut ke panel di detail pesanan. Filter
   `?fms=perlu_tindakan` (juga `mencoba_lagi`, `menunggu`, `terkirim`) mengikuti pola `?ada_sisa=1`.
-- **Perlu tindakan** = sinkron berhenti di `NEEDS_ADMIN`, **atau** invoice sudah terbit tetapi email ke peserta berhenti di
-  `NEEDS_ADMIN` (email tidak sah atau SMTP gagal 8 kali). Definisi ini satu untuk filter, halaman daftar, dan badge sidebar.
-- **Pemberitahuan (D10, default yang dipakai, perlu persetujuan):** hanya badge sidebar dan filter daftar. Tidak ada email atau
+- **Perlu tindakan** = sinkron berhenti di `NEEDS_ADMIN` (termasuk alasan `GALAT_PROGRAM`, bagian 8), **atau** invoice sudah
+  terbit tetapi email ke peserta berhenti di `NEEDS_ADMIN` (email tidak sah, SMTP gagal 8 kali, atau galat program berulang). Definisi
+  ini satu untuk filter, halaman daftar, dan badge sidebar. Baris `FAILED_RETRYABLE` (termasuk `GALAT_PROGRAM_1` dan `GALAT_PROGRAM_2`) belum
+  termasuk: masih dicoba otomatis.
+- **Pemberitahuan (D10, disetujui 22 Des 2026):** hanya badge sidebar dan filter daftar. Tidak ada email atau
   WhatsApp otomatis ke admin pada fase 1.
-- **Peringatan baca-saja (D6, default yang dipakai, perlu persetujuan):** pelunasan manual, refund, void, atau "anggap lunas" pada
+- **Peringatan baca-saja (D6, disetujui 22 Des 2026):** pelunasan manual, refund, void, atau "anggap lunas" pada
   pesanan yang invoicenya sudah terbit **tidak diblokir** dan **tidak diteruskan ke FMS** (fase 1). Panel menampilkan peringatan
   "FMS belum diberi tahu: hubungi Finance". **SOP:** admin yang melakukan tindakan itu memberi tahu Finance agar invoice di FMS disesuaikan.
+  Peringatan "Total tagihan pesanan berubah dari ..." dibaca dari payload beku, jadi **hilang setelah payload dikosongkan** (90 hari
+  setelah status akhir, bagian 8); peringatan void, refund, dan pembayaran manual tidak memakai payload dan tetap tampil.
 - **Memperbaiki email yang tidak sah (D4):** (1) super-admin memakai "Perbaiki email peserta"; (2) bila yang macet pengiriman ke FMS
-  pilih "Bangun ulang & kirim", bila yang macet email ke peserta pilih "Kirim ulang email". Email lama dan baru tercatat di Log Aktivitas.
+  pilih "Bangun ulang & kirim", bila yang macet email ke peserta pilih "Kirim ulang email". Email lama dan baru dicatat di Log
+  Aktivitas dalam bentuk **tersamar** (`b***@domain`), bukan alamat utuh (R-3, lihat di bawah).
 - **Jendela sebelum `migrate`:** bila kode baru terpasang tetapi tabel `fms_outbox` belum ada, halaman admin tetap terbuka (kolom, menu,
   dan badge FMS disembunyikan), dan pencatatan pembayaran Midtrans tetap berjalan: kolom id/status transaksi Midtrans di
   `pembayaran_pesanan` hanya ditulis bila sudah ada, dan kegagalan outbox tidak pernah menahan uang. Namun id transaksi dari
@@ -286,12 +413,32 @@ Wewenang diperiksa di route, Form Request, dan layanan `FmsPenanganan` (tiga lap
   transaksi), dan `fms:prune` harian gagal sampai tabelnya ada. **Jalankan `migrate` segera sesudah kode terpasang (urutan
   wajib repositori ini: migrate sebelum kode baru aktif), dan selalu sebelum menyalakan fitur.**
 
-### Log Aktivitas (5 event baru)
+### Log Aktivitas (5 event baru) dan email tersamar (R-3)
 
 `fms_kirim_ulang` (Sinkron FMS dikirim ulang), `fms_payload_dibangun_ulang` (Data sinkron FMS dibangun ulang),
 `fms_ditandai_selesai` (Sinkron FMS ditandai ditangani manual), `fms_email_dikirim_ulang` (Email invoice FMS dikirim ulang),
 `fms_email_peserta_diperbaiki` (Email peserta diperbaiki). Properti memuat uuid pesanan, id event, status sebelumnya, dan alasan
 penanganan; **tidak** memuat rahasia, tanda tangan, maupun isi PDF. Objek baris FMS tampil hanya sebagai `FmsOutbox #id`.
+
+**Email peserta di Log Aktivitas disamarkan** (keputusan pemilik R-3, 22 Des 2026). Log Aktivitas adalah tabel `activity_log` (repositori
+ini tidak punya tabel `audit_logs`).
+
+- Event `fms_email_peserta_diperbaiki` mencatat `email_lama` dan `email_baru` dalam bentuk tersamar (`App\Support\EmailSamar`, pola yang
+  sama dengan `NikSamar`): huruf pertama bagian lokal, tiga bintang, `@`, lalu domain apa adanya. Contoh: `budi.santoso@gmail.com`
+  menjadi `b***@gmail.com`; `a@x.id` menjadi `a***@x.id`. Alamat kosong atau tidak sah dicatat `-`.
+- Properti `email_diubah` selalu `true`: dua alamat berbeda bisa tersamar menjadi bentuk yang sama, jadi bentuk tersamar saja tidak
+  membuktikan bahwa alamat berganti.
+- Alasan yang diketik admin pada "Tandai ditangani manual" juga disamarkan di Log Aktivitas (setiap alamat email di dalam teks diganti
+  bentuk tersamarnya). Teks asli ketikan admin tetap tersimpan di kolom `catatan_penanganan` baris outbox, tampil di panel admin, dan
+  tidak ikut dipangkas `fms:prune`. **SOP:** jangan menulis email atau data pribadi peserta di kolom alasan bila tidak perlu.
+- Alamat utuh hanya ada di tiga tempat: kolom `pesan_programs.email` (datanya sendiri), payload beku `fms_outbox.payload` (dikosongkan
+  `fms:prune`, bagian 8), dan email yang dikirim ke peserta (serta `catatan_penanganan` bila admin mengetiknya sendiri). Tidak ada di
+  `activity_log`, `fms_outbox_percobaan`, kolom teks `fms_outbox` selain `catatan_penanganan`, pesan sukses atau penolakan di panel, maupun
+  `laravel.log`. Dijaga tes `FmsEmailTidakBocorTest` (semua aksi admin dan semua pengirim, jalur sukses dan gagal, termasuk galat SMTP,
+  RFC, jaringan, dan galat program yang pesannya memuat alamat).
+- Batas yang tidak bisa dijaga kode FMS: `MAIL_MAILER=log` menulis seluruh email ke `laravel.log` (bagian 2).
+- Prinsip privasi lain tetap: log aplikasi hanya memuat uuid pesanan, id buku, status HTTP, `reason`, `X-Request-Id`, durasi, dan nama
+  kelas galat; tidak pernah rahasia, badan, nama, atau email.
 
 ---
 
@@ -302,13 +449,13 @@ penanganan; **tidak** memuat rahasia, tanda tangan, maupun isi PDF. Objek baris 
 | `status_sinkron` | Arti | Perlu orang? |
 |---|---|:--:|
 | `PENDING`, `SENDING` | Menunggu atau sedang dikirim (maksimal beberapa menit) | tidak |
-| `FAILED_RETRYABLE` | Gangguan sementara (jaringan, FMS sibuk); dicoba lagi otomatis hingga 7 hari | tidak |
+| `FAILED_RETRYABLE` | Gangguan sementara (jaringan, FMS sibuk); dicoba lagi otomatis hingga 7 hari. Juga galat program ke-1 dan ke-2 pada baris itu (alasan `GALAT_PROGRAM_1` atau `GALAT_PROGRAM_2`), dicoba lagi 5 menit kemudian | tidak |
 | `SENT` | Invoice atau kwitansi sudah tercatat di FMS | tidak |
-| `NEEDS_ADMIN` | Ditolak permanen atau data tidak lolos; alasan dan siapa yang memperbaiki tampil di panel | **ya** |
+| `NEEDS_ADMIN` | Ditolak permanen, data tidak lolos, atau galat program 3 kali berturut-turut (`GALAT_PROGRAM`); alasan dan siapa yang memperbaiki tampil di panel | **ya** |
 | `IGNORED` | Sengaja tidak dikirim: `BEFORE_GO_LIVE`, atau pembayaran sumber di-void atau di-refund penuh sebelum terkirim | tidak (periksa bila tak terduga) |
 | `DISMISSED` | Ditandai ditangani manual oleh super-admin (alasan tercatat) | tidak |
 
-Status email (`status_email`): kosong (belum relevan atau sakelar email mati), `PENDING`, `SENDING`, `SENT`, `FAILED_RETRYABLE`, `NEEDS_ADMIN`, `DILEWATI`.
+Status email (`status_email`): kosong (belum relevan atau sakelar email mati), `PENDING`, `SENDING`, `SENT`, `FAILED_RETRYABLE`, `NEEDS_ADMIN` (email tidak sah, SMTP gagal 8 kali, atau galat program 3 kali berturut-turut), `DILEWATI`.
 
 ### SOP admin
 
@@ -317,24 +464,64 @@ Status email (`status_email`): kosong (belum relevan atau sakelar email mati), `
    - **FMS** (mis. `ACCOUNT_NOT_CONFIGURED`, `NUMBERING_NOT_CONFIRMED`, `BOOKS_CLOSED`, `ACCOUNT_OPENING_DATE`, `INVOICE_NUMBER_COLLISION`, `SETTLED_BY_CREDIT_NOTE`, `CLIENT_INACTIVE`): Finance atau Administrator memperbaikinya di FMS lalu menekan **Proses ulang** di Pengecualian integrasi. Web memeriksa tiap 30 menit dan menandai `SENT` sendiri; atau tekan **Kirim ulang**.
    - **Web** (mis. `EMAIL_TIDAK_VALID`, `NAMA_TIDAK_VALID`, `DATA_TIDAK_LENGKAP`, `HARGA_TIDAK_VALID`, `PRICE_MISMATCH`, `PROGRAM_PERIOD_INVALID`, `PAYLOAD_RUSAK`): perbaiki datanya (email lewat **Perbaiki email peserta**), lalu **Bangun ulang & kirim** (super-admin). `PROGRAM_PERIOD_REQUIRED` bisa diperbaiki di web (jadwal program berjadwal, lalu **Bangun ulang & kirim**) atau di FMS (program tanpa jadwal: produk ditandai "diakui saat terbit", lalu **Proses ulang**). Untuk `REGISTRATION_MISMATCH`, `KIND_MISMATCH`, `PAID_AT_IN_FUTURE`, dan `RETRY_HABIS` data yang dikirim sudah benar (tidak perlu dibangun ulang): periksa penyebabnya (data pesanan di web, jam server, atau gangguan FMS yang sudah pulih), lalu **Kirim ulang**; bila data web memang benar dan FMS berbeda pendapat, Finance menanganinya manual.
    - **Manual** (mis. `OVERPAYMENT`, `INVOICE_CANCELLED`, `KIND_NOT_SUPPORTED`, `JENIS_TIDAK_DIDUKUNG`; `PEMBAYARAN_DIBATALKAN` dan `PEMBAYARAN_DIREFUND` pada baris `Diabaikan` hanya informasi): Finance menangani di luar jalur otomatis; setelah itu super-admin **Tandai ditangani manual** dengan alasan.
-   - **Teknis** (`RESPONS_TIDAK_DIKENAL`, `KUNCI_TIDAK_VALID`, `ID_TIDAK_VALID`, `EXTERNAL_ID_REUSED`, `VALIDATION` tanpa alasan): kemungkinan bug; laporkan ke pengembang bersama `X-Request-Id` dari panel.
+   - **Teknis** (`RESPONS_TIDAK_DIKENAL`, `KUNCI_TIDAK_VALID`, `ID_TIDAK_VALID`, `EXTERNAL_ID_REUSED`, `VALIDATION` tanpa alasan): kemungkinan bug; laporkan ke pengembang bersama `X-Request-Id` dari panel. Untuk **`GALAT_PROGRAM`** (galat program berulang, bagian di bawah): jangan menekan Kirim ulang dulu. Laporkan ke developer bersama uuid pesanan dan waktu kejadian dari panel; **setelah developer memperbaiki**, tekan **Kirim ulang** (atau **Kirim ulang email** untuk email yang macet).
 3. Pembayaran yang di-void, di-refund, dilunasi manual, atau "anggap lunas" **sesudah** invoice terbit: **beri tahu Finance** (D6). Web tidak melakukannya otomatis.
 4. Peserta mengaku tidak menerima email: periksa panel (status email), pastikan alamat benar (**Perbaiki email peserta** bila salah), lalu **Kirim ulang email**.
+5. **Jangan membiarkan baris menumpuk di Perlu tindakan.** Payload beku baris `NEEDS_ADMIN` memuat nama, email, dan telepon peserta dan **tidak pernah dipangkas** sampai baris itu ditangani (bagian "Retensi" di bawah), jadi baris yang dibiarkan berbulan-bulan berarti data pribadi tertahan selama itu. Penanggungnya admin yang menjalankan SOP harian (butir 1): **tangani** (perbaiki penyebabnya lalu Kirim ulang atau Bangun ulang & kirim sampai `Invoice terbit`) atau **tandai ditangani manual** bila sudah selesai di luar jalur otomatis (hanya super-admin, tidak bisa dibatalkan; admin biasa meneruskan baris itu ke super-admin, atau ke Finance atau developer sesuai "siapa yang memperbaiki"). Setelah ditangani, payload dipangkas 90 hari kemudian.
+6. Alasan pada "Tandai ditangani manual" tidak boleh memuat email atau data pribadi peserta bila tidak perlu: teksnya tersimpan apa adanya di `catatan_penanganan` dan tidak dipangkas (di Log Aktivitas alamat email di dalamnya disamarkan).
 
+### Galat program (`GALAT_PROGRAM`, keputusan pemilik R-8)
+
+**Arti.** Bug atau galat tak terduga di kode web saat memproses **satu** baris (pembangun payload, penangan balasan, penulisan riwayat gagal karena data baris itu, dan sebagainya). Bukan penolakan FMS, bukan gangguan jaringan, dan bukan masalah uang: pembayaran sudah tercatat di web. Sebelum F-2, galat seperti ini menghentikan seluruh putaran dan baris yang sama dicoba lagi tanpa batas, sehingga satu data rusak menahan invoice peserta lain tanpa pernah masuk daftar "Perlu tindakan".
+
+**Perilaku (berlaku untuk `fms:kirim-outbox`, `fms:kirim-email`, dan `fms:periksa-status`).**
+
+- Galat pada satu baris **tidak menghentikan putaran**: baris lain tetap dikerjakan di putaran yang sama.
+- **Batas 3 beruntun per baris** (pengirim sinkron): galat ke-1 dan ke-2 membuat baris `FAILED_RETRYABLE` (lencana "Mencoba lagi") dengan alasan `GALAT_PROGRAM_1` atau `GALAT_PROGRAM_2`, dicoba lagi 5 menit kemudian. Galat ke-3 berturut-turut membuat baris `NEEDS_ADMIN` dengan alasan `GALAT_PROGRAM` (sekitar 10 menit sejak galat pertama). `GALAT_PROGRAM_1` dan `GALAT_PROGRAM_2` belum masuk "Perlu tindakan"; `GALAT_PROGRAM` sudah.
+- "Beruntun" berarti tanpa hasil lain di antaranya: sukses, gangguan sementara FMS (5xx, jaringan), **Kirim ulang**, dan **Bangun ulang** menimpa kolom `alasan`, sehingga hitungan mulai dari 1 lagi. Hitungan disimpan di kolom `alasan` (tanpa migrasi), bukan dihitung dari riwayat `fms_outbox_percobaan`, karena penulisan riwayat bisa justru yang gagal. Kolom `percobaan` dikembalikan pada galat program, jadi backoff dan batas tiga percobaan untuk balasan tak dikenal tidak tercemar.
+- **Batas 5 galat program per putaran** (jumlah dari semua baris): setelah itu putaran berhenti (`(berhenti: galat)` di keluaran command dan satu peringatan di log) untuk mencegah badai galat. Baris yang belum disentuh dikerjakan putaran berikutnya; baris yang baru galat menunggu 5 menit.
+- **Galat infrastruktur tidak dihitung:** koneksi database putus atau ditolak, deadlock, lock wait timeout, atau "database is locked". Putaran berhenti seketika, baris dilepas tanpa dihitung sebagai galat program (tidak pernah dieskalasi karena database sedang bermasalah), dan galat itu tidak ikut batas 5. Bila pencatatan galat itu sendiri gagal, putaran juga berhenti.
+- **Email (`fms:kirim-email`):** polanya sama, dengan hitungan beruntun disimpan sebagai awalan `GALAT_PROGRAM_<n>: ` pada `email_pesan_terakhir` (email tidak punya kolom alasan). Galat ke-3 berturut-turut membuat `status_email = NEEDS_ADMIN` ("Email perlu tindakan", masuk daftar, badge, dan filter) dengan teks "Terjadi galat program berulang saat mengirim email. Hubungi developer; setelah diperbaiki, gunakan Kirim ulang email." Tombol "Kirim ulang email" mereset hitungan. Kegagalan SMTP dan penyusunan isi email tetap memakai batas 8 percobaan, jadi bug di templat email baru berakhir di `NEEDS_ADMIN` setelah 8 percobaan (sekitar satu hari). `status_sinkron` tidak pernah disentuh.
+- **Pemeriksa status (`fms:periksa-status`):** tanpa eskalasi 3 kali, karena baris yang diperiksa sudah `NEEDS_ADMIN`. Galat per baris ditangkap, pemeriksaan baris itu dijadwalkan ulang seperti "belum tercatat" (jeda menurut umur baris: 25 menit, 3 jam, atau 12 jam) supaya tidak menyumbat antrean, lalu putaran lanjut; berhenti setelah 5 galat program, dan seketika untuk galat infrastruktur.
+
+**Tempat muncul.** Lencana **Perlu tindakan** di kolom FMS (daftar pendaftar) dan di panel detail pesanan; filter `?fms=perlu_tindakan`; halaman **Pembayaran > Sinkron FMS**; badge jumlah di sidebar. Teks di panel: "Terjadi galat program berulang saat mengirim. Hubungi developer; setelah diperbaiki, gunakan Kirim ulang." (perbaikannya milik developer). Untuk email yang macet (sinkron sudah `Invoice terbit`): kolom FMS di daftar pendaftar menampilkan `Perlu tindakan` dengan keterangan bahwa email belum terkirim, dan panel menampilkan status email "Email perlu tindakan".
+
+**Tindakan admin.**
+
+1. Laporkan ke developer (uuid pesanan dan waktu dari panel). Log tidak memuat pesan galat (bisa memuat data peserta), hanya nama kelas galat, jadi developer biasanya perlu mereproduksi dengan data baris itu. **Bangun ulang tidak disarankan** (galatnya di kode, bukan di data).
+2. **Setelah developer memperbaiki:** **Kirim ulang** (admin atau super-admin; kunci idempotensi baru, payload beku yang sama, hitungan mulai dari awal; butuh payload masih ada dan integrasi menyala). Untuk email: **Kirim ulang email**. Bila galat berulang, baris kembali ke `GALAT_PROGRAM` setelah 3 putaran lagi.
+3. Bila pesanan itu ternyata sudah diselesaikan di luar jalur otomatis (mis. Finance sudah mencatat invoice di FMS): super-admin **Tandai ditangani manual** (tidak bisa dibatalkan).
+4. `fms:periksa-status` hanya menanyakan baris `NEEDS_ADMIN` yang pernah dikirim (punya status HTTP). Baris `GALAT_PROGRAM` yang status HTTP-nya kosong (mis. galat saat menulis hasil sesudah POST sempat diterima FMS) tidak otomatis menjadi `SENT` walau FMS sudah mencatatnya; **Kirim ulang** aman karena FMS menjawab data yang sudah tercatat (skenario 3 di bagian 4).
+
+**Pemantauan.** Keluaran command memuat `galat=N` dan `(berhenti: galat)`, tetapi **exit code tetap 0** walau putaran berhenti karena galat: pantau lewat log, bukan exit code. Pesan log (level error): "FMS: galat program saat mengirim satu baris outbox; putaran dilanjutkan ke baris berikutnya." dan "...mencapai batas; baris dieskalasi ke NEEDS_ADMIN/GALAT_PROGRAM, putaran dilanjutkan."; (level warning) "FMS: putaran kirim-outbox dihentikan karena galat program berulang dalam satu putaran; ..."; padanannya untuk email ("satu email", "kirim-email") dan pemeriksa status. Konteksnya hanya uuid pesanan, nama kelas pengecualian, dan `galat_beruntun`; pesan pengecualian tidak pernah dicatat atau disimpan.
+
+**Risiko sisa yang tidak dapat ditutup di dalam proses.** Galat fatal yang tak tertangkap (kehabisan memori, proses dibunuh) di tengah satu baris meninggalkan baris `SENDING`; lease habis dalam 5 menit lalu baris diklaim lagi, `percobaan` naik tiap klaim, dan tidak ada eskalasi (tidak dapat dibedakan dari gangguan database tanpa kolom baru). Pantau jumlah baris `SENDING` yang lama dan log.
+
+### Retensi data pribadi (D8, diputuskan pemilik 22 Des 2026: 90 hari)
+
+`fms:prune` (harian 02:40 WIB, juga saat FMS mati; `--dry-run` hanya menghitung; idempoten):
+
+- **Riwayat percobaan** (`fms_outbox_percobaan`): dihapus 90 hari sejak dicatat (`FMS_PERCOBAAN_RETENSI_HARI`).
+- **Payload beku** (nama, email, telepon peserta): dikosongkan `FMS_PAYLOAD_RETENSI_HARI` (90) hari **setelah baris mencapai status akhir**, bukan sejak dibuat (PR #66 memakai 365 hari sejak dibuat). Sama dengan retensi LMS (K-U2). Penanda waktunya kolom yang sudah ada: `SENT` = `sent_at`, `DISMISSED` = `diselesaikan_at`, `IGNORED` = `updated_at` (cadangan `created_at` bila penanda kosong). Baris berumur 91 hari sejak status akhir dikosongkan; 89 hari dan tepat 90 hari belum.
+- **Baris yang belum selesai tidak pernah dipangkas**, berumur berapa pun: `PENDING`, `SENDING`, `FAILED_RETRYABLE`, dan `NEEDS_ADMIN` (termasuk `GALAT_PROGRAM`). Payload-nya masih dibutuhkan pengirim, Kirim ulang, dan `fms:periksa-status`. Baris itu baru dipangkas 90 hari setelah ditangani (`SENT`, `DISMISSED`, atau `IGNORED`). Konsekuensinya sudah di SOP admin butir 5: baris `NEEDS_ADMIN` yang dibiarkan lama tetap memegang data pribadi peserta, dan penanggungnya admin yang memegang antrean.
+- **Metadata permanen:** `status_sinkron`, nomor dan jenis dokumen FMS, `payload_sha256`, seluruh kolom waktu, `event_id`, `order_uuid`, dan `catatan_penanganan`. Hanya isi `payload` yang menjadi kosong.
+- **Akibat sesudah payload dikosongkan:** tombol "Kirim ulang" biasa tidak tampil untuk baris tanpa payload (yang tersisa "Bangun ulang & kirim", super-admin, yang membangun payload dari data pesanan terkini); peringatan D6 "Total tagihan pesanan berubah dari ..." tidak tampil lagi (dibaca dari payload), sedangkan peringatan void, refund, dan pembayaran manual tidak terpengaruh. Email tidak membaca payload (pesanan, buku, dan PDF dari FMS), jadi baris `SENT` yang emailnya belum selesai tetap dipangkas dan "Kirim ulang email" tetap jalan.
+- **`.env`:** `FMS_PAYLOAD_RETENSI_HARI=90` (bagian Deploy FMS lanjutan butir 4; `.env` hasil salinan `.env.example` PR #66 berisi 365 dan harus diubah).
 ### Perintah artisan (untuk pengembang atau teknisi)
 
 | Perintah | Kegunaan |
 |---|---|
-| `php artisan schedule:list` | Pastikan tugas FMS terjadwal |
+| `php artisan app:cek-jadwal [--periksa]` | Mode jadwal (`process` atau `in-process`), waktu terakhir tiap command terjadwal berhasil, dan apakah `payments:sync-pending` berjalan dalam 15 menit terakhir; hanya membaca (bagian Deploy FMS lanjutan). `--periksa` keluar dengan kode 1 bila tidak sehat |
+| `php artisan schedule:list` | Pastikan tugas FMS terjadwal (hanya jadwal; tidak membuktikan cron berjalan, pakai `app:cek-jadwal`) |
 | `php artisan fms:kirim-outbox --limit=1` | Kirim satu baris sekarang (tanpa menunggu cron) |
 | `php artisan fms:kirim-email --limit=1` | Kirim satu email sekarang |
 | `php artisan fms:periksa-status` | Periksa baris yang menunggu Finance sekarang |
 | `php artisan fms:cocokkan-outbox --dry-run [--sejak=YYYY-MM-DD]` | Daftarkan pembayaran yang belum punya baris tanpa menulis apa pun (hanya bila fitur menyala); `--sejak` tidak boleh sebelum 2027-02-01 |
-| `php artisan fms:prune --dry-run` | Hitung data yang akan dipangkas |
+| `php artisan fms:prune --dry-run` | Hitung riwayat yang akan dihapus dan payload yang akan dikosongkan (aturan 90 hari setelah status akhir, bagian Retensi di atas) tanpa menulis apa pun |
 
 ### Peringatan di log aplikasi
 
-`storage/logs/laravel-*.log` menyimpan 14 hari. Pesan FMS tidak pernah memuat rahasia, badan, nama, atau email; hanya uuid pesanan, id buku, status HTTP, `reason`, dan `X-Request-Id`. Pesan yang perlu ditindak: "FMS: konfigurasi belum lengkap" (satu per jam, hanya menyebut NAMA kunci), "FMS: baris outbox gagal ditulis" (hook gagal; uang tetap tercatat dan pencocok akan menutup celahnya), dan peringatan sirkuit terbuka (cek rahasia, jam server, IP allowlist).
+`storage/logs/laravel-*.log` menyimpan 14 hari. Pesan FMS tidak pernah memuat rahasia, badan, nama, atau email; hanya uuid pesanan, id buku, status HTTP, `reason`, `X-Request-Id`, dan nama kelas galat. Pesan yang perlu ditindak: "FMS: konfigurasi belum lengkap" (satu per jam, hanya menyebut NAMA kunci), "FMS: baris outbox gagal ditulis" (hook gagal; uang tetap tercatat dan pencocok akan menutup celahnya), peringatan sirkuit terbuka (cek rahasia, jam server, IP allowlist), "FMS: galat program ..." dan "FMS: putaran ... dihentikan karena galat program berulang" (bagian Galat program), serta "Perintah terjadwal melempar galat" dan "Perintah terjadwal selesai dengan exit code bukan 0" (hanya nama command dan kelas galat atau kode; bagian Deploy FMS lanjutan).
 
 ---
 
@@ -350,7 +537,8 @@ Pengecualian integrasi di FMS adalah tempat pembayaran web yang ditolak otomatis
 - **Hentikan seluruh integrasi:** `FMS_ENABLED=false`, lalu `php artisan config:cache`. Hook outbox berhenti menulis, command pengirim berhenti,
   UI daftar/sidebar hilang; panel di detail pesanan tetap menampilkan riwayat bagi pesanan yang sudah punya baris. Pembayaran tetap tercatat seperti
   biasa. Saat dinyalakan kembali, `fms:cocokkan-outbox` membuat baris untuk pembayaran yang terjadi selama mati (tanpa email), selama dibayar sesudah `FMS_GO_LIVE_DATE`.
-- **Kembalikan kode:** aman. Migrasi bersifat aditif: kode lama mengabaikan tabel dan kolom baru, jadi tidak perlu `migrate:rollback`. Biarkan tabel `fms_outbox` apa adanya (riwayat audit).
+- **Baris belum selesai saat FMS dimatikan lama atau permanen:** baris `PENDING`, `FAILED_RETRYABLE`, dan `NEEDS_ADMIN` tidak pernah dipangkas, sehingga payload (nama, email, telepon peserta) tertinggal selama baris itu tidak ditangani (D8). Bila integrasi akan mati lebih dari beberapa hari, tangani barisnya lebih dulu (Kirim ulang sesudah dinyalakan lagi, atau super-admin **Tandai ditangani manual** sehingga menjadi `DISMISSED` dan dipangkas 90 hari kemudian). Bila integrasi dicabut permanen, setelah Finance menangani invoicenya, kosongkan manual `payload` baris yang belum selesai (dengan backup database lebih dulu); kolom metadata dibiarkan.
+- **Kembalikan kode:** aman. Migrasi bersifat aditif: kode lama mengabaikan tabel dan kolom baru, jadi tidak perlu `migrate:rollback`. Biarkan tabel `fms_outbox` apa adanya (riwayat audit). PR lanjutan sendiri tidak punya migrasi, jadi mengembalikannya hanya mengganti kode. Konsekuensinya: jadwal kembali ke mode lama (tanpa `proc_open` tidak ada command terjadwal yang berjalan), galat program kembali menghentikan putaran, dan pemangkas lama (PR #66) menghitung retensi dari waktu baris dibuat dan ikut memangkas `NEEDS_ADMIN` (pakai `FMS_PAYLOAD_RETENSI_HARI` di `.env`, yang kini 90).
 - **`migrate:rollback` hanya bila benar-benar perlu:** menghapus `fms_outbox_percobaan` dan `fms_outbox` (seluruh antrean dan riwayat) serta dua kolom transaksi di buku (nilainya hilang). **Backup dulu.** Setelah itu, pembayaran yang belum terkirim hanya dapat dibangun ulang dengan `fms:cocokkan-outbox`, dan id transaksi diambil dari API Midtrans.
 - **Invoice yang sudah terbit di FMS tidak ditarik oleh rollback web**; Finance menanganinya di FMS.
 
@@ -358,11 +546,17 @@ Pengecualian integrasi di FMS adalah tempat pembayaran web yang ditolak otomatis
 
 ## 11. Yang sudah diuji dan yang belum, risiko MySQL/MariaDB
 
-**Sudah diuji otomatis (SQLite, API Midtrans dan FMS dipalsukan; suite penuh 4359 lulus, 0 gagal, 2 peringatan lama):** lihat `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md` bagian 6 untuk daftar berkas dan hasil
-verifikasi penuh. Migrasi dijalankan dari nol pada SQLite sementara (`migrate:fresh`: seluruh migrasi repositori termasuk dua migrasi baru lulus), diulang (`migrate` kedua: "Nothing to migrate"), di-rollback dua langkah lalu dimigrasi lagi, dan skemanya diperiksa (enam index dan empat FK `fms_outbox` bernama eksplisit, dua index dan dua FK `fms_outbox_percobaan`, dua kolom nullable di `pembayaran_pesanan`, nol baris).
+**Sudah diuji otomatis (SQLite, API Midtrans dan FMS dipalsukan):**
 
-**Belum diuji (butuh lingkungan nyata):** MySQL/MariaDB sungguhan (versi produksi belum diketahui), pengiriman SMTP sungguhan dan tampilan email di klien email,
+- **PR integrasi #66** (21 Des 2026, PHP 8.3 lokal): suite penuh 4359 lulus, 0 gagal, 2 peringatan lama. Lihat `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md` bagian 6 untuk daftar berkas dan hasil
+  verifikasi penuh.
+- **PR lanjutan** (22 Des 2026, commit `5f7640c`, PHP 8.1.2 sungguhan, SQLite `:memory:`): **1084 tes lulus, 0 gagal (6241 asersi)** pada `tests/Feature/Fms` (27 berkas), `tests/Feature/Console` (2 berkas: `JadwalTanpaProcOpenTest`, `CekJadwalTest`), `tests/Feature/Infrastruktur`, `tests/Feature/EnvExampleTest.php`, dan `tests/Unit/JadwalCronTest.php`, pada **dua bentuk `.env`**: gaya CI (`APP_ENV=testing`) dan hasil `cp .env.example .env`. **Suite penuh tidak termasuk** dalam verifikasi ini; jalankan sebelum merge. Asersi tiga berkas tes lama disesuaikan dengan keputusan 22 Des (tes lainnya hanya ditambah): `FmsKonfigurasiTest` (bawaan `payload_retensi_hari` 365 menjadi 90 karena D8, dan tes config bawaan kini membaca `config/fms.php` dengan variabel `FMS_*` dikosongkan dari lingkungan proses, F-6, sehingga tidak bergantung isi `.env`), `FmsPruneTest` (aturan 365 hari sejak dibuat menjadi 90 hari setelah status akhir dan `NEEDS_ADMIN` tidak dipangkas, D8), dan `FmsPerbaikiEmailTest` (`email_lama` dan `email_baru` di Log Aktivitas kini tersamar, R-3). `FmsKernelScheduleTest` (tes lama) mencari event lewat `$event->command`, jadi hanya valid di mesin dengan `proc_open`; jadwal di kedua mode dibandingkan `JadwalTanpaProcOpenTest`.
+- Migrasi (PR #66) dijalankan dari nol pada SQLite sementara (`migrate:fresh`: seluruh migrasi repositori termasuk dua migrasi baru lulus), diulang (`migrate` kedua: "Nothing to migrate"), di-rollback dua langkah lalu dimigrasi lagi, dan skemanya diperiksa (enam index dan empat FK `fms_outbox` bernama eksplisit, dua index dan dua FK `fms_outbox_percobaan`, dua kolom nullable di `pembayaran_pesanan`, nol baris).
+
+**Belum diuji (butuh lingkungan nyata):** MySQL/MariaDB sungguhan (versi produksi belum diketahui), pengiriman SMTP sungguhan dan tampilan email di klien email
+(isi email F-3 baru dirender dari data uji, bukan dikirim),
 FMS staging sungguhan (tanda tangan diverifikasi terhadap vektor emas kontrak, bukan terhadap server), IP allowlist dan IP keluar hosting, cron tiap menit di hosting,
+mode in-process pada cPanel sungguhan (diuji dengan `php -d disable_functions=proc_open artisan schedule:run` di mesin uji, bukan di server produksi),
 beban (banyak pembayaran bersamaan).
 
 **Risiko dan catatan untuk MySQL/MariaDB:**
@@ -379,30 +573,33 @@ beban (banyak pembayaran bersamaan).
 10. **Tanpa subquery pada tabel yang sedang diubah:** setiap `UPDATE` dan `DELETE` pemangkas memakai daftar id hasil `pluck` per kelompok 1000 (bukan `WHERE id IN (SELECT ... FROM tabel yang sama)`), jadi tidak terkena error MySQL 1093 atau batasan `LIMIT` dalam subquery. Klaim baris memakai `UPDATE ... WHERE` bersyarat.
 11. **Deadlock:** hook menulis `fms_outbox` setelah pesanan dikunci `lockForUpdate` oleh transaksi yang sama, jadi `INSERT` outbox (FK ke `pesan_programs`) tidak menambah penguncian yang bersaing dengan webhook lain untuk pesanan yang sama. Bila MySQL tetap menjatuhkan deadlock (error 1213), hook melempar ulang supaya seluruh transaksi dibatalkan dengan bersih (sama dengan tanpa integrasi: pembayaran dicatat pada pengulangan notifikasi Midtrans, callback, atau cron `payments:sync-pending`); galat lain ditelan di savepoint dan uang tetap tercatat.
 12. **Pemeriksaan skema di jalur pembayaran:** `PembayaranService` memeriksa `Schema::hasColumn` untuk dua kolom transaksi sekali per instans (dua `SELECT` ke `information_schema`, hasilnya diingat), supaya kode yang terpasang sebelum `migrate` tidak menggagalkan `INSERT` buku. Hanya membaca; membutuhkan akun database yang boleh membaca `information_schema` (bawaan MySQL/MariaDB). Dengan fitur mati inilah satu-satunya query tambahan di jalur pembayaran (tidak ada query ke `fms_outbox`).
+13. **Paritas tes pada MariaDB lokal (belum penuh, bukan dari PR lanjutan):** satu uji lokal pada MariaDB menjalankan 982 tes (bukan seluruh 1084 tes folder terarah di atas) dan menyisakan enam yang gagal. Keenamnya juga gagal pada commit dasar `9c26eaa` (sebelum PR lanjutan): satu di `FmsKirimUlangTest` (menulis `resend_seq` 99998 ke kolom `smallint unsigned`), tiga di `FmsPayloadBuilderTest` (data uji lebih panjang dari kolom `pesan_programs` atau berisi UTF-8 rusak), dan dua di `FmsReviewAdversarialTest` (tes yang menjalankan DDL `drop column`; DDL di MySQL/MariaDB meng-commit transaksi tes). Pesan galatnya menunjuk ke data uji atau DDL di dalam tes, bukan ke kode produksi, tetapi belum dianalisis lebih jauh dan paritas penuh di MariaDB belum terbukti; di SQLite semuanya lulus.
 
 ---
 
-## 12. Keputusan pemilik (D1 sampai D15): D1 terjawab, D2 sampai D15 default yang dipakai, perlu persetujuan
+## 12. Keputusan pemilik (D1 sampai D15): D1 sampai D14 sudah diputuskan, D15 terbuka
 
-Semua nilai di bawah, kecuali D1 (terjawab), adalah **default konservatif yang dipakai pengembang**; belum disetujui pemilik kecuali ditulis lain.
+Status per 22 Des 2026. D1 terjawab 21 Des 2026 (K-U1). Pada 22 Des 2026 pemilik memutuskan: D3 dan D7 disetujui (dengan tambahan F-3, tanpa promosi atau diskon), R-3 (email peserta di Log Aktivitas disamarkan), R-8 (eskalasi galat program wajib sebelum go-live), D8 = 90 hari (bukan 365), dan D2, D4 sampai D6, D9 sampai D14 **disetujui apa adanya** sebagai default PR #66. `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false` sampai uji staging lulus.
 
-| Id | Keputusan | Default yang dipakai, perlu persetujuan | Status implementasi |
+| Id | Keputusan | Yang dipakai | Status |
 |---|---|---|---|
 | D1 | Tanggal go-live web | `FMS_GO_LIVE_DATE` = 2027-02-01, sama dengan go-live kredensial di FMS, diisi bersamaan **terakhir** dengan `FMS_ENABLED=true` setelah semua checklist hijau; sebelum itu hook tidak menulis. Pesanan web Januari 2027 tetap manual dan tidak dikirim | **terjawab (K-U1, pemilik, 21 Des 2026)**; dikerjakan (konfigurasi dan prosedur bagian 3) |
-| D2 | Izin tombol | Tabel di bagian 7 | dikerjakan |
-| D3 | Templat email | Bagian 6: pengirim `MAIL_FROM_ADDRESS`, Reply-To `CONTACT_EMAIL`, dua templat, tanpa BCC, sakelar `FMS_EMAIL_ENABLED=false` | dikerjakan; **teks menunggu persetujuan** |
-| D4 | Perbaiki email yang tidak sah | Aksi super-admin "Perbaiki email peserta" (tercatat di Log Aktivitas) lalu "Bangun ulang & kirim" | dikerjakan |
-| D5 | Nama peserta | Lebih dari 150 karakter: lipat spasi lalu potong 150; kurang dari 2 karakter: perlu tindakan admin | dikerjakan pada pembangun payload |
-| D6 | Ledger berubah setelah invoice terbit | Tidak diblokir; peringatan baca-saja di panel; SOP memberi tahu Finance | dikerjakan |
-| D7 | Email otomatis | Untuk DP (invoice) dan pembayaran penuh (kwitansi) | dikerjakan |
-| D8 | Retensi | Riwayat percobaan 90 hari; payload beku dikosongkan setelah 365 hari. Berbeda dari retensi payload LMS 90 hari (K-U2). **Belum diputuskan pemilik**: nilai tidak diubah sebelum pemilik memutuskan disamakan atau tidak | dikerjakan pada `fms:prune` |
-| D9 | Latensi | Cukup cron per menit (invoice dan email 1 sampai 3 menit setelah bayar), tanpa pengiriman segera | dikerjakan |
-| D10 | Pemberitahuan perlu tindakan | Badge sidebar dan filter daftar saja | dikerjakan |
-| D11 | Pembayaran antara go-live FMS dan deploy web | `fms:cocokkan-outbox --dry-run --sejak=YYYY-MM-DD`; baris susulan **tidak** diemail. Dengan K-U1, go-live dan hari menyala sama (2027-02-01), jadi jendela ini kosong; `--sejak` tidak dipakai sebelum 2027-02-01 (bagian 3 butir 9) | dikerjakan pada pencocok |
-| D12 | Penamaan dan menu | Tabel `fms_outbox`; item "Sinkron FMS" di grup Pembayaran, terlihat admin dan super-admin | dikerjakan |
-| D13 | ID transaksi Midtrans | Disimpan permanen di buku pembayaran (kolom nullable baru); baris lama memakai fallback ke API Midtrans (hanya pencocok dan "Bangun ulang", tidak pernah webhook) | dikerjakan pada pencatatan |
-| D14 | Jadwal self-paced | Tanggal jadwal dihilangkan (dikirim tanpa jadwal) | dikerjakan pada pembangun payload dan email |
+| D2 | Izin tombol | Tabel di bagian 7 | **disetujui 22 Des 2026**; dikerjakan |
+| D3 | Templat email | Bagian 6: pengirim `MAIL_FROM_ADDRESS`, Reply-To `CONTACT_EMAIL`, dua templat (invoice DP dengan sisa pembayaran, batas, dan tombol WhatsApp; kwitansi dengan langkah berikutnya), tanpa BCC, tanpa promosi atau diskon, sakelar `FMS_EMAIL_ENABLED` | **disetujui 22 Des 2026** dengan tambahan F-3; dikerjakan. Sakelar tetap `false` sampai uji staging lulus |
+| D4 | Perbaiki email yang tidak sah | Aksi super-admin "Perbaiki email peserta" (tercatat di Log Aktivitas dengan email tersamar, R-3) lalu "Bangun ulang & kirim" | **disetujui 22 Des 2026**; dikerjakan |
+| D5 | Nama peserta | Lebih dari 150 karakter: lipat spasi lalu potong 150; kurang dari 2 karakter: perlu tindakan admin | **disetujui 22 Des 2026**; dikerjakan pada pembangun payload |
+| D6 | Ledger berubah setelah invoice terbit | Tidak diblokir; peringatan baca-saja di panel; SOP memberi tahu Finance | **disetujui 22 Des 2026**; dikerjakan |
+| D7 | Email otomatis | Untuk DP (invoice) dan pembayaran penuh (kwitansi), dinyalakan sejak go-live 1 Februari 2027 | **disetujui 22 Des 2026**; dikerjakan. Sakelar tetap `false` sampai uji staging lulus |
+| D8 | Retensi | Riwayat percobaan 90 hari sejak dicatat; payload beku dikosongkan **90 hari setelah status akhir** (`SENT`, `DISMISSED`, `IGNORED`), sama dengan LMS (K-U2). Baris `PENDING`, `SENDING`, `FAILED_RETRYABLE`, dan `NEEDS_ADMIN` tidak pernah dipangkas; metadata permanen (bagian 8) | **diputuskan 22 Des 2026 (90 hari)**; dikerjakan pada `fms:prune` |
+| D9 | Latensi | Cukup cron per menit (invoice dan email 1 sampai 3 menit setelah bayar), tanpa pengiriman segera | **disetujui 22 Des 2026**; dikerjakan |
+| D10 | Pemberitahuan perlu tindakan | Badge sidebar dan filter daftar saja | **disetujui 22 Des 2026**; dikerjakan |
+| D11 | Pembayaran antara go-live FMS dan deploy web | `fms:cocokkan-outbox --dry-run --sejak=YYYY-MM-DD`; baris susulan **tidak** diemail. Dengan K-U1, go-live dan hari menyala sama (2027-02-01), jadi jendela ini kosong; `--sejak` tidak dipakai sebelum 2027-02-01 (bagian 3 butir 9) | **disetujui 22 Des 2026**; dikerjakan pada pencocok |
+| D12 | Penamaan dan menu | Tabel `fms_outbox`; item "Sinkron FMS" di grup Pembayaran, terlihat admin dan super-admin | **disetujui 22 Des 2026**; dikerjakan |
+| D13 | ID transaksi Midtrans | Disimpan permanen di buku pembayaran (kolom nullable baru); baris lama memakai fallback ke API Midtrans (hanya pencocok dan "Bangun ulang", tidak pernah webhook) | **disetujui 22 Des 2026**; dikerjakan pada pencatatan |
+| D14 | Jadwal self-paced | Tanggal jadwal dihilangkan (dikirim tanpa jadwal) | **disetujui 22 Des 2026**; dikerjakan pada pembangun payload dan email |
 | D15 | Pertanyaan hosting | Daftar di bagian 13; belum dijawab | **perlu dijawab sebelum staging** (uji staging 20 sampai 27 Januari 2027, G-W3) |
+| R-3 | Email peserta di Log Aktivitas | Disamarkan `b***@domain`, dengan bendera `email_diubah` (bagian 7) | **diputuskan 22 Des 2026**; dikerjakan (F-4) |
+| R-8 | Galat program per baris | Eskalasi ke `NEEDS_ADMIN/GALAT_PROGRAM` setelah 3 galat beruntun; putaran lanjut ke baris lain; batas 5 galat per putaran (bagian 8) | **wajib sebelum go-live (22 Des 2026)**; dikerjakan (F-2) |
 
 ---
 
@@ -412,6 +609,6 @@ Semua nilai di bawah, kecuali D1 (terjawab), adalah **default konservatif yang d
 2. Versi **PHP** dan **MySQL/MariaDB** produksi (kode dijaga kompatibel PHP 8.1 dan SQL portabel; indeks `event_id` 800 byte butuh MySQL >= 5.7.7 atau MariaDB >= 10.2, bagian 11)?
 3. Apakah cron dapat berjalan **tiap menit** (bukan 5 atau 15 menit)? Bila tidak, latensi invoice dan email naik sebanding.
 4. **Batas email per jam** dan kualitas SMTP (SPF, DKIM, DMARC)?
-5. Apakah fungsi `exec`/proses latar belakang diizinkan (untuk `runInBackground` bila tugas terjadwal terasa lambat)?
+5. ~~Apakah fungsi `exec`/proses latar belakang diizinkan (untuk `runInBackground`)?~~ **Tidak lagi diperlukan.** Terjawab oleh kejadian 15 Des: `proc_open` dimatikan untuk PHP CLI. Sejak F-1 jadwal berjalan di dalam proses `schedule:run` tanpa `proc_open` dan tanpa `exec` (bagian Deploy FMS lanjutan); kode tidak memakai `runInBackground`.
 6. Apakah jam server disinkronkan NTP (FMS menolak selisih jam lebih dari 5 menit)?
-7. Berapa `max_execution_time` dan `memory_limit` untuk proses CLI (command mengambil PDF base64 sampai 8 MB ke memori)?
+7. Berapa `max_execution_time` dan `memory_limit` untuk proses CLI (command mengambil PDF base64 sampai 8 MB ke memori)? Sejak F-1, bila `proc_open` mati, seluruh command terjadwal satu menit berjalan berurutan di satu proses PHP, jadi batas ini berlaku untuk satu putaran penuh.
