@@ -24,8 +24,9 @@
                     <p class="text-muted mb-0">
                         Pembayaran Midtrans dilaporkan otomatis ke sistem keuangan (FMS) untuk dibuatkan invoice, lalu invoice atau
                         kwitansi dikirim ke email peserta. Daftar ini hanya memuat yang <strong>berhenti dan menunggu admin</strong>:
-                        FMS menolak dengan alasan yang perlu diperbaiki, data pesanan belum lolos pemeriksaan, atau email ke peserta
-                        tidak bisa terkirim. Yang masih mencoba otomatis tidak ditampilkan. Baca alasannya, perbaiki penyebabnya,
+                        FMS menolak dengan alasan yang perlu diperbaiki, data pesanan belum lolos pemeriksaan, pengiriman berhenti karena
+                        galat program (laporkan ke pengembang), atau email ke peserta tidak bisa terkirim. Yang masih mencoba otomatis
+                        tidak ditampilkan. Baca alasannya, perbaiki penyebabnya,
                         lalu pilih <strong>Kirim ulang</strong>. Bila sudah diselesaikan di luar jalur otomatis, pilih
                         <strong>Tandai ditangani manual</strong>. Semua tindakan tercatat di Log Aktivitas.
                     </p>

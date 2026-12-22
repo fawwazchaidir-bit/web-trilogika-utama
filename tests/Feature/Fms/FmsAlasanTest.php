@@ -59,6 +59,7 @@ it('kode lokal dan penolakan non-Pengecualian juga punya pesan', function (strin
     'BEFORE_GO_LIVE', 'VALIDATION', 'IDEMPOTENCY_KEY_REUSED', 'BAD_REQUEST', 'IDEMPOTENCY_KEY_INVALID', 'IDEMPOTENCY_KEY_REQUIRED', 'PAYLOAD_TOO_LARGE',
     'INVOICE_NOT_ISSUED', 'CLIENT_INACTIVE', 'RETRY_HABIS', 'RESPONS_TIDAK_DIKENAL', 'PAYLOAD_RUSAK', 'KUNCI_TIDAK_VALID', 'PEMBAYARAN_DIBATALKAN',
     'PEMBAYARAN_DIREFUND', 'EMAIL_TIDAK_VALID', 'NAMA_TIDAK_VALID', 'DATA_TIDAK_LENGKAP', 'HARGA_TIDAK_VALID', 'ID_TIDAK_VALID', 'JENIS_TIDAK_DIDUKUNG',
+    'GALAT_PROGRAM',
 ]);
 
 it('penyebab gangguan sementara yang tersimpan di baris FAILED_RETRYABLE juga punya pesan', function (string $alasan) {
@@ -67,6 +68,56 @@ it('penyebab gangguan sementara yang tersimpan di baris FAILED_RETRYABLE juga pu
     'JARINGAN', 'GALAT_PROGRAM', 'IDEMPOTENCY_IN_PROGRESS', 'CONCURRENT_DUPLICATE', 'RATE_LIMITED', 'AUTH_FAILED', 'TIMESTAMP_SKEW', 'NONCE_REPLAYED',
     'FORBIDDEN', 'FORBIDDEN_IP', 'INTEGRATION_DISABLED', 'LAYANAN_TIDAK_TERSEDIA', 'KONFIGURASI_URL', 'HTTP_500', 'HTTP_502', 'HTTP_504',
 ]);
+
+it('GALAT_PROGRAM (alasan akhir NEEDS_ADMIN, R-8): teks persis dari spesifikasi, tanpa pesan galat mentah, perbaikannya teknis, bangun ulang tidak disarankan', function () {
+    $pesan = FmsAlasan::pesan(FmsAlasan::GALAT_PROGRAM);
+
+    expect(FmsAlasan::GALAT_PROGRAM)->toBe('GALAT_PROGRAM')
+        ->and(FmsAlasan::dikenal(FmsAlasan::GALAT_PROGRAM))->toBeTrue()
+        ->and($pesan)->toBe('Terjadi galat program berulang saat mengirim. Hubungi developer; setelah diperbaiki, gunakan Kirim ulang.')
+        ->and($pesan)->not->toContain('belum dikenal')->not->toContain('Exception')->not->toContain('SQLSTATE')
+        // kolom pesan_terakhir: varchar(500)
+        ->and(mb_strlen($pesan))->toBeLessThanOrEqual(500)
+        ->and(FmsAlasan::perbaikan(FmsAlasan::GALAT_PROGRAM))->toBe(FmsAlasan::PERBAIKI_TEKNIS)
+        ->and(FmsAlasan::dapatDiperbaikiDiWeb(FmsAlasan::GALAT_PROGRAM))->toBeFalse()
+        ->and(FmsAlasan::dapatDiperbaikiDiFms(FmsAlasan::GALAT_PROGRAM))->toBeFalse()
+        ->and(FmsAlasan::disarankanBangunUlang(FmsAlasan::GALAT_PROGRAM))->toBeFalse()
+        ->and(FmsAlasan::pengecualianFms(FmsAlasan::GALAT_PROGRAM))->toBeFalse();
+});
+
+it('teks galat program muat di kolomnya dan tidak memuat pesan galat mentah', function (string $isi, int $batas) {
+    expect(mb_strlen($isi))->toBeLessThanOrEqual($batas)
+        ->and($isi)->not->toContain('Exception')->not->toContain('SQLSTATE')->not->toContain('Stack trace');
+})->with([
+    // kolom pesan_terakhir dan email_pesan_terakhir: varchar(500); kolom alasan: varchar(60)
+    'pesan alasan GALAT_PROGRAM_1' => [fn () => FmsAlasan::pesan('GALAT_PROGRAM_1'), 500],
+    'pesan alasan GALAT_PROGRAM_2' => [fn () => FmsAlasan::pesan('GALAT_PROGRAM_2'), 500],
+    'pesan alasan akhir GALAT_PROGRAM' => [fn () => FmsAlasan::pesan(FmsAlasan::GALAT_PROGRAM), 500],
+    'kode alasan GALAT_PROGRAM_2' => [fn () => FmsAlasan::galatProgramKe(2), 60],
+    'kode alasan GALAT_PROGRAM' => [fn () => FmsAlasan::GALAT_PROGRAM, 60],
+]);
+
+it('GALAT_PROGRAM_<n> (hitungan galat beruntun di kode alasan): hanya 1 sampai batas - 1 yang sah, selebihnya tidak dihitung dan bukan alasan asing', function () {
+    expect(FmsAlasan::MAKS_GALAT_PROGRAM)->toBe(3)
+        ->and(FmsAlasan::galatProgramKe(1))->toBe('GALAT_PROGRAM_1')
+        ->and(FmsAlasan::galatProgramKe(2))->toBe('GALAT_PROGRAM_2')
+        // di luar rentang dijepit supaya kode yang tersimpan selalu dapat dibaca kembali
+        ->and(FmsAlasan::galatProgramKe(0))->toBe('GALAT_PROGRAM_1')
+        ->and(FmsAlasan::galatProgramKe(9))->toBe('GALAT_PROGRAM_2')
+        ->and(FmsAlasan::hitungGalatProgram('GALAT_PROGRAM_1'))->toBe(1)
+        ->and(FmsAlasan::hitungGalatProgram('GALAT_PROGRAM_2'))->toBe(2)
+        // alasan akhir, batas itu sendiri, dan kode lain bukan hitungan
+        ->and(FmsAlasan::hitungGalatProgram('GALAT_PROGRAM'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatProgram('GALAT_PROGRAM_3'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatProgram('GALAT_PROGRAM_0'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatProgram('GALAT_PROGRAM_1X'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatProgram('HTTP_502'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatProgram(null))->toBe(0)
+        ->and(FmsAlasan::pesan('GALAT_PROGRAM_1'))->toContain('ke-1 dari 3')->not->toContain('belum dikenal')
+        ->and(FmsAlasan::pesan('GALAT_PROGRAM_2'))->toContain('ke-2 dari 3')
+        ->and(FmsAlasan::pesan('GALAT_PROGRAM_3'))->toContain('belum dikenal')
+        ->and(FmsAlasan::perbaikan('GALAT_PROGRAM_1'))->toBe(FmsAlasan::PERBAIKI_TEKNIS);
+});
 
 it('alasan HTTP_<kode> menyebut kodenya dan tidak dianggap alasan asing', function () {
     expect(FmsAlasan::pesan('HTTP_502'))->toContain('HTTP 502')->not->toContain('belum dikenal')
