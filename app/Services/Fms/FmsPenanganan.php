@@ -7,8 +7,16 @@ use App\Models\FmsOutboxPercobaan;
 use App\Models\PesanProgram;
 use App\Models\User;
 use App\Support\AuditLog;
+use App\Support\EmailSamar;
+use Closure;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\LostConnectionException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use PDOException;
+use RuntimeException;
+use Throwable;
 
 /**
  * Tindakan manusia (admin web) pada baris sinkron FMS: dipanggil controller tipis dari tombol di panel detail pesanan dan di
@@ -25,7 +33,9 @@ use Illuminate\Support\Facades\DB;
  * baru, PENDING) dan pengirim terjadwal yang mengirimnya, sama dengan FmsKirimUlang.
  *
  * Setiap tindakan yang berhasil menulis satu baris Activity Log (event terdaftar di ActivityLogController::EVENTS dan
- * EVENT_LABEL) dan satu baris riwayat percobaan bertipe ULANG, tanpa data pribadi di riwayat.
+ * EVENT_LABEL) dan satu baris riwayat percobaan bertipe ULANG, tanpa data pribadi di riwayat. Satu-satunya data yang
+ * menyerupai alamat email di Activity Log adalah bentuk tersamar (EmailSamar) dari "Perbaiki email peserta" dan dari alasan
+ * yang diketik admin pada "Tandai ditangani manual" (keputusan pemilik R-3).
  */
 final class FmsPenanganan
 {
@@ -143,7 +153,7 @@ final class FmsPenanganan
         }
 
         if (! $this->konfigurasi->emailDiaktifkan()) {
-            throw new FmsPenangananDitolak('Pengiriman email ke peserta belum dinyalakan (FMS_EMAIL_ENABLED=false), jadi email tidak akan terkirim. Nyalakan setelah templat email disetujui.');
+            throw new FmsPenangananDitolak('Pengiriman email ke peserta belum dinyalakan (FMS_EMAIL_ENABLED=false), jadi email tidak akan terkirim. Nyalakan setelah uji staging lulus.');
         }
 
         $hasil = DB::transaction(function () use ($baris, $oleh, $konfirmasi) {
@@ -225,7 +235,7 @@ final class FmsPenanganan
             throw new FmsPenangananDitolak('Alasan maksimal '.self::MAKS_ALASAN.' karakter.', 'alasan');
         }
 
-        $hasil = DB::transaction(function () use ($baris, $oleh, $alasan) {
+        $hasil = self::tanpaSqlDanBind(fn () => DB::transaction(function () use ($baris, $oleh, $alasan) {
             $kunci = FmsOutbox::query()->whereKey($baris->getKey())->lockForUpdate()->first();
 
             if ($kunci === null) {
@@ -273,11 +283,13 @@ final class FmsPenanganan
                 'status_sinkron_sebelumnya' => $kunci->status_sinkron,
                 'status_email_sebelumnya' => $kunci->status_email,
                 'alasan_sistem' => $kunci->alasan,
-                'alasan' => $alasan,
+                // Alasan diketik admin dan bisa memuat email peserta: di Activity Log alamatnya tersamar (R-3). Teks asli
+                // tetap ada di catatan_penanganan pada baris outbox.
+                'alasan' => EmailSamar::samarkanDalamTeks($alasan),
             ], 'admin', $oleh);
 
             return $kunci->getKey();
-        });
+        }));
 
         return FmsOutbox::query()->findOrFail($hasil);
     }
@@ -288,6 +300,15 @@ final class FmsPenanganan
      * ikut berubah. Email diperiksa dengan aturan yang sama dengan payload FMS (FmsPayloadBuilder::normalkanEmail) dan
      * disimpan dalam bentuk ternormalisasi (huruf kecil). Tidak menjalankan apa pun sesudahnya: admin lalu memilih
      * "Bangun ulang & kirim" (sinkron macet karena email) atau "Kirim ulang email" (email macet).
+     *
+     * Activity Log TIDAK menyimpan alamat utuh (keputusan pemilik R-3): email_lama dan email_baru dicatat tersamar lewat
+     * EmailSamar (huruf pertama, tiga bintang, domain; alamat yang tidak sah menjadi "-"). `email_diubah` menegaskan bahwa
+     * nilainya memang berganti, karena dua alamat berbeda bisa tersamar menjadi bentuk yang sama. Alamat
+     * utuh hanya ada di pesan_programs.email (yang memang datanya) dan di payload beku outbox yang dipangkas `fms:prune`;
+     * tidak ada di riwayat percobaan, pesan sukses, pesan penolakan, maupun laravel.log. Itu berlaku juga bila penulisannya GAGAL
+     * (deadlock, lock wait timeout, koneksi putus): pesan QueryException membawa SQL dengan nilai bind terisi, jadi galatnya
+     * dilempar ulang tanpa SQL dan nilai bind (lihat tanpaSqlDanBind; juga untuk payload di Kirim ulang dan Bangun ulang, dan
+     * untuk alasan ketikan admin di Tandai ditangani manual).
      *
      * @throws FmsPenangananDitolak
      */
@@ -303,7 +324,7 @@ final class FmsPenanganan
             throw new FmsPenangananDitolak('Email tidak sah. Tulis alamat email lengkap (mis. nama@contoh.com), maksimal '.FmsPayloadBuilder::MAKS_EMAIL.' karakter.', 'email');
         }
 
-        return DB::transaction(function () use ($baris, $oleh, $email) {
+        return self::tanpaSqlDanBind(fn () => DB::transaction(function () use ($baris, $oleh, $email) {
             $pesanan = PesanProgram::withTrashed()->whereKey($baris->pesan_program_id)->lockForUpdate()->first();
 
             if ($pesanan === null) {
@@ -327,12 +348,15 @@ final class FmsPenanganan
             AuditLog::record(self::EVENT_EMAIL_PESERTA_DIPERBAIKI, $pesanan, [
                 'order_uuid' => (string) $pesanan->uuid,
                 'outbox_id' => $baris->getKey(),
-                'email_lama' => $lama,
-                'email_baru' => $email,
+                'email_lama' => EmailSamar::samarkan($lama),
+                'email_baru' => EmailSamar::samarkan($email),
+                // Selalu true: alamat yang sama persis sudah ditolak di atas. Bendera ini ada karena bentuk tersamar tidak
+                // dapat dipakai untuk membuktikan perubahan (b***@contoh.com bisa berubah menjadi b***@contoh.com).
+                'email_diubah' => true,
             ], 'admin', $oleh);
 
             return $pesanan;
-        });
+        }));
     }
 
     /**
@@ -361,7 +385,7 @@ final class FmsPenanganan
         $alasanSebelumnya = $baris->alasan;
 
         try {
-            $hasil = $this->kirimUlang->kirimUlang($baris, $oleh, $bangunUlang);
+            $hasil = self::tanpaSqlDanBind(fn () => $this->kirimUlang->kirimUlang($baris, $oleh, $bangunUlang));
         } catch (FmsKirimUlangDitolak $e) {
             throw new FmsPenangananDitolak($e->getMessage());
         }
@@ -377,5 +401,41 @@ final class FmsPenanganan
         ], 'admin', $oleh);
 
         return $hasil;
+    }
+
+    /**
+     * Jalankan penulisan database aksi admin yang memuat data pribadi: alamat email baru ("Perbaiki email peserta"), payload beku
+     * (nama, email, telepon peserta; "Kirim ulang" dan "Bangun ulang & kirim"), dan alasan ketikan admin ("Tandai ditangani
+     * manual", yang bisa memuat email). Pesan QueryException (deadlock, lock wait timeout, koneksi putus) membawa SQL lengkap
+     * berikut NILAI BIND terisi, dan penangan galat Laravel menulisnya ke storage/logs/laravel.log. DeadlockException (deadlock
+     * di dalam transaksi bersarang) dan LostConnectionException menyalin pesan yang sama. Karena itu yang dilempar ulang adalah
+     * galat baru yang hanya memuat jenis pengecualian dan SQLSTATE, tanpa pengecualian sebelumnya (jejaknya ikut mencetak pesan
+     * aslinya). Transaksi sudah dibatalkan saat galat ini sampai, dan jalur galatnya tetap sama (HTTP 500 lewat penangan
+     * Laravel); galat bisnis (FmsPenangananDitolak) tidak tersentuh.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $tulis
+     * @return T
+     */
+    private static function tanpaSqlDanBind(Closure $tulis): mixed
+    {
+        try {
+            return $tulis();
+        } catch (QueryException|DeadlockException|LostConnectionException $e) {
+            throw new RuntimeException('FMS: penulisan database gagal pada aksi admin ('.class_basename($e).self::sqlState($e).').');
+        }
+    }
+
+    /** ", SQLSTATE xxxxx" dari pengecualian driver di rantai $e, atau kosong. Hanya kodenya; teks dari server tidak dipakai (bisa memuat nilai data). */
+    private static function sqlState(Throwable $e): string
+    {
+        for ($x = $e; $x !== null; $x = $x->getPrevious()) {
+            if ($x instanceof PDOException && is_array($x->errorInfo) && is_string($x->errorInfo[0] ?? null) && preg_match('/^[0-9A-Z]{5}$/', $x->errorInfo[0]) === 1) {
+                return ', SQLSTATE '.$x->errorInfo[0];
+            }
+        }
+
+        return '';
     }
 }

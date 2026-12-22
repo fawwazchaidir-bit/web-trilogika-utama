@@ -99,7 +99,11 @@
             <input type="hidden" name="_baris" value="{{ $id }}">
             <input type="hidden" name="kembali" value="{{ $kembali }}">
             <p class="small mb-2">Pakai ini bila masalahnya sudah Anda selesaikan di luar jalur otomatis (mis. Finance mencatatnya manual di FMS).
-                Pengiriman otomatis untuk baris ini dihentikan dan baris keluar dari daftar kerja. Tidak ada uang atau invoice yang berubah.</p>
+                Baris keluar dari daftar kerja. Tidak ada uang atau invoice yang berubah.</p>
+            {{-- K-W4: satu kalimat, sengaja tanpa tombol "Buka kembali" (keputusan pemilik). Isinya hanya yang benar di kedua tahap
+                 (sinkron menjadi DISMISSED, email menjadi DILEWATI): penandaan tidak bisa dicabut dan pengiriman otomatis berhenti. --}}
+            <p class="small fw-semibold text-danger mb-2" role="note" data-fms-selesai-peringatan>
+                <i class="bi bi-exclamation-triangle me-1"></i>Tindakan ini tidak bisa dibatalkan: pengiriman otomatis untuk baris ini dihentikan dan penandaan ini tidak bisa dicabut.</p>
             <label for="{{ $awalan }}-alasan" class="form-label">Alasan <span class="text-danger">*</span></label>
             <textarea name="alasan" id="{{ $awalan }}-alasan" rows="2" minlength="5" maxlength="500" required
                 class="form-control @if ($galat('alasan')) is-invalid @endif"

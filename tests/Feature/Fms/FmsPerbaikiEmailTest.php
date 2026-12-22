@@ -20,8 +20,9 @@ use Tests\Support\PembayaranFixtures as F;
 /**
  * "Perbaiki email peserta" (super-admin): satu-satunya jalan mengubah email sebuah pesanan dari panel, supaya keputusan
  * "email tidak sah = perlu tindakan admin" dapat dijalankan tanpa menyentuh database. Yang dijaga: wewenang, aturan email
- * yang sama dengan payload FMS, Activity Log (lama dan baru), uang tidak tersentuh, dan dua alur lanjutan (Bangun ulang &
- * kirim untuk sinkron yang macet karena email, Kirim ulang email untuk email yang macet).
+ * yang sama dengan payload FMS, Activity Log (email lama dan baru hanya dalam bentuk tersamar, keputusan pemilik R-3), uang
+ * tidak tersentuh, dan dua alur lanjutan (Bangun ulang & kirim untuk sinkron yang macet karena email, Kirim ulang email
+ * untuk email yang macet).
  */
 beforeEach(function () {
     F::siapkanPeran();
@@ -55,7 +56,7 @@ function pbTolak(Closure $aksi): FmsPenangananDitolak
     throw new PHPUnit\Framework\AssertionFailedError('Aksi seharusnya ditolak dengan FmsPenangananDitolak.');
 }
 
-it('super-admin memperbaiki email: tersimpan ternormalisasi, Activity Log memuat email lama dan baru, riwayat tercatat', function () {
+it('super-admin memperbaiki email: tersimpan ternormalisasi, Activity Log memuat email lama dan baru dalam bentuk tersamar, riwayat tercatat', function () {
     $baris = FX::outboxSiap('FULL', ['email' => 'bukan-email']);
 
     $pesanan = pbPerbaiki($baris, '  Peserta.Baru@Example.COM ');
@@ -67,19 +68,77 @@ it('super-admin memperbaiki email: tersimpan ternormalisasi, Activity Log memuat
         ->and($log[0]->causer_id)->toBe($this->superAdmin->id)
         ->and($log[0]->subject_type)->toBe(PesanProgram::class)
         ->and($log[0]->subject_id)->toBe($baris->pesan_program_id)
-        ->and($log[0]->getExtraProperty('email_lama'))->toBe('bukan-email')
-        ->and($log[0]->getExtraProperty('email_baru'))->toBe('peserta.baru@example.com')
+        ->and($log[0]->getExtraProperty('email_lama'))->toBe('-')
+        ->and($log[0]->getExtraProperty('email_baru'))->toBe('p***@example.com')
+        ->and($log[0]->getExtraProperty('email_diubah'))->toBeTrue()
         ->and($log[0]->getExtraProperty('order_uuid'))->toBe($baris->order_uuid)
         ->and($log[0]->getExtraProperty('outbox_id'))->toBe($baris->id)
         ->and(FmsOutboxPercobaan::query()->where('tipe', 'ULANG')->sole()->oleh)->toBe($this->superAdmin->id);
 });
 
-it('riwayat percobaan tidak memuat alamat email (hanya Activity Log yang menyimpan email lama dan baru)', function () {
+it('email lama yang berbentuk alamat juga tersamar: huruf pertama, tiga bintang, domain apa adanya, dan bendera email_diubah', function () {
+    $baris = FX::outboxSiap('FULL', ['email' => 'Budi.Salah@Mail.Example.com']);
+
+    pbPerbaiki($baris, 'budi.benar@example.com');
+    $log = Activity::query()->where('event', FmsPenanganan::EVENT_EMAIL_PESERTA_DIPERBAIKI)->sole();
+
+    expect($log->getExtraProperty('email_lama'))->toBe('B***@Mail.Example.com')
+        ->and($log->getExtraProperty('email_baru'))->toBe('b***@example.com')
+        ->and($log->getExtraProperty('email_diubah'))->toBeTrue()
+        ->and($log->properties->keys()->sort()->values()->all())->toBe(['email_baru', 'email_diubah', 'email_lama', 'order_uuid', 'outbox_id']);
+});
+
+it('dua alamat berbeda yang tersamar sama tetap terbaca sebagai berganti lewat bendera email_diubah', function () {
+    $baris = FX::outboxSiap('FULL', ['email' => 'budi.salah@example.com']);
+
+    pbPerbaiki($baris, 'budi.benar@example.com');
+    $log = Activity::query()->where('event', FmsPenanganan::EVENT_EMAIL_PESERTA_DIPERBAIKI)->sole();
+
+    expect($log->getExtraProperty('email_lama'))->toBe($log->getExtraProperty('email_baru'))
+        ->and($log->getExtraProperty('email_diubah'))->toBeTrue();
+});
+
+it('alamat email utuh (lama maupun baru) tidak ada di kolom mana pun pada tabel Activity Log, termasuk log otomatis model', function () {
+    $baris = FX::outboxSiap('FULL', ['email' => 'Budi.Salah@Example.com']);
+
+    pbPerbaiki($baris, '  Budi.Benar+Promo@Example.COM ');
+
+    $isiLog = mb_strtolower((string) json_encode(DB::table((new Activity)->getTable())->get()->all(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    expect(DB::table((new Activity)->getTable())->count())->toBeGreaterThan(0)
+        ->and($isiLog)->toContain('b***@example.com')
+        ->and($isiLog)->not->toContain('budi.salah')->not->toContain('budi.benar')->not->toContain('udi.salah')->not->toContain('udi.benar')
+        ->and($isiLog)->not->toContain('+promo')->not->toContain('salah@')->not->toContain('benar@');
+});
+
+it('riwayat percobaan tidak memuat alamat email (Activity Log hanya menyimpan bentuk tersamar)', function () {
     $baris = FX::outboxSiap('FULL', ['email' => 'bukan-email']);
 
     pbPerbaiki($baris, 'peserta.baru@example.com');
 
     expect(json_encode(FmsOutboxPercobaan::query()->get()->toArray()))->not->toContain('peserta.baru@example.com')->not->toContain('bukan-email');
+});
+
+it('lewat rute: pesan sukses, kolom teks outbox, dan keluaran halaman Log Aktivitas tidak memuat alamat utuh', function () {
+    $baris = FX::outboxSiap('FULL', ['email' => 'Budi.Salah@Example.com']);
+
+    $this->actingAs($this->superAdmin)
+        ->post(route('admin.fms.perbaiki-email', $baris), ['_baris' => $baris->id, 'kembali' => 'detail', 'email' => 'Budi.Benar@Example.com'])
+        ->assertSessionHas('success');
+
+    $kolomTeks = mb_strtolower((string) json_encode(
+        DB::table('fms_outbox')->where('id', $baris->id)->first(['alasan', 'pesan_terakhir', 'email_pesan_terakhir', 'catatan_penanganan']),
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+    ));
+    $respons = $this->withHeaders(['X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json'])
+        ->get(route('admin.activity-log.index', ['event' => FmsPenanganan::EVENT_EMAIL_PESERTA_DIPERBAIKI, 'draw' => 1, 'start' => 0, 'length' => 10]))
+        ->assertOk();
+    $keluaranLog = mb_strtolower($respons->getContent());
+
+    expect(mb_strtolower((string) session('success')))->not->toContain('budi.benar')->not->toContain('budi.salah')
+        ->and($kolomTeks)->not->toContain('budi.benar')->not->toContain('budi.salah')
+        ->and($respons->json('data.0.objek'))->toBe('PesanProgram #'.$baris->pesan_program_id)
+        ->and($keluaranLog)->toContain('b***@example.com')->not->toContain('budi.benar')->not->toContain('budi.salah')->not->toContain('udi.');
 });
 
 it('admin biasa dan tamu ditolak (403), email tidak berubah, tanpa log', function () {
