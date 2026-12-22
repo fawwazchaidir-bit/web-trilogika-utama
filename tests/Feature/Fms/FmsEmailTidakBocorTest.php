@@ -426,3 +426,40 @@ it('eskalasi galat program (R-8): tiga galat beruntun pada outbox dan pada email
         ->and($korpus['laravel.log'])->toContain('galat program')->toContain('runtimeexception')
         ->and($korpus['fms_outbox_percobaan'])->toContain('"tipe":"ulang"');
 });
+
+it('isi email baru (F-3): invoice DP dengan tombol WhatsApp dan kwitansi tidak memuat alamat peserta di badan HTML, teks, maupun tautan', function () {
+    config(['contact.whatsapp' => '6281200000000', 'contact.email' => 'info@example.test']);
+
+    $dp = FX::outboxTerkirim('DP', ['email' => BC_EMAIL]);
+    $lunas = FX::outboxTerkirim('FULL', ['email' => BC_EMAIL_BARU]);
+
+    FX::palsukan([
+        FX::pdf(),
+        FX::pdf(['documentType' => 'KWITANSI', 'invoiceNumber' => '00458', 'paymentStatus' => 'PAID', 'filename' => 'Kwitansi_00458.pdf']),
+    ]);
+    bcKirimEmail();
+
+    expect(bcSegar($dp)->status_email)->toBe(FmsOutbox::SENT)
+        ->and(bcSegar($lunas)->status_email)->toBe(FmsOutbox::SENT);
+
+    $terkirim = app('mail.manager')->mailer('array')->getSymfonyTransport()->messages();
+    expect($terkirim)->toHaveCount(2);
+
+    $badan = [];
+    $adaWa = 0;
+
+    foreach ($terkirim as $i => $kirim) {
+        $pesan = $kirim->getOriginalMessage();
+        $html = (string) $pesan->getHtmlBody();
+        $teks = (string) $pesan->getTextBody();
+        $adaWa += substr_count($html, 'wa.me') + substr_count($teks, 'wa.me');
+        $badan['badan html #'.$i] = mb_strtolower($html.' '.rawurldecode($html));
+        $badan['badan teks #'.$i] = mb_strtolower($teks.' '.rawurldecode($teks));
+    }
+
+    expect(bcTemuan($badan, bcJarum(BC_EMAIL, BC_EMAIL_BARU)))->toBe([])
+        // Kontrol positif: tombol/tautan WhatsApp dari F-3 benar-benar ada di email yang diperiksa.
+        ->and($adaWa)->toBeGreaterThan(0)
+        ->and(implode(' ', $badan))->toContain('sisa pembayaran')->toContain('langkah berikutnya')
+        ->and(bcTemuan(bcKorpus($this->log), bcJarum(BC_EMAIL, BC_EMAIL_BARU)))->toBe([]);
+});
