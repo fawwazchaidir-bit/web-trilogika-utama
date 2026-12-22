@@ -2,7 +2,9 @@
 
 namespace App\View\Composers;
 
+use App\Models\FmsOutbox;
 use App\Models\PembayaranPesanan;
+use App\Services\Fms\FmsKonfigurasi;
 use App\Support\FiturModul;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -14,8 +16,9 @@ use Throwable;
  * Status aktif murni pencocokan path /admin/...; disediakan sebagai $sidebarActive ke layouts.admin.sidebar.
  *
  * Pembacaan database: angka badge menu Pembayaran > Perlu Rekonsiliasi ($jumlahPerluRekonsiliasi), hanya untuk
- * super-admin, dan status aktif modul bertombol ON/OFF ($fiturAktif, ber-cache). Dihitung di sini, bukan di Blade,
- * supaya view sidebar tetap bebas query.
+ * super-admin; menu dan angka badge Pembayaran > Sinkron FMS ($fmsTampil, $jumlahFmsPerluTindakan), untuk admin dan
+ * super-admin dan hanya bila integrasi FMS menyala; dan status aktif modul bertombol ON/OFF ($fiturAktif, ber-cache).
+ * Dihitung di sini, bukan di Blade, supaya view sidebar tetap bebas query.
  */
 class SidebarComposer
 {
@@ -38,9 +41,34 @@ class SidebarComposer
 
     public function compose(View $view): void
     {
+        [$fmsTampil, $jumlahFms] = $this->fms();
+
         $view->with('sidebarActive', $this->activeGroups())
             ->with('jumlahPerluRekonsiliasi', $this->jumlahPerluRekonsiliasi())
+            ->with('fmsTampil', $fmsTampil)
+            ->with('jumlahFmsPerluTindakan', $jumlahFms)
             ->with('fiturAktif', $this->fiturAktif());
+    }
+
+    /**
+     * Menu "Sinkron FMS" dan angka badge-nya: [tampil, jumlah baris yang menunggu tindakan admin]. Hanya untuk admin dan
+     * super-admin, dan hanya bila sakelar FMS_ENABLED menyala (bawaan mati: tanpa menu, tanpa query). Sama dengan badge
+     * rekonsiliasi, kegagalan membaca (mis. tabel belum ada pada jendela antara kode baru terpasang dan `migrate`) tidak boleh
+     * merusak SETIAP halaman admin hanya karena sebuah angka badge: menu disembunyikan dan angkanya 0.
+     *
+     * @return array{0: bool, 1: int}
+     */
+    private function fms(): array
+    {
+        if (! $this->request->user()?->hasAnyRole(['admin', 'super-admin']) || ! (new FmsKonfigurasi)->diaktifkan()) {
+            return [false, 0];
+        }
+
+        try {
+            return [true, FmsOutbox::query()->perluTindakan()->count()];
+        } catch (Throwable) {
+            return [false, 0];
+        }
     }
 
     /**

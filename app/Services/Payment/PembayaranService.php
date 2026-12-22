@@ -6,6 +6,7 @@ use App\Exceptions\PembayaranDitolak;
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\User;
+use App\Services\Fms\FmsOutboxService;
 use App\Support\AuditLog;
 use App\Support\DashboardMetrics;
 use Closure;
@@ -14,6 +15,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Activitylog\Models\Activity;
 use Throwable;
@@ -133,6 +135,9 @@ class PembayaranService
         'status', 'paid_at', 'lunas_at', 'total_tagihan', 'total_dibayar', 'discount_amount', 'code_usage_counted_at', 'updated_at',
     ];
 
+    /** Memo per instans: apakah kolom id/status transaksi Midtrans (migrasi integrasi FMS) sudah ada di pembayaran_pesanan. */
+    private ?bool $kolomTransaksiAda = null;
+
     public function __construct(private TagihanResolver $resolver) {}
 
     // ------------------------------------------------------------------
@@ -238,6 +243,10 @@ class PembayaranService
      *
      * Mengembalikan baris pembayaran (baris lama bila sudah ada; periksa isVoid() bila baris itu pernah di-void), atau
      * null bila harga 0 sehingga tidak ada nominal untuk dicatat (kasus lama: lunas hanya karena biaya layanan).
+     *
+     * Integrasi FMS: bila fitur menyala (FmsKonfigurasi::aktif()) dan pembayaran layak dilaporkan, SATU baris outbox
+     * (fms_outbox) ditulis di transaksi yang sama dengan baris buku (FmsOutboxService::catatAman). Hanya cabang baris
+     * BARU yang menulisnya; kegagalannya tidak pernah menahan pencatatan uang; tidak ada HTTP atau email di sini.
      */
     public function catatDariMidtrans(PesanProgram $pesanan, object $transaction): ?PembayaranPesanan
     {
@@ -285,7 +294,7 @@ class PembayaranService
                 'midtrans_order_id' => $midtransOrderId !== '' ? $midtransOrderId : null,
                 'dibayar_at' => $dibayarAt,
                 'dicatat_oleh' => null,
-            ]);
+            ] + $this->kolomTransaksiMidtrans($transaction));
 
             $this->terapkanHitungUlang($locked);
 
@@ -294,6 +303,12 @@ class PembayaranService
                 $pembayaran,
                 $this->rincianLog($locked, $pembayaran) + ['status_sebelumnya' => $statusSebelumnya],
             );
+
+            // Outbox integrasi FMS: satu INSERT dalam transaksi yang sama dengan baris buku ini (hanya cabang baris BARU;
+            // cabang idempoten di atas tidak sampai sini). Hook ini tidak pernah menahan atau menggagalkan pencatatan
+            // uang (kegagalannya ditelan dan dipulihkan fms:cocokkan-outbox), dan TIDAK ada HTTP/email di jalur webhook.
+            // Fitur mati secara bawaan: tanpa FMS_ENABLED dan go-live, baris berikut kembali seketika tanpa query.
+            FmsOutboxService::catatAman($locked, $pembayaran, $transaction);
 
             $this->salin($locked, $pesanan);
 
@@ -1306,6 +1321,59 @@ class PembayaranService
         $metode = trim((string) ($transaction->payment_type ?? ''));
 
         return $metode === '' ? null : mb_substr($metode, 0, 30);
+    }
+
+    /**
+     * Id dan status transaksi Midtrans untuk disimpan di buku, HANYA bila kolomnya sudah ada. Kode ini dapat terpasang sebelum
+     * `php artisan migrate` dijalankan (jendela deploy, atau migrasi terlewat): menulis kolom yang belum ada membuat INSERT gagal
+     * dan SETIAP settlement Midtrans berhenti dibukukan (webhook 500), padahal integrasi FMS bawaannya mati dan tidak boleh
+     * menahan uang. Tanpa kolomnya baris tetap dicatat seperti sebelum integrasi ada; id transaksi untuk payload FMS lalu
+     * datang dari objek transaksi yang dibawa hook (FmsPayloadBuilder membacanya bila buku tidak menyimpannya).
+     *
+     * @return array<string, ?string>
+     */
+    private function kolomTransaksiMidtrans(object $transaction): array
+    {
+        $this->kolomTransaksiAda ??= $this->kolomTransaksiTersedia();
+
+        if (! $this->kolomTransaksiAda) {
+            return [];
+        }
+
+        return [
+            'midtrans_transaction_id' => $this->idTransaksiMidtrans($transaction),
+            'midtrans_transaction_status' => $this->statusTransaksiMidtrans($transaction),
+        ];
+    }
+
+    /** Kolom transaksi ada di skema? Pemeriksaan skema yang gagal dianggap "ada" (keadaan normal sesudah migrate): INSERT yang gagal tetap dilaporkan apa adanya. */
+    private function kolomTransaksiTersedia(): bool
+    {
+        try {
+            return Schema::hasColumn('pembayaran_pesanan', 'midtrans_transaction_id')
+                && Schema::hasColumn('pembayaran_pesanan', 'midtrans_transaction_status');
+        } catch (Throwable) {
+            return true;
+        }
+    }
+
+    /**
+     * transaction_id Midtrans, disimpan PERMANEN di buku (kontrak FMS mewajibkan midtrans.transactionId; sebelumnya nilai
+     * ini hanya hidup di objek transaksi). Kosong = NULL. Kolom 100 karakter, sama dengan batas FMS.
+     */
+    private function idTransaksiMidtrans(object $transaction): ?string
+    {
+        $id = trim((string) ($transaction->transaction_id ?? ''));
+
+        return $id === '' ? null : mb_substr($id, 0, 100);
+    }
+
+    /** transaction_status Midtrans saat uang dicatat (settlement atau capture). Kosong = NULL. */
+    private function statusTransaksiMidtrans(object $transaction): ?string
+    {
+        $status = trim((string) ($transaction->transaction_status ?? ''));
+
+        return $status === '' ? null : mb_substr($status, 0, 20);
     }
 
     /**

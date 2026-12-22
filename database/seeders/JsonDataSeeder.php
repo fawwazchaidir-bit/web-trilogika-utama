@@ -64,6 +64,13 @@ class JsonDataSeeder extends Seeder
         // 'model_has_roles',   // dikecualikan - terkait users
         // 'social_accounts',   // dikecualikan - terkait users
         // 'user_data',         // dikecualikan - terkait users
+        // Outbox integrasi FMS (beserta riwayat percobaannya) merujuk pembayaran_pesanan dan pesan_programs, jadi harus dikosongkan
+        // LEBIH DULU dari keduanya: FK dimatikan di bawah, sehingga baris outbox yang tertinggal menempel ke pembayaran BARU yang
+        // kebetulan memakai id sama (pembayaran_pesanan_id UNIQUE). Akibatnya pembayaran baru itu tidak pernah dilaporkan ke FMS
+        // (dianggap "sudah ada") dan payload beku peserta lama dikirim ulang. Tidak perlu diisi ulang: pembayaran hasil backfill
+        // bersumber migrasi, dan data lama tidak pernah dilaporkan ke FMS.
+        'fms_outbox_percobaan',
+        'fms_outbox',
         // Riwayat pembayaran harus ikut dikosongkan: FK dimatikan di bawah, jadi baris yatim yang tertinggal akan
         // menempel ke pesanan BARU yang kebetulan memakai id yang sama. Isi ulang lewat `php artisan pembayaran:backfill`.
         'pembayaran_pesanan',
