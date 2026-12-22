@@ -10,6 +10,8 @@ use App\Support\AuditLog;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use PDOException;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -26,7 +28,9 @@ use Throwable;
  *    ledger tetap tersimpan. Kegagalan biasa (tabel belum ada karena migrasi belum jalan, kolom, kunci unik, galat
  *    program) dilaporkan lalu ditelan; baris yang terlewat dibuat kemudian oleh fms:cocokkan-outbox.
  *  - Satu-satunya yang dilempar ulang: kegagalan yang berarti server sudah membatalkan atau memutus transaksi bisnis
- *    (deadlock, koneksi putus), sama dengan AuditLog::tahanGagal, supaya Laravel membatalkannya dengan bersih.
+ *    (deadlock, koneksi putus), sama dengan AuditLog::tahanGagal, supaya Laravel membatalkannya dengan bersih. Koneksi
+ *    putus saat ROLLBACK TO SAVEPOINT juga terdeteksi (tingkat transaksi turun), dan yang dilempar ulang hanya
+ *    pengecualian driver tanpa SQL dan nilai bind (lihat tanpaDataPribadi).
  *  - Laporan kegagalan HANYA memuat uuid pesanan, id baris buku, kelas galat, dan SQLSTATE. Tidak memuat pesan galat:
  *    pesan QueryException menyertakan nilai bind (payload dengan nama dan email peserta).
  *
@@ -47,6 +51,9 @@ final class FmsOutboxService
      */
     public static function catatAman(PesanProgram $locked, PembayaranPesanan $pembayaran, object $transaksi): ?FmsOutbox
     {
+        // Tingkat transaksi pembungkus (pencatatan buku pembayaran), dicatat tepat sebelum savepoint dibuka. 0 = belum dicatat.
+        $tingkat = 0;
+
         try {
             $service = app(self::class);
 
@@ -55,17 +62,61 @@ final class FmsOutboxService
                 return null;
             }
 
+            $tingkat = DB::transactionLevel();
+
             // Savepoint: kegagalan menulis outbox membatalkan outbox saja, tidak ledger di transaksi terluar.
             return DB::transaction(fn () => $service->buatBaris($locked, $pembayaran, $transaksi));
         } catch (Throwable $e) {
-            if (AuditLog::mematikanTransaksi($e)) {
-                throw $e;
+            if (self::transaksiPembungkusHilang($tingkat) || AuditLog::mematikanTransaksi($e)) {
+                throw self::tanpaDataPribadi($e);
             }
 
             self::laporkanGagal($e, $locked, $pembayaran);
 
             return null;
         }
+    }
+
+    /**
+     * Apakah transaksi yang membungkus hook ini sudah hilang? Koneksi yang putus tepat saat ROLLBACK TO SAVEPOINT membuat
+     * Laravel mereset tingkat transaksi ke 0 (Connection::handleRollBackException), padahal transaksi pembungkus ikut
+     * hilang bersama koneksinya. AuditLog::mematikanTransaksi() mensyaratkan tingkat >= 1, jadi pada keadaan itu galat
+     * keliru dianggap aman ditelan: webhook menjawab 200 "paid" sementara buku tidak tersimpan dan Midtrans tidak
+     * mengulang. Dengan membandingkan tingkat transaksi dengan yang tercatat sebelum savepoint, kehilangan itu terdeteksi
+     * apa pun pesan galatnya. Pada kegagalan biasa tingkat kembali ke nilai semula, jadi tidak ada yang berubah.
+     */
+    private static function transaksiPembungkusHilang(int $tingkat): bool
+    {
+        if ($tingkat < 1) {
+            return false;
+        }
+
+        try {
+            return DB::transactionLevel() < $tingkat;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Pengecualian yang dilempar ulang masuk ke penangan galat Laravel dan ditulis ke storage/logs/laravel.log. Pesan
+     * QueryException dan DeadlockException membawa SQL lengkap berikut nilai bind, padahal INSERT outbox memuat payload
+     * (nama, email, dan telepon peserta). Yang dilempar ulang hanya pengecualian driver (PDOException): pesannya berasal
+     * dari server database ("Deadlock found when trying to get lock", "server has gone away") tanpa nilai bind, dan Laravel
+     * tetap mengenalinya sebagai deadlock atau koneksi putus seperti sebelumnya.
+     */
+    private static function tanpaDataPribadi(Throwable $e): Throwable
+    {
+        for ($x = $e; $x !== null; $x = $x->getPrevious()) {
+            // QueryException dan DeadlockException milik Laravel juga turunan PDOException, tetapi pesannya memuat SQL dan
+            // nilai bind. Yang dicari pengecualian driver aslinya: kelas PDOException itu sendiri.
+            if ($x::class === PDOException::class) {
+                return $x;
+            }
+        }
+
+        // Tidak seharusnya terjadi (QueryException selalu membawa PDOException); jangan sampai pesan aslinya ikut terlempar.
+        return new RuntimeException('FMS: kegagalan database saat menulis outbox ('.$e::class.').');
     }
 
     /**
