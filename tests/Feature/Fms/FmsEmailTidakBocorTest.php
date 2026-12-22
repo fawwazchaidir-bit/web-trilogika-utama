@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\FmsOutbox;
+use App\Services\Fms\FmsAlasan;
 use App\Services\Fms\FmsBackoff;
 use App\Services\Fms\FmsPenanganan;
 use App\Services\Fms\FmsPenangananDitolak;
@@ -223,7 +224,8 @@ it('alur sinkron: semua aksi admin dan pengirim, di jalur sukses dan gagal, tida
     bcMaju(10);
     FX::palsukan([new RuntimeException('Kolom tak terduga berisi '.BC_EMAIL)]);
     bcKirimOutbox();
-    expect(bcSegar($baris)->alasan)->toBe('GALAT_PROGRAM');
+    // Sejak eskalasi galat program (R-8, F-2) galat pertama membawa penanda hitungan beruntun (GALAT_PROGRAM_1), bukan lagi GALAT_PROGRAM polos.
+    expect(bcSegar($baris)->alasan)->toBe(FmsAlasan::galatProgramKe(1));
 
     // 4. Status: FMS menjawab galat berpesan alamat, lalu jaringan putus.
     bcMaju(10);
@@ -386,4 +388,41 @@ it('catatan_penanganan menyimpan alasan ketikan admin apa adanya, sedangkan Acti
 
     expect(bcSegar($baris)->catatan_penanganan)->toBe('Finance mencatat manual atas nama '.BC_EMAIL.'.')
         ->and($log->getExtraProperty('alasan'))->toBe('Finance mencatat manual atas nama r***@contoh-peserta.test.');
+});
+
+it('eskalasi galat program (R-8): tiga galat beruntun pada outbox dan pada email sampai NEEDS_ADMIN tanpa menulis alamat utuh', function () {
+    $outbox = FX::outboxSiap('FULL', ['email' => BC_EMAIL]);
+
+    foreach ([1, 2, 3] as $ke) {
+        FX::palsukan([new RuntimeException('Kolom tak terduga berisi '.BC_EMAIL)]);
+        bcKirimOutbox();
+        bcMaju(10);
+    }
+
+    $akhirOutbox = bcSegar($outbox);
+    expect($akhirOutbox->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN)
+        ->and($akhirOutbox->alasan)->toBe(FmsAlasan::GALAT_PROGRAM);
+
+    $email = FX::outboxTerkirim('FULL', ['email' => BC_EMAIL_BARU]);
+
+    foreach ([1, 2, 3] as $ke) {
+        FX::palsukan([new RuntimeException('Galat tak terduga untuk '.BC_EMAIL_BARU)]);
+        bcKirimEmail();
+        bcMaju(10);
+    }
+
+    $akhirEmail = bcSegar($email);
+    expect($akhirEmail->status_email)->toBe(FmsOutbox::NEEDS_ADMIN)
+        ->and($akhirEmail->email_pesan_terakhir)->toBe(FmsAlasan::PESAN_GALAT_PROGRAM_EMAIL);
+
+    // Tindakan admin sesudah eskalasi (Kirim ulang mereset hitungan) juga tidak boleh membocorkan alamat.
+    bcCoba(fn () => bcLayanan()->kirimUlang(bcSegar($outbox), $this->admin));
+    bcCoba(fn () => bcLayanan()->kirimUlangEmail(bcSegar($email), $this->admin));
+
+    $korpus = bcKorpus($this->log);
+
+    expect(bcTemuan($korpus, bcJarum(BC_EMAIL, BC_EMAIL_BARU)))->toBe([])
+        // Kontrol positif: galat programnya benar-benar tercatat di log (nama kelas saja) dan Kirim ulang tercatat di riwayat.
+        ->and($korpus['laravel.log'])->toContain('galat program')->toContain('runtimeexception')
+        ->and($korpus['fms_outbox_percobaan'])->toContain('"tipe":"ulang"');
 });
