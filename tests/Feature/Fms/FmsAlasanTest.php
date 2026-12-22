@@ -93,6 +93,9 @@ it('teks galat program muat di kolomnya dan tidak memuat pesan galat mentah', fu
     'pesan alasan GALAT_PROGRAM_1' => [fn () => FmsAlasan::pesan('GALAT_PROGRAM_1'), 500],
     'pesan alasan GALAT_PROGRAM_2' => [fn () => FmsAlasan::pesan('GALAT_PROGRAM_2'), 500],
     'pesan alasan akhir GALAT_PROGRAM' => [fn () => FmsAlasan::pesan(FmsAlasan::GALAT_PROGRAM), 500],
+    'pesan email antara ke-1' => [fn () => FmsAlasan::pesanGalatEmailKe(1), 500],
+    'pesan email antara ke-2' => [fn () => FmsAlasan::pesanGalatEmailKe(2), 500],
+    'pesan email akhir' => [fn () => FmsAlasan::PESAN_GALAT_PROGRAM_EMAIL, 500],
     'kode alasan GALAT_PROGRAM_2' => [fn () => FmsAlasan::galatProgramKe(2), 60],
     'kode alasan GALAT_PROGRAM' => [fn () => FmsAlasan::GALAT_PROGRAM, 60],
 ]);
@@ -117,6 +120,28 @@ it('GALAT_PROGRAM_<n> (hitungan galat beruntun di kode alasan): hanya 1 sampai b
         ->and(FmsAlasan::pesan('GALAT_PROGRAM_2'))->toContain('ke-2 dari 3')
         ->and(FmsAlasan::pesan('GALAT_PROGRAM_3'))->toContain('belum dikenal')
         ->and(FmsAlasan::perbaikan('GALAT_PROGRAM_1'))->toBe(FmsAlasan::PERBAIKI_TEKNIS);
+});
+
+it('penanda galat program pada email_pesan_terakhir: hanya awal pesan "GALAT_PROGRAM_<n>: " dengan n 1 sampai batas - 1 yang dihitung', function () {
+    expect(FmsAlasan::hitungGalatEmail(FmsAlasan::pesanGalatEmailKe(1)))->toBe(1)
+        ->and(FmsAlasan::hitungGalatEmail(FmsAlasan::pesanGalatEmailKe(2)))->toBe(2)
+        // di luar rentang dijepit supaya pesan yang tersimpan selalu dapat dibaca kembali
+        ->and(FmsAlasan::hitungGalatEmail(FmsAlasan::pesanGalatEmailKe(0)))->toBe(1)
+        ->and(FmsAlasan::hitungGalatEmail(FmsAlasan::pesanGalatEmailKe(9)))->toBe(2)
+        ->and(FmsAlasan::pesanGalatEmailKe(1))->toStartWith('GALAT_PROGRAM_1: ')->toContain('ke-1 dari 3')
+        ->and(FmsAlasan::pesanGalatEmailKe(2))->toContain('ke-2 dari 3')
+        // teks akhir, batas itu sendiri, pesan lain, penanda di tengah pesan, tanpa spasi, dan kosong bukan hitungan
+        ->and(FmsAlasan::hitungGalatEmail(FmsAlasan::PESAN_GALAT_PROGRAM_EMAIL))->toBe(0)
+        ->and(FmsAlasan::hitungGalatEmail('GALAT_PROGRAM_3: x'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatEmail('GALAT_PROGRAM_0: x'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatEmail('GALAT_PROGRAM_1:x'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatEmail('GALAT_PROGRAM_1'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatEmail('galat_program_1: x'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatEmail(' GALAT_PROGRAM_1: x'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatEmail('Pengiriman email gagal (RuntimeException). GALAT_PROGRAM_2: x'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatEmail('Pengiriman email gagal (RuntimeException).'))->toBe(0)
+        ->and(FmsAlasan::hitungGalatEmail(''))->toBe(0)
+        ->and(FmsAlasan::hitungGalatEmail(null))->toBe(0);
 });
 
 it('alasan HTTP_<kode> menyebut kodenya dan tidak dianggap alasan asing', function () {

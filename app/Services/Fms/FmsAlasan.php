@@ -112,6 +112,12 @@ final class FmsAlasan
     /** Jeda sebelum baris dicoba lagi setelah galat program yang belum mencapai MAKS_GALAT_PROGRAM (menit). */
     public const JEDA_GALAT_PROGRAM_MENIT = 5;
 
+    /**
+     * Teks akhir untuk email peserta yang berhenti karena galat program berulang (status_email NEEDS_ADMIN). Tidak ada kolom
+     * alasan untuk email, jadi teks ini tersimpan di email_pesan_terakhir dan tampil apa adanya di halaman Sinkron FMS.
+     */
+    public const PESAN_GALAT_PROGRAM_EMAIL = 'Terjadi galat program berulang saat mengirim email. Hubungi developer; setelah diperbaiki, gunakan Kirim ulang email.';
+
     public const PERBAIKI_FMS = 'FMS';
 
     public const PERBAIKI_WEB = 'WEB';
@@ -282,6 +288,37 @@ final class FmsAlasan
     public static function hitungGalatProgram(?string $alasan): int
     {
         if ($alasan === null || preg_match('/^GALAT_PROGRAM_([1-9][0-9]?)\z/', $alasan, $cocok) !== 1) {
+            return 0;
+        }
+
+        $n = (int) $cocok[1];
+
+        return $n < self::MAKS_GALAT_PROGRAM ? $n : 0;
+    }
+
+    /**
+     * Pesan email_pesan_terakhir untuk email yang akan dicoba lagi setelah galat program ke-$ke berturut-turut (1 sampai
+     * MAKS_GALAT_PROGRAM - 1). Email tidak punya kolom alasan, jadi hitungan beruntunnya disimpan sebagai penanda
+     * terstruktur di AWAL pesan ("GALAT_PROGRAM_<n>: ...") yang diurai ketat oleh hitungGalatEmail(). Setiap hasil lain yang
+     * ditulis pengirim email (sukses, gangguan sementara, dilewati, perlu tindakan) maupun tombol "Kirim ulang email"
+     * menimpa email_pesan_terakhir, sehingga rangkaian "beruntun" terputus sendiri. Tanpa migrasi; tanpa pesan galat mentah.
+     */
+    public static function pesanGalatEmailKe(int $ke): string
+    {
+        $n = max(1, min($ke, self::MAKS_GALAT_PROGRAM - 1));
+
+        return self::GALAT_PROGRAM.'_'.$n.': Terjadi galat program saat mengirim email (ke-'.$n.' dari '.self::MAKS_GALAT_PROGRAM.' berturut-turut); dicoba lagi otomatis dalam beberapa menit. '
+            .'Bila terjadi '.self::MAKS_GALAT_PROGRAM.' kali berturut-turut, pengiriman email dihentikan dan baris ini masuk Perlu tindakan.';
+    }
+
+    /**
+     * Galat program beruntun yang tercermin pada email_pesan_terakhir: n untuk pesan berawalan "GALAT_PROGRAM_<n>: " (n dari
+     * 1 sampai MAKS_GALAT_PROGRAM - 1), selain itu 0. Hanya awal pesan yang dibaca dan harus persis; teks akhir
+     * (PESAN_GALAT_PROGRAM_EMAIL), pesan lain, dan kosong tidak dihitung.
+     */
+    public static function hitungGalatEmail(?string $pesan): int
+    {
+        if ($pesan === null || preg_match('/^'.self::GALAT_PROGRAM.'_([1-9][0-9]?): /', $pesan, $cocok) !== 1) {
             return 0;
         }
 

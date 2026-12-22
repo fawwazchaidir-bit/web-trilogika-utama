@@ -8,6 +8,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Pemeriksa status (command fms:periksa-status, tiap 30 menit): FMS tidak memanggil balik web. Setelah Finance menekan
@@ -30,6 +31,15 @@ use Illuminate\Support\Facades\Log;
  *
  * Gangguan sistem (401/403/429/503, tiga gagal koneksi beruntun) membuka sakelar sirkuit yang SAMA dengan pengirim;
  * selama terbuka pemeriksa tidak memanggil FMS. 404 INVOICE_NOT_FOUND adalah keadaan normal (belum diproses Finance).
+ *
+ * GALAT PROGRAM TAK TERDUGA pada SATU baris (keputusan pemilik R-8, F-2): sebelumnya pengecualian dari satu baris keluar dari
+ * seluruh putaran, dan karena jadwalnya tidak maju baris itu selalu di depan antrean sehingga baris di belakangnya tidak
+ * pernah diperiksa. Sekarang galat per baris ditangkap: baris itu dijadwalkan ulang seperti pemeriksaan yang belum
+ * menemukan apa-apa (lihat jadwalBerikut) dan putaran LANJUT; setelah FmsAlasan::MAKS_GALAT_PER_PUTARAN galat program
+ * dalam satu putaran, putaran BERHENTI. Tidak ada eskalasi per baris: baris yang diperiksa SUDAH NEEDS_ADMIN (tampil di
+ * "perlu tindakan"), jadi tidak ada keadaan yang lebih tinggi untuk dituju dan tidak ada hitungan beruntun yang perlu
+ * disimpan. Galat INFRASTRUKTUR (database putus, deadlock; FmsGalatInfrastruktur) menghentikan putaran. Log hanya memuat
+ * uuid pesanan dan nama kelas pengecualian (pesannya dapat memuat nilai bind atau data peserta).
  */
 final class FmsPemeriksaStatus
 {
@@ -69,6 +79,8 @@ final class FmsPemeriksaStatus
             ->limit(max(1, $limit))
             ->get();
 
+        $galatProgram = 0;
+
         foreach ($daftar as $baris) {
             if ($this->sirkuit->terbuka()) {
                 $ringkasan->berhenti = FmsRingkasan::BERHENTI_SIRKUIT;
@@ -76,10 +88,77 @@ final class FmsPemeriksaStatus
                 break;
             }
 
-            $this->periksa($baris, $klien, $ringkasan);
+            try {
+                $this->periksa($baris, $klien, $ringkasan);
+            } catch (Throwable $e) {
+                $ringkasan->tambah('galat');
+
+                if (! $this->tanganiGalat($baris, $e)) {
+                    $ringkasan->berhenti = FmsRingkasan::BERHENTI_GALAT;
+                    break;
+                }
+
+                if (++$galatProgram >= FmsAlasan::MAKS_GALAT_PER_PUTARAN) {
+                    $ringkasan->berhenti = FmsRingkasan::BERHENTI_GALAT;
+                    $this->laporkanBatasPutaran($galatProgram);
+                    break;
+                }
+            }
         }
 
         return $ringkasan;
+    }
+
+    /**
+     * Galat tak terduga saat memeriksa satu baris. Mengembalikan true bila putaran boleh lanjut ke baris berikutnya (galat
+     * program: pemeriksaan baris ini sudah dijadwalkan ulang), false bila harus berhenti (galat infrastruktur, atau
+     * penjadwalan ulang itu sendiri gagal sehingga database patut dicurigai). Tidak pernah melempar dan tidak pernah
+     * mencatat pesan pengecualian. Tidak ada klaim atau lease di jalur ini, jadi tidak ada yang perlu dilepas.
+     */
+    private function tanganiGalat(FmsOutbox $baris, Throwable $e): bool
+    {
+        $infrastruktur = FmsGalatInfrastruktur::menghentikanPutaran($e);
+        $lanjut = ! $infrastruktur;
+
+        if ($lanjut) {
+            try {
+                // Seperti "belum tercatat": baris yang bermasalah tidak lagi selalu di depan antrean.
+                $this->penulis->ubahBila($baris->getKey(), ['status_sinkron' => FmsOutbox::NEEDS_ADMIN], [
+                    'next_attempt_at' => $this->jadwalBerikut($baris->created_at),
+                ]);
+            } catch (Throwable) {
+                $lanjut = false;
+            }
+        }
+
+        $pesan = match (true) {
+            $infrastruktur => 'FMS: galat infrastruktur saat memeriksa status satu baris; putaran dihentikan.',
+            ! $lanjut => 'FMS: galat program saat memeriksa status satu baris, dan penjadwalan ulangnya gagal; putaran dihentikan.',
+            default => 'FMS: galat program saat memeriksa status satu baris; pemeriksaan baris itu dijadwalkan ulang dan putaran dilanjutkan.',
+        };
+
+        try {
+            Log::error($pesan, [
+                'order_uuid' => (string) $baris->order_uuid,
+                'exception' => $e::class,
+            ]);
+        } catch (Throwable) {
+            // Tidak ada lagi tempat melapor.
+        }
+
+        return $lanjut;
+    }
+
+    /** Satu peringatan saat putaran dihentikan oleh batas galat program per putaran (tanpa data baris). */
+    private function laporkanBatasPutaran(int $jumlah): void
+    {
+        try {
+            Log::warning('FMS: putaran periksa-status dihentikan karena galat program berulang dalam satu putaran; baris sisanya menunggu putaran berikutnya.', [
+                'galat_program' => $jumlah,
+            ]);
+        } catch (Throwable) {
+            // Tidak ada lagi tempat melapor.
+        }
     }
 
     private function periksa(FmsOutbox $baris, FmsClient $klien, FmsRingkasan $ringkasan): void
