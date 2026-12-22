@@ -7,6 +7,7 @@ use App\Models\FmsOutboxPercobaan;
 use App\Models\PesanProgram;
 use App\Models\User;
 use App\Support\AuditLog;
+use App\Support\EmailSamar;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -25,7 +26,9 @@ use Illuminate\Support\Facades\DB;
  * baru, PENDING) dan pengirim terjadwal yang mengirimnya, sama dengan FmsKirimUlang.
  *
  * Setiap tindakan yang berhasil menulis satu baris Activity Log (event terdaftar di ActivityLogController::EVENTS dan
- * EVENT_LABEL) dan satu baris riwayat percobaan bertipe ULANG, tanpa data pribadi di riwayat.
+ * EVENT_LABEL) dan satu baris riwayat percobaan bertipe ULANG, tanpa data pribadi di riwayat. Satu-satunya data yang
+ * menyerupai alamat email di Activity Log adalah bentuk tersamar (EmailSamar) dari "Perbaiki email peserta" dan dari alasan
+ * yang diketik admin pada "Tandai ditangani manual" (keputusan pemilik R-3).
  */
 final class FmsPenanganan
 {
@@ -273,7 +276,9 @@ final class FmsPenanganan
                 'status_sinkron_sebelumnya' => $kunci->status_sinkron,
                 'status_email_sebelumnya' => $kunci->status_email,
                 'alasan_sistem' => $kunci->alasan,
-                'alasan' => $alasan,
+                // Alasan diketik admin dan bisa memuat email peserta: di Activity Log alamatnya tersamar (R-3). Teks asli
+                // tetap ada di catatan_penanganan pada baris outbox.
+                'alasan' => EmailSamar::samarkanDalamTeks($alasan),
             ], 'admin', $oleh);
 
             return $kunci->getKey();
@@ -288,6 +293,12 @@ final class FmsPenanganan
      * ikut berubah. Email diperiksa dengan aturan yang sama dengan payload FMS (FmsPayloadBuilder::normalkanEmail) dan
      * disimpan dalam bentuk ternormalisasi (huruf kecil). Tidak menjalankan apa pun sesudahnya: admin lalu memilih
      * "Bangun ulang & kirim" (sinkron macet karena email) atau "Kirim ulang email" (email macet).
+     *
+     * Activity Log TIDAK menyimpan alamat utuh (keputusan pemilik R-3): email_lama dan email_baru dicatat tersamar lewat
+     * EmailSamar (huruf pertama, tiga bintang, domain; alamat yang tidak sah menjadi "-"). `email_diubah` menegaskan bahwa
+     * nilainya memang berganti, karena dua alamat berbeda bisa tersamar menjadi bentuk yang sama. Alamat
+     * utuh hanya ada di pesan_programs.email (yang memang datanya) dan di payload beku outbox yang dipangkas `fms:prune`;
+     * tidak ada di riwayat percobaan, pesan sukses, pesan penolakan, maupun laravel.log.
      *
      * @throws FmsPenangananDitolak
      */
@@ -327,8 +338,11 @@ final class FmsPenanganan
             AuditLog::record(self::EVENT_EMAIL_PESERTA_DIPERBAIKI, $pesanan, [
                 'order_uuid' => (string) $pesanan->uuid,
                 'outbox_id' => $baris->getKey(),
-                'email_lama' => $lama,
-                'email_baru' => $email,
+                'email_lama' => EmailSamar::samarkan($lama),
+                'email_baru' => EmailSamar::samarkan($email),
+                // Selalu true: alamat yang sama persis sudah ditolak di atas. Bendera ini ada karena bentuk tersamar tidak
+                // dapat dipakai untuk membuktikan perubahan (b***@contoh.com bisa berubah menjadi b***@contoh.com).
+                'email_diubah' => true,
             ], 'admin', $oleh);
 
             return $pesanan;
