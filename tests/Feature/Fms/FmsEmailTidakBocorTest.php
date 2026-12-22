@@ -5,6 +5,7 @@ use App\Services\Fms\FmsAlasan;
 use App\Services\Fms\FmsBackoff;
 use App\Services\Fms\FmsPenanganan;
 use App\Services\Fms\FmsPenangananDitolak;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -497,4 +498,124 @@ it('isi email baru (F-3): invoice DP dengan tombol WhatsApp dan kwitansi tidak m
         ->and($adaWa)->toBeGreaterThan(0)
         ->and(implode(' ', $badan))->toContain('sisa pembayaran')->toContain('langkah berikutnya')
         ->and(bcTemuan(bcKorpus($this->log), bcJarum(BC_EMAIL, BC_EMAIL_BARU)))->toBe([]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Penulisan database gagal pada aksi admin. QueryException (deadlock, lock wait timeout, koneksi putus) membawa SQL beserta NILAI BIND
+// terisi di pesannya, dan penangan galat Laravel menulis pesan itu ke laravel.log: alamat baru, atau seluruh payload (nama, email,
+// telepon) bila yang gagal penulisan payload. Aksi admin harus melempar ulang pengecualian tanpa SQL dan nilai bind.
+// ---------------------------------------------------------------------------------------------------------------------
+
+const BC_NAMA = 'Zaki Rahasia Pelanggan';
+
+const BC_TELEPON = '081299887766';
+
+/** Pasang kegagalan database pada pernyataan SQL yang cocok $pola, seperti deadlock sungguhan: QueryException bermuatan SQL dan nilai bind. */
+function bcGagalkanSql(string $pola): void
+{
+    DB::beforeExecuting(function (string $sql, array $bind, $koneksi) use ($pola) {
+        if (preg_match($pola, $sql) !== 1) {
+            return;
+        }
+
+        $driver = new PDOException('SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction');
+        $driver->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock; try restarting transaction'];
+
+        throw new QueryException($koneksi->getName(), $sql, $bind, $driver);
+    });
+}
+
+/** Jejak yang tidak boleh ada di laravel.log: alamat, nama, telepon, dan pesan QueryException ("(Connection: ..., SQL: update ...)" dengan nilai bind). */
+function bcJejakBocorDb(string $teksLog): array
+{
+    return array_values(array_filter(
+        [BC_EMAIL, BC_EMAIL_BARU, BC_NAMA, BC_TELEPON, 'update "', 'update `', '(connection: ', ', sql: '],
+        fn (string $jarum) => str_contains($teksLog, mb_strtolower($jarum)),
+    ));
+}
+
+/** Baris outbox NEEDS_ADMIN untuk pesanan peserta ber-nama dan ber-telepon unik. */
+function bcBarisMacet(): FmsOutbox
+{
+    $baris = FX::outboxSiap('FULL', ['email' => BC_EMAIL, 'nama' => BC_NAMA, 'no_hp' => BC_TELEPON]);
+    FX::palsukan([bcGalatFms(409, 'CONFLICT', 'BOOKS_CLOSED')]);
+    bcKirimOutbox();
+    expect(bcSegar($baris)->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN);
+
+    return bcSegar($baris);
+}
+
+it('UPDATE pesan_programs gagal pada "Perbaiki email peserta": laravel.log tidak memuat alamat baru, SQL, atau nilai bind', function () {
+    $baris = bcBarisMacet();
+    bcGagalkanSql('/^update\s+[`"]pesan_programs[`"]/i');
+
+    $this->actingAs($this->superAdmin)->post(route('admin.fms.perbaiki-email', $baris), ['email' => BC_EMAIL_BARU, 'kembali' => 'detail', '_baris' => $baris->id])
+        ->assertStatus(500);
+
+    $teksLog = mb_strtolower(bcTeksLog($this->log));
+
+    expect(bcJejakBocorDb($teksLog))->toBe([])
+        // Kontrol positif: galatnya tetap dilaporkan (jenis dan SQLSTATE saja), dan tidak ada yang tertulis setengah jalan.
+        ->and($teksLog)->toContain('penulisan database gagal pada aksi admin')->toContain('sqlstate 40001')
+        ->and(DB::table('pesan_programs')->where('id', $baris->pesan_program_id)->value('email'))->toBe(BC_EMAIL)
+        ->and(Activity::query()->where('event', FmsPenanganan::EVENT_EMAIL_PESERTA_DIPERBAIKI)->count())->toBe(0);
+});
+
+it('UPDATE payload gagal pada "Bangun ulang & kirim": laravel.log tidak memuat payload (nama, email, telepon) maupun SQL dan nilai bind', function () {
+    $baris = bcBarisMacet();
+    bcGagalkanSql('/^update\s+[`"]fms_outbox[`"]\s+set\s.*[`"]payload[`"]/is');
+
+    $this->actingAs($this->superAdmin)->post(route('admin.fms.bangun-ulang', $baris), ['kembali' => 'detail', '_baris' => $baris->id])
+        ->assertStatus(500);
+
+    $teksLog = mb_strtolower(bcTeksLog($this->log));
+
+    expect(bcJejakBocorDb($teksLog))->toBe([])
+        ->and($teksLog)->toContain('penulisan database gagal pada aksi admin')
+        ->and(bcSegar($baris)->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN)
+        ->and(bcSegar($baris)->resend_seq)->toBe($baris->resend_seq);
+});
+
+it('UPDATE payload gagal pada "Kirim ulang": laravel.log tidak memuat payload maupun SQL dan nilai bind', function () {
+    $baris = bcBarisMacet();
+    bcGagalkanSql('/^update\s+[`"]fms_outbox[`"]\s+set\s.*[`"]payload[`"]/is');
+
+    $this->actingAs($this->admin)->post(route('admin.fms.kirim-ulang', $baris), ['kembali' => 'detail', '_baris' => $baris->id])
+        ->assertStatus(500);
+
+    $teksLog = mb_strtolower(bcTeksLog($this->log));
+
+    expect(bcJejakBocorDb($teksLog))->toBe([])
+        ->and($teksLog)->toContain('penulisan database gagal pada aksi admin');
+});
+
+it('UPDATE catatan_penanganan gagal pada "Tandai ditangani manual": laravel.log tidak memuat alasan ketikan admin yang berisi email', function () {
+    $baris = bcBarisMacet();
+    bcGagalkanSql('/^update\s+[`"]fms_outbox[`"]\s+set\s.*[`"]catatan_penanganan[`"]/is');
+
+    $this->actingAs($this->superAdmin)->post(route('admin.fms.selesai', $baris), ['alasan' => 'Finance mencatat manual atas nama '.BC_EMAIL, 'kembali' => 'detail', '_baris' => $baris->id])
+        ->assertStatus(500);
+
+    $teksLog = mb_strtolower(bcTeksLog($this->log));
+
+    expect(bcJejakBocorDb($teksLog))->toBe([])
+        ->and($teksLog)->toContain('penulisan database gagal pada aksi admin')
+        ->and(bcSegar($baris)->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN);
+});
+
+it('kegagalan database pada aksi admin tetap dilempar sebagai galat (bukan ditelan), tanpa pengecualian sebelumnya yang membawa SQL', function () {
+    $baris = bcBarisMacet();
+    bcGagalkanSql('/^update\s+[`"]pesan_programs[`"]/i');
+
+    try {
+        bcLayanan()->perbaikiEmail($baris, $this->superAdmin, BC_EMAIL_BARU);
+        $dilempar = null;
+    } catch (Throwable $e) {
+        $dilempar = $e;
+    }
+
+    expect($dilempar)->toBeInstanceOf(RuntimeException::class)
+        ->and($dilempar->getPrevious())->toBeNull()
+        ->and($dilempar->getMessage())->not->toContain(BC_EMAIL_BARU)->not->toContain('update')
+        ->and($dilempar->getMessage())->toContain('QueryException')->toContain('SQLSTATE 40001');
 });

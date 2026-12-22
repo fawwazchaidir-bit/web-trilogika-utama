@@ -8,8 +8,11 @@ use App\Models\PesanProgram;
 use App\Models\User;
 use App\Support\AuditLog;
 use App\Support\EmailSamar;
+use Closure;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 /**
  * Tindakan manusia (admin web) pada baris sinkron FMS: dipanggil controller tipis dari tombol di panel detail pesanan dan di
@@ -228,7 +231,7 @@ final class FmsPenanganan
             throw new FmsPenangananDitolak('Alasan maksimal '.self::MAKS_ALASAN.' karakter.', 'alasan');
         }
 
-        $hasil = DB::transaction(function () use ($baris, $oleh, $alasan) {
+        $hasil = self::tanpaSqlDanBind(fn () => DB::transaction(function () use ($baris, $oleh, $alasan) {
             $kunci = FmsOutbox::query()->whereKey($baris->getKey())->lockForUpdate()->first();
 
             if ($kunci === null) {
@@ -282,7 +285,7 @@ final class FmsPenanganan
             ], 'admin', $oleh);
 
             return $kunci->getKey();
-        });
+        }));
 
         return FmsOutbox::query()->findOrFail($hasil);
     }
@@ -298,7 +301,10 @@ final class FmsPenanganan
      * EmailSamar (huruf pertama, tiga bintang, domain; alamat yang tidak sah menjadi "-"). `email_diubah` menegaskan bahwa
      * nilainya memang berganti, karena dua alamat berbeda bisa tersamar menjadi bentuk yang sama. Alamat
      * utuh hanya ada di pesan_programs.email (yang memang datanya) dan di payload beku outbox yang dipangkas `fms:prune`;
-     * tidak ada di riwayat percobaan, pesan sukses, pesan penolakan, maupun laravel.log.
+     * tidak ada di riwayat percobaan, pesan sukses, pesan penolakan, maupun laravel.log. Itu berlaku juga bila penulisannya GAGAL
+     * (deadlock, lock wait timeout, koneksi putus): pesan QueryException membawa SQL dengan nilai bind terisi, jadi galatnya
+     * dilempar ulang tanpa SQL dan nilai bind (lihat tanpaSqlDanBind; juga untuk payload di Kirim ulang dan Bangun ulang, dan
+     * untuk alasan ketikan admin di Tandai ditangani manual).
      *
      * @throws FmsPenangananDitolak
      */
@@ -314,7 +320,7 @@ final class FmsPenanganan
             throw new FmsPenangananDitolak('Email tidak sah. Tulis alamat email lengkap (mis. nama@contoh.com), maksimal '.FmsPayloadBuilder::MAKS_EMAIL.' karakter.', 'email');
         }
 
-        return DB::transaction(function () use ($baris, $oleh, $email) {
+        return self::tanpaSqlDanBind(fn () => DB::transaction(function () use ($baris, $oleh, $email) {
             $pesanan = PesanProgram::withTrashed()->whereKey($baris->pesan_program_id)->lockForUpdate()->first();
 
             if ($pesanan === null) {
@@ -346,7 +352,7 @@ final class FmsPenanganan
             ], 'admin', $oleh);
 
             return $pesanan;
-        });
+        }));
     }
 
     /**
@@ -375,7 +381,7 @@ final class FmsPenanganan
         $alasanSebelumnya = $baris->alasan;
 
         try {
-            $hasil = $this->kirimUlang->kirimUlang($baris, $oleh, $bangunUlang);
+            $hasil = self::tanpaSqlDanBind(fn () => $this->kirimUlang->kirimUlang($baris, $oleh, $bangunUlang));
         } catch (FmsKirimUlangDitolak $e) {
             throw new FmsPenangananDitolak($e->getMessage());
         }
@@ -391,5 +397,32 @@ final class FmsPenanganan
         ], 'admin', $oleh);
 
         return $hasil;
+    }
+
+    /**
+     * Jalankan penulisan database aksi admin yang memuat data pribadi: alamat email baru ("Perbaiki email peserta"), payload beku
+     * (nama, email, telepon peserta; "Kirim ulang" dan "Bangun ulang & kirim"), dan alasan ketikan admin ("Tandai ditangani
+     * manual", yang bisa memuat email). Pesan QueryException (deadlock, lock wait timeout, koneksi putus) membawa SQL lengkap
+     * berikut NILAI BIND terisi, dan penangan galat Laravel menulisnya ke storage/logs/laravel.log. Karena itu yang dilempar ulang
+     * adalah galat baru yang hanya memuat jenis pengecualian dan SQLSTATE, tanpa pengecualian sebelumnya (jejaknya ikut
+     * mencetak pesan aslinya). Transaksi sudah dibatalkan saat galat ini sampai, dan jalur galatnya tetap sama (HTTP 500 lewat
+     * penangan Laravel); galat bisnis (FmsPenangananDitolak) tidak tersentuh.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $tulis
+     * @return T
+     */
+    private static function tanpaSqlDanBind(Closure $tulis): mixed
+    {
+        try {
+            return $tulis();
+        } catch (QueryException $e) {
+            $sqlState = is_array($e->errorInfo) && is_string($e->errorInfo[0] ?? null) && preg_match('/^[0-9A-Z]{5}$/', $e->errorInfo[0]) === 1
+                ? ', SQLSTATE '.$e->errorInfo[0]
+                : '';
+
+            throw new RuntimeException('FMS: penulisan database gagal pada aksi admin ('.class_basename($e).$sqlState.').');
+        }
     }
 }
