@@ -84,7 +84,7 @@ it('mati secara bawaan: .env.example memuat FMS_ENABLED=false dan semua kredensi
         ->and($env['FMS_GO_LIVE_DATE'])->toBe('')
         ->and($env['FMS_RETRY_HARI'])->toBe('7')
         ->and($env['FMS_PERCOBAAN_RETENSI_HARI'])->toBe('90')
-        // Keputusan pemilik D8 (22 Des 2026): payload dikosongkan 90 hari setelah status akhir (bukan 365 hari sejak dibuat).
+        // Keputusan pemilik D8 (22 Des 2026): retensi payload 90 hari (bukan 365 hari).
         ->and($env['FMS_PAYLOAD_RETENSI_HARI'])->toBe('90');
 });
 

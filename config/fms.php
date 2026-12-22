@@ -36,11 +36,11 @@
 |                    (batas = tanggal mulai - N hari, WIB). Bawaan 7. Nilai kosong, bukan angka, negatif, atau di atas 60
 |                    dibaca sebagai 7 (FmsKonfigurasi::emailPelunasanHari); salah ketik tidak boleh menggagalkan email.
 | - percobaan_retensi_hari : riwayat percobaan dihapus setelah sekian hari sejak dicatat (bawaan 90).
-| - payload_retensi_hari   : payload beku (nama, email, telepon peserta) dikosongkan sekian hari SETELAH baris mencapai status
-|                            akhir (SENT, DISMISSED, IGNORED), bukan sejak dibuat. Bawaan 90, sama dengan LMS (keputusan pemilik
-|                            D8, 22 Des 2026). Baris yang belum selesai (PENDING, SENDING, FAILED_RETRYABLE, NEEDS_ADMIN) tidak
-|                            pernah dipangkas, berumur berapa pun. Metadata (status, nomor dokumen, payload_sha256, waktu)
-|                            tetap permanen; hanya isi payload yang dikosongkan. Penanda waktunya dijelaskan di FmsPemangkas.
+| - payload_retensi_hari   : payload beku (nama, email, telepon peserta) dikosongkan sekian hari SEJAK DIBUAT pada baris berstatus
+|                            akhir (SENT, DISMISSED, IGNORED). Bawaan 90, sama dengan LMS (keputusan pemilik D8, 22 Des 2026).
+|                            Baris yang belum selesai (PENDING, SENDING, FAILED_RETRYABLE, NEEDS_ADMIN) tidak pernah dipangkas,
+|                            berumur berapa pun. Metadata (status, nomor dokumen, payload_sha256, waktu) tetap permanen; hanya
+|                            isi payload yang dikosongkan. Jamnya created_at (lihat FmsPemangkas).
 */
 
 return [
