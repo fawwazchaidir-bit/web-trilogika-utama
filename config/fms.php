@@ -1,5 +1,7 @@
 <?php
 
+use App\Services\Fms\FmsKonfigurasi;
+
 /*
 |--------------------------------------------------------------------------
 | Integrasi FMS (sistem keuangan): pembayaran peserta -> invoice otomatis
@@ -29,10 +31,22 @@
 | - batch          : jumlah maksimum baris outbox yang dikirim per putaran command.
 | - anggaran_detik : batas waktu satu putaran command, supaya schedule:run tidak tertahan tugas lain.
 | - retry_hari     : lama retry otomatis (hari) sejak baris dibuat; selaras retensi kunci idempotensi FMS (7 hari).
-| - email_enabled  : sakelar pengiriman email invoice/kwitansi ke peserta (bawaan false: templat email harus
-|                    disetujui pemilik sebelum dinyalakan).
+| - email_enabled  : sakelar pengiriman email invoice/kwitansi ke peserta (bawaan false sampai uji staging lulus;
+|                    templat email sudah disetujui pemilik pada 22 Des 2026, D3/D7).
 | - email_batch    : jumlah maksimum email per putaran command.
-| - percobaan_retensi_hari / payload_retensi_hari : retensi riwayat percobaan dan payload beku (data pribadi peserta).
+| - email_pelunasan_hari : selisih hari antara batas pelunasan di email invoice DP dan tanggal mulai jadwal kelas
+|                    (batas = tanggal mulai - N hari, WIB). Bawaan 7. Hanya bilangan bulat 0 sampai 60 yang dipakai; nilai
+|                    kosong, bukan angka, pecahan ("3.5"), notasi ilmiah ("1e1"), negatif, atau di atas 60 dibaca sebagai 7
+|                    tanpa pembulatan (FmsKonfigurasi::pelunasanHariDari); salah ketik tidak boleh menggagalkan email.
+| - percobaan_retensi_hari : riwayat percobaan dihapus setelah sekian hari sejak dicatat (bawaan 90). Hanya bilangan bulat >= 1
+|                            yang dipakai; nilai kosong, 0, negatif, atau bukan angka dibaca 90, BUKAN 1 hari
+|                            (FmsKonfigurasi::retensiHariDari): penghapusan oleh fms:prune tidak dapat dipulihkan.
+| - payload_retensi_hari   : payload beku (nama, email, telepon peserta) dikosongkan sekian hari SEJAK DIBUAT pada baris berstatus
+|                            akhir (SENT, DISMISSED, IGNORED). Bawaan 90, sama dengan LMS (keputusan pemilik D8, 22 Des 2026).
+|                            Baris yang belum selesai (PENDING, SENDING, FAILED_RETRYABLE, NEEDS_ADMIN) tidak pernah dipangkas,
+|                            berumur berapa pun. Metadata (status, nomor dokumen, payload_sha256, waktu) tetap permanen; hanya
+|                            isi payload yang dikosongkan. Jamnya created_at (lihat FmsPemangkas). Aturan nilai sama dengan
+|                            percobaan_retensi_hari.
 */
 
 return [
@@ -63,8 +77,10 @@ return [
 
     'email_batch' => (int) env('FMS_EMAIL_BATCH', 10),
 
-    'percobaan_retensi_hari' => (int) env('FMS_PERCOBAAN_RETENSI_HARI', 90),
+    'email_pelunasan_hari' => FmsKonfigurasi::pelunasanHariDari(env('FMS_EMAIL_PELUNASAN_HARI', 7)),
 
-    'payload_retensi_hari' => (int) env('FMS_PAYLOAD_RETENSI_HARI', 365),
+    'percobaan_retensi_hari' => FmsKonfigurasi::retensiHariDari(env('FMS_PERCOBAAN_RETENSI_HARI', 90)),
+
+    'payload_retensi_hari' => FmsKonfigurasi::retensiHariDari(env('FMS_PAYLOAD_RETENSI_HARI', 90)),
 
 ];

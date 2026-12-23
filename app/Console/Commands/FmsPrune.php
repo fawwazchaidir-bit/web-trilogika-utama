@@ -7,7 +7,8 @@ use Illuminate\Console\Command;
 
 /**
  * Retensi data integrasi FMS: riwayat percobaan lebih tua dari 90 hari dihapus dan payload beku (data pribadi peserta)
- * lebih tua dari 365 hari dikosongkan (lihat FmsPemangkas). Dijadwalkan harian. Berjalan juga saat fitur FMS mati.
+ * dikosongkan 90 hari sejak dibuat pada baris berstatus akhir (SENT, DISMISSED, IGNORED); baris yang belum selesai tidak pernah
+ * dipangkas (lihat FmsPemangkas). Dijadwalkan harian. Berjalan juga saat fitur FMS mati.
  */
 class FmsPrune extends Command
 {
