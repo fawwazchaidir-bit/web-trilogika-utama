@@ -54,7 +54,7 @@ cd ~/public_html && php artisan down && git pull --ff-only && composer install -
 
 ## 15 Des 2026 · `1660e69` lalu `dd449f0` · PR #56 sampai #65
 
-**Isi:** PR #56 sampai #64 (#55 sudah live sebelumnya; LMS T-2..T-5, LMS T-2..T-5, Pendaftar Manual, tombol ON/OFF Surat, audit pesanan lunas lama, urutan draft sertifikat/surat, dashboard jadwal minggu ini, dan lainnya), lalu #65 (Debugbar tidak didaftarkan eksplisit).
+**Isi:** PR #56 sampai #64 (#55 sudah live sebelumnya; LMS T-2..T-5, Pendaftar Manual, tombol ON/OFF Surat, audit pesanan lunas lama, urutan draft sertifikat/surat, dashboard jadwal minggu ini, dan lainnya), lalu #65 (Debugbar tidak didaftarkan eksplisit).
 
 **Perubahan cara deploy:**
 - Sebelumnya git server terhubung ke repo mantan developer (`susant096/trilogikaedutama.id`) dan kode disalin manual. Remote diganti ke `fawwazchaidir-bit/web-trilogika-utama` memakai deploy key baca-saja `~/.ssh/trilogika_deploy` (alias SSH `github-trilogika`).
