@@ -129,13 +129,209 @@ Satu hal **tidak boleh ditetapkan developer**: perlakuan pesanan web antara 1 Ja
 
 ## 3. Urutan deploy dan go-live (langkah demi langkah)
 
+### A-0. Pra-deploy kode dengan fitur mati: hosting, `.env`, dan cron (dikerjakan SEBELUM langkah A.1)
+
+Berlaku sebagai prosedur baku untuk setiap deploy ke lingkungan baru (hosting pengganti, staging, pemulihan dari cadangan) dan untuk deploy berikutnya di produksi. Produksi sudah melewati deploy ini sekali: PR #66 dan #68 dipasang 24 Des 2026 sekitar 05:30 WIB (`6bf53d9`, fitur mati). Keadaan nyatanya dibaca dari `docs/LOG-DEPLOY-PRODUKSI.md`, bukan dari asumsi audit 23 Des (audit ditulis sebelum deploy itu); karena itu tiap butir di bawah memuat prosedur baku **dan** langkah "verifikasi sesudah kejadian" untuk deploy 24 Des. Butir yang tidak tercatat di log deploy ditandai **belum terverifikasi di produksi** atau **tidak tercatat di log**, dan tidak ditulis seolah-olah sudah aman.
+
+**Koreksi versi PHP.** PHP CLI produksi adalah **8.2.37** (pemeriksaan D15, 23 Des 2026; dipakai cron lewat `/usr/local/bin/ea-php82`). Versi PHP yang melayani **web** (bukan CLI) belum dicatat. "PHP 8.1" di dokumen ini hanya batas minimal kompatibilitas kode (bagian 2 dan 11), bukan versi produksi.
+
+#### A-0.1 Pemeriksaan hosting (D15) sebelum `migrate`
+
+**Mengapa.** Migrasi `2026_12_20_100100_create_fms_outbox_tables` membuat indeks unik `fms_outbox.event_id` (`varchar(200)`, utf8mb4 = 800 byte). Batas panjang kunci indeks 3072 byte hanya berlaku pada format baris **DYNAMIC** (MySQL >= 5.7.7, MariaDB >= 10.2). Pada **COMPACT** batasnya 767 byte dan `migrate` gagal dengan galat 1709 ("Index column size too large") atau 1071 ("Specified key was too long"), terbukti di PR #66. Reproduksi ulang 24 Des 2026 di MariaDB 10.11.14 lokal: dengan `innodb_default_row_format` = `compact`, `CREATE TABLE` berindeks unik `varchar(200)` utf8mb4 menjawab `ERROR 1709`; dengan `dynamic` berhasil. Bila gagal tidak ada data yang berubah (tabel belum terbentuk), tetapi deploy berhenti di tengah, jadi periksa **sebelum** `migrate`.
+
+**Kueri pemeriksaan (hanya baca; jalankan di phpMyAdmin atau klien `mysql` dengan akun aplikasi; tidak mengubah apa pun):**
+
+```sql
+SELECT VERSION() AS versi_server;
+
+SHOW VARIABLES LIKE 'innodb_default_row_format';
+
+SELECT TABLE_NAME, ENGINE, ROW_FORMAT, TABLE_ROWS
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE()
+  AND TABLE_NAME IN ('fms_outbox', 'fms_outbox_percobaan', 'pesan_programs', 'pembayaran_pesanan', 'users', 'activity_log')
+ORDER BY TABLE_NAME;
+```
+
+| Hasil | Lulus bila | Bila tidak lulus |
+|---|---|---|
+| `versi_server` | MySQL >= 5.7.7, atau MariaDB >= 10.2 (contoh produksi: MariaDB 10.11.20) | Jangan `migrate`; minta hosting menaikkan versi |
+| `innodb_default_row_format` | `dynamic` (baris kosong berarti server lama tanpa variabel itu: anggap tidak lulus sampai dibuktikan lain) | Jangan `migrate`; tanyakan hosting (jangan mengubah format tabel lama sendiri) |
+| `ENGINE` tabel induk | `pesan_programs`, `pembayaran_pesanan`, dan `users` berstatus `InnoDB` (kunci asing migrasi) | Jangan `migrate`; laporkan |
+| `ROW_FORMAT` tabel lama | Informasi saja, dicatat. Hanya tabel baru `fms_outbox` dan `fms_outbox_percobaan` yang membuat indeks 800 byte, dan format tabel baru ditentukan variabel di atas | Catat |
+| `ROW_FORMAT` `fms_outbox` dan `fms_outbox_percobaan` (kueri ketiga, **sesudah** `migrate`) | `Dynamic` | Laporkan ke developer |
+
+Administrator mencatat hasilnya di entri deploy `docs/LOG-DEPLOY-PRODUKSI.md`. Kueri ini divalidasi pada MariaDB 10.11.14 lokal (DB sementara, sudah dihapus) setelah `php artisan migrate`, juga dengan `sql_mode` ketat (`ONLY_FULL_GROUP_BY`, `STRICT_ALL_TABLES`).
+
+**Keadaan produksi (log deploy).** Sudah tercatat: PHP CLI 8.2.37, MariaDB **10.11.20**, `innodb_default_row_format` = **dynamic** (pemeriksaan 23 Des 2026), dan migrasi `create_fms_outbox_tables` berhasil (62 ms) pada deploy 24 Des. **Tidak tercatat di log:** hasil kueri `ROW_FORMAT` untuk `fms_outbox` sesudah migrasi (migrasi tanpa galat berarti syaratnya terpenuhi); jalankan kueri ketiga sekali lagi untuk mencatatnya.
+
+#### A-0.2 `.env` produksi: `FMS_PAYLOAD_RETENSI_HARI` harus 90 (atau barisnya dihapus)
+
+**Mengapa.** `.env.example` PR #66 sempat berisi `FMS_PAYLOAD_RETENSI_HARI=365`. `.env` yang pernah disalin dari versi itu **menimpa** bawaan kode (90, `config/fms.php`) dan keputusan D8 (90 hari). `.env.example` sekarang berisi 90 (diperiksa 24 Des 2026), tetapi `.env` produksi tidak ikut berubah dengan sendirinya.
+
+```bash
+cd ~/public_html
+grep -n '^FMS_PAYLOAD_RETENSI_HARI' .env            # hanya satu baris ini; jangan membuka isi .env yang lain
+php artisan config:show fms.payload_retensi_hari    # HARUS menjawab 90
+```
+
+Lulus bila `config:show` menjawab **90** (baris `.env` bernilai 90, atau barisnya tidak ada). Bila menjawab 365 atau angka lain: ubah baris menjadi `FMS_PAYLOAD_RETENSI_HARI=90` (atau hapus barisnya), jalankan `php artisan config:cache`, lalu ulangi `config:show`. Selama konfigurasi masih ter-cache, nilai baru di `.env` belum terbaca. Efek bila 365 dibiarkan: payload beku (nama, email, telepon peserta) bertahan lebih lama dari keputusan D8; belum ada dampak nyata selama fitur mati karena `fms_outbox` kosong, tetapi harus benar sebelum go-live.
+
+**Keadaan produksi.** Log deploy 24 Des **tidak mencatat** nilai `FMS_PAYLOAD_RETENSI_HARI` di `.env` produksi: **belum terverifikasi di produksi**. Lakukan dua perintah di atas sekarang dan catat jawabannya di `docs/LOG-DEPLOY-PRODUKSI.md`.
+
+#### A-0.3 Pertama kali cron berjalan di produksi (F-1): `payments:sync-pending`
+
+`proc_open` mati untuk PHP CLI di hosting, jadi sebelum 24 Des 2026 **tidak ada** command terjadwal web utama yang pernah berjalan (cron web utama belum terpasang; log deploy). Command lama `payments:sync-pending` (jaring pengaman webhook Midtrans) berjalan **untuk pertama kalinya** lewat `schedule:run`, dan perilakunya berikut sudah diverifikasi dari kode:
+
+| Hal | Nilai | Sumber |
+|---|---|---|
+| Jadwal | Tiap 10 menit (menit 0, 10, 20, dan seterusnya), `withoutOverlapping(30)`, tanpa argumen | `app/Console/Kernel.php` |
+| Jendela | Pesanan yang **dibuat** dalam `midtrans.reconcile_lookback_hours` jam terakhir. Bawaan **72**; dapat diganti lewat `MIDTRANS_RECONCILE_LOOKBACK_HOURS` di `.env` (`.env.example` memuat 72). Nilai `.env` produksi tidak tercatat di log: belum terverifikasi | `config/midtrans.php`, `app/Console/Commands/SyncPendingPayments.php` |
+| Batas | `--limit=200` pesanan per eksekusi; yang paling lama belum disinkronkan didahulukan, sisanya diambil putaran 10 menit berikutnya | `SyncPendingPayments` |
+| Seleksi | Status `process_full` atau `process_dp`, `order_id` terisi, bukan `free` atau `manual`, belum punya baris buku Midtrans, belum dihapus-lunak | `SyncPendingPayments`, `MidtransPaymentService::PENDING_STATUSES` |
+| Mode uji | **Tidak ada `--dry-run`.** Opsinya hanya `--hours` dan `--limit`, dan keduanya tetap menulis | `SyncPendingPayments::$signature` |
+| Efek per pesanan | Menanyakan status ke API Midtrans lalu `MidtransPaymentService::apply`: selalu menulis `payment_synced_at` (serta `midtrans_status` dan `payment_type` bila Midtrans menjawab transaksinya). `settlement`, atau `capture` dengan `fraud_status` accept (atau kunci `fraud_status` tidak ada, bagian 7), membuat **baris pembayaran di buku**, mengubah status pesanan menjadi **lunas** (`paid_full` atau `paid_dp`), dan menghitung kuota kode promo atau referral. `deny`, `cancel`, `expire`, atau `failure` mengubah status pesanan menjadi **`canceled`**. Pesanan yang uangnya sudah dibukukan tidak berubah. Dengan `FMS_ENABLED=false` tidak ada baris outbox | `MidtransPaymentService::apply`, `markPaid`, `markFailed`; `PesanProgramObserver::saved` |
+| Jejak | Log Aktivitas: `pembayaran_dicatat` (lunas) dan `updated` pada pesanan (status), dengan **IP dan user agent kosong** karena dijalankan dari konsol. `laravel.log` **tidak** memuat ringkasan "Dicek: N pesanan" (keluaran command tidak dicatat), dan baris "Midtrans notification diproses" hanya milik webhook | `App\Support\AuditLog::ip()`, `App\Support\JadwalCron`, `MidtransNotificationController` |
+
+Catatan: efek di atas hanya yang terbaca di `MidtransPaymentService` dan `PembayaranService`; efek lain di luar kedua berkas itu tidak ditelusuri.
+
+**Prosedur baku** (saat pertama kali memasang cron di lingkungan mana pun):
+
+1. **(a) Catat jumlah pesanan yang menunggu dalam jendela SEBELUM cron dipasang.** Jalankan kueri berikut (hanya baca; seleksinya sama dengan command), simpan angka dan daftar `order_id` di catatan deploy:
+
+   ```sql
+   SET @jendela_jam = 72;                                          -- samakan dengan MIDTRANS_RECONCILE_LOOKBACK_HOURS bila diubah di .env
+   SET @sekarang_wib = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR);  -- Laravel menyimpan waktu dalam WIB, bukan zona sesi database
+
+   SELECT COALESCE(p.status, '(semua)')        AS status,
+          COUNT(*)                             AS jumlah,
+          MIN(p.created_at)                    AS pesanan_terlama,
+          MAX(p.created_at)                    AS pesanan_terbaru,
+          SUM(p.payment_synced_at IS NULL)     AS belum_pernah_disinkronkan
+   FROM pesan_programs p
+   WHERE p.deleted_at IS NULL
+     AND p.status IN ('process_full', 'process_dp')
+     AND p.order_id IS NOT NULL
+     AND (p.payment_type IS NULL OR p.payment_type NOT IN ('free', 'manual'))
+     AND p.created_at >= DATE_SUB(@sekarang_wib, INTERVAL @jendela_jam HOUR)
+     AND NOT EXISTS (SELECT 1 FROM pembayaran_pesanan b WHERE b.pesan_program_id = p.id AND b.sumber = 'midtrans')
+   GROUP BY p.status WITH ROLLUP;
+
+   -- Daftar rinci untuk dicocokkan dengan dasbor Midtrans (tanpa nama atau email peserta).
+   SELECT p.id AS pesanan_id, p.order_id, p.status, p.created_at, p.payment_synced_at, p.harga, p.admin_fee
+   FROM pesan_programs p
+   WHERE p.deleted_at IS NULL
+     AND p.status IN ('process_full', 'process_dp')
+     AND p.order_id IS NOT NULL
+     AND (p.payment_type IS NULL OR p.payment_type NOT IN ('free', 'manual'))
+     AND p.created_at >= DATE_SUB(@sekarang_wib, INTERVAL @jendela_jam HOUR)
+     AND NOT EXISTS (SELECT 1 FROM pembayaran_pesanan b WHERE b.pesan_program_id = p.id AND b.sumber = 'midtrans')
+   ORDER BY p.payment_synced_at IS NOT NULL, p.payment_synced_at, p.created_at;
+   ```
+
+   Kueri ini divalidasi di MariaDB 10.11.14 lokal terhadap `SyncPendingPayments` yang sebenarnya (data uji lewat kode asli, `fetchStatus` dipalsukan): daftar kueri sama persis dengan pesanan yang ditanyakan command (6 dari 13 pesanan uji; pesanan gratis, manual, di luar jendela, terhapus-lunak, tanpa `order_id`, dan yang sudah punya baris buku Midtrans tidak ikut).
+2. **(b) Pasang cron di jam sepi**, bukan saat penjualan puncak atau segera sesudah promosi atau pengumuman kelas. Putaran pertama dapat memproses sampai 200 pesanan sekaligus; bila lebih banyak, sisanya diselesaikan putaran 10 menit berikutnya (yang paling lama belum disinkronkan lebih dulu).
+3. **(c) Sesudah putaran pertama** (menit kelipatan 10 berikutnya, tambah satu menit): jalankan `php artisan app:cek-jadwal` (`payments:sync-pending berjalan X menit lalu` dengan X <= 10), lalu baca `storage/logs/laravel-*.log` untuk baris: `Midtrans sync gagal menghubungi API` (jaringan atau kunci server Midtrans), `Midtrans: nominal pembayaran tidak sesuai tagihan`, `Midtrans: uang masuk tidak bisa dibukukan otomatis, perlu ditinjau admin`, dan `Perintah terjadwal`. `app:cek-jadwal` hanya membuktikan command **berhasil berjalan**, bukan apa yang diubahnya, dan log tidak merangkum hasilnya; karena itu langkah (d) wajib.
+4. **(d) Bandingkan dengan dasbor Midtrans.** Jalankan kueri di bawah (atur `@mulai` ke waktu cron dipasang, WIB) dan cocokkan dengan dasbor Midtrans (Transactions, rentang tanggal jendela):
+   - Tiap baris **(d1)** harus punya transaksi `settlement` atau `capture` (fraud status `accept`) di dasbor dengan nominal dan waktu yang sama; tiap baris **(d2)** harus berstatus `expire`, `cancel`, `deny`, atau `failure` di dasbor.
+   - Hitung transaksi lunas di dasbor untuk pesanan dalam jendela, bandingkan dengan jumlah pesanan lunas di web ditambah (d1). Selisihnya harus dapat dijelaskan; **(d3)** menunjuk pesanan yang di Midtrans sudah lunas tetapi di web belum tercatat (selisih nominal atau perlu ditinjau).
+   - Bila ada selisih yang tidak terjelaskan, beri tanda komentar pada baris crontab `schedule:run` web utama (cron antrean LMS tidak diubah) dan selidiki dulu. **Perintah ini tidak punya `--dry-run`, jadi langkah (a) dan (d) adalah satu-satunya pengaman.**
+
+   ```sql
+   SET @mulai = '2026-12-24 05:30:00';   -- WIB; untuk deploy lain, isi waktu cron dipasang
+
+   -- (d1) Pembayaran Midtrans yang dicatat dari KONSOL (bukan permintaan web) sejak @mulai.
+   SELECT a.created_at AS dicatat_at,
+          p.id AS pesanan_id, p.order_id, p.status AS status_sekarang,
+          b.id AS pembayaran_id, b.jenis, b.nominal, b.admin_fee, b.metode,
+          b.midtrans_transaction_id, b.dibayar_at,
+          TIMESTAMPDIFF(MINUTE, b.dibayar_at, a.created_at) AS menit_sejak_dibayar
+   FROM activity_log a
+   JOIN pembayaran_pesanan b ON b.id = a.subject_id
+   JOIN pesan_programs p ON p.id = b.pesan_program_id
+   WHERE a.event = 'pembayaran_dicatat'
+     AND a.subject_type LIKE '%PembayaranPesanan'
+     AND a.ip_address IS NULL
+     AND a.causer_id IS NULL
+     AND b.sumber = 'midtrans'
+     AND a.created_at >= @mulai
+   ORDER BY a.created_at;
+
+   -- (d2) Pesanan yang menjadi `canceled` dari KONSOL sejak @mulai (Midtrans menjawab deny, cancel, expire, atau failure).
+   SELECT a.created_at AS diubah_at,
+          p.id AS pesanan_id, p.order_id, p.status AS status_sekarang, p.midtrans_status, p.created_at AS pesanan_dibuat
+   FROM activity_log a
+   JOIN pesan_programs p ON p.id = a.subject_id
+   WHERE a.log_name = 'data'
+     AND a.event = 'updated'
+     AND a.subject_type LIKE '%PesanProgram'
+     AND a.ip_address IS NULL
+     AND a.causer_id IS NULL
+     AND a.created_at >= @mulai
+     AND JSON_UNQUOTE(JSON_EXTRACT(a.properties, '$.attributes.status')) = 'canceled'
+   ORDER BY a.created_at;
+
+   -- (d3) Midtrans menjawab LUNAS (settlement atau capture) tetapi pesanan di web masih menunggu.
+   SELECT p.id AS pesanan_id, p.order_id, p.status, p.midtrans_status, p.payment_synced_at, p.harga, p.admin_fee,
+          (p.harga + COALESCE(p.admin_fee, 0)) AS tagihan_midtrans_menurut_web
+   FROM pesan_programs p
+   WHERE p.deleted_at IS NULL
+     AND p.status IN ('process_full', 'process_dp')
+     AND p.midtrans_status IN ('settlement', 'capture')
+   ORDER BY p.payment_synced_at;
+   ```
+
+   **Batas kueri ini (jujur).** Penanda "dari konsol" adalah `activity_log.ip_address IS NULL` dan `causer_id IS NULL`: `AuditLog::ip()` mengembalikan null untuk proses konsol (bukan permintaan web), sedangkan webhook dan halaman sukses selalu membawa IP. Itu **indikator kuat, bukan bukti**: command artisan lain yang dijalankan lewat SSH (mis. admin menjalankan `payments:sync-pending` sendiri) juga tampil sama, dan penanda ini mensyaratkan `APP_ENV` bukan `testing` (di produksi `production`, benar). Tidak ada kolom di buku yang menyimpan jalur pencatatan. Divalidasi di MariaDB 10.11.14 lokal dengan data uji lewat kode asli: 3 pembayaran lewat cron (1 DP, 1 penuh, 1 kartu `capture` tanpa kunci `fraud_status`) muncul di (d1) dan 2 pembayaran lewat konteks HTTP tidak muncul; 1 pesanan kedaluwarsa muncul di (d2); 1 pesanan selisih nominal muncul di (d3).
+
+**Verifikasi sesudah kejadian: deploy 24 Des 2026 (PR #66 dan #68).** Cron web utama dipasang sekitar 05:30 WIB; `app:cek-jadwal` pukul 05:41 WIB menunjukkan mode `in-process` dan `payments:sync-pending` berhasil terakhir 05:40:04 WIB (log deploy). Putaran pertama bisa saja 05:30 atau 05:40; log tidak mencatatnya.
+
+| Langkah | Tercatat di log deploy? | Tindakan |
+|---|---|---|
+| (a) Jumlah pesanan menunggu sebelum cron dipasang | **Tidak tercatat di log: lakukan sekarang secara retrospektif.** Potret status pesanan pada saat itu tidak tersimpan (Log Aktivitas hanya mencatat perubahan status), jadi yang mungkin hanya perkiraan batas atas (kueri di bawah) ditambah (d1), (d2), dan pesanan yang masih menunggu | Jalankan kueri batas atas di bawah dan kueri (a) di atas, catat hasilnya |
+| (b) Jam sepi | Cron dipasang sekitar 05:30 WIB (dini hari). Tingkat penjualan saat itu tidak tercatat | Catat bila Administrator tahu |
+| (c) `app:cek-jadwal` dan `laravel.log` sesudah putaran pertama | `app:cek-jadwal` dibaca 05:41 WIB (hasil di atas). **Pembacaan `laravel.log` tidak tercatat.** Cek ulang sesudah 02:40 WIB masih terbuka (tindak lanjut di log) | Baca `laravel.log` 24 Des dengan pola di langkah (c). Log harian hanya disimpan 14 hari (bagian 8), sekitar sampai 7 Jan 2027 |
+| (d) Banding dengan dasbor Midtrans | **Tidak tercatat di log: lakukan sekarang secara retrospektif** | Jalankan (d1), (d2), (d3) dengan `@mulai = '2026-12-24 05:30:00'` dan cocokkan dengan dasbor. Catat juga bila hasilnya nol baris |
+
+```sql
+-- (a, retrospektif) BATAS ATAS jumlah pesanan yang berada dalam jendela pada putaran pertama (24 Des 2026).
+-- Bukan hitungan sebenarnya: pesanan yang sudah dibatalkan webhook atau kedaluwarsa sebelum putaran itu ikut terhitung.
+SET @putaran_pertama = '2026-12-24 05:30:00';   -- WIB; putaran 05:40 memakai jendela 10 menit lebih lebar
+SET @jendela_jam = 72;
+
+SELECT COUNT(*) AS batas_atas_pesanan_dalam_jendela
+FROM pesan_programs p
+WHERE p.deleted_at IS NULL
+  AND p.order_id IS NOT NULL
+  AND (p.payment_type IS NULL OR p.payment_type NOT IN ('free', 'manual'))
+  AND p.created_at >= DATE_SUB(@putaran_pertama, INTERVAL @jendela_jam HOUR)
+  AND p.created_at <= @putaran_pertama
+  AND NOT EXISTS (SELECT 1 FROM pembayaran_pesanan b
+                  WHERE b.pesan_program_id = p.id AND b.sumber = 'midtrans' AND b.created_at < @putaran_pertama);
+```
+
+Dokumen ini **tidak menyatakan bahwa putaran pertama 24 Des aman**: hasilnya belum ada di repositori. Jalankan langkah-langkah retrospektif di atas dan catat hasilnya (termasuk "nol baris") di `docs/LOG-DEPLOY-PRODUKSI.md`.
+
+#### A-0.4 Cron wajib, mode dalam-proses, dan cara deploy
+
+- **Baris crontab baku** (tiap menit, bukan 5 atau 15 menit): `* * * * * cd ~/public_html && php artisan schedule:run >> /dev/null 2>&1`.
+- **Baris crontab produksi nyata** (log deploy 24 Des 2026; cron LMS tidak diubah). Jalur absolut dan biner PHP eksplisit dipakai supaya yang menjalankan cron pasti PHP 8.2 yang diperiksa, bukan `php` bawaan PATH cron:
+
+  ```
+  * * * * * cd /home/trij1168/public_html && /usr/local/bin/ea-php82 artisan schedule:run >> /dev/null 2>&1
+  ```
+
+- **Semua command terjadwal berjalan berurutan dalam satu proses** `schedule:run` (mode `in-process`, karena `proc_open` mati untuk PHP CLI). **Galat fatal PHP** (kehabisan memori, `exit()`) di satu command mematikan seluruh putaran menit itu, dan kunci `withoutOverlapping` milik command yang mati tertahan sampai kedaluwarsa (10 sampai 30 menit). Pemulihan: perbaiki penyebabnya, lalu `php artisan schedule:clear-cache` (rincian di "Catatan `proc_open` (F-1)" di bawah).
+- **Deploy standar memakai `composer install --no-dev --optimize-autoloader --no-scripts` lalu `php artisan package:discover --ansi`**, karena `proc_open` dimatikan untuk PHP CLI di hosting ini sehingga skrip Composer (termasuk `package:discover` otomatis) gagal; terbukti pada deploy 15 Des 2026 (web sempat 503). Perintah deploy lengkap ada di `docs/LOG-DEPLOY-PRODUKSI.md`. Langkah A.3 dan butir 1 "Deploy FMS lanjutan" di bawah mengikuti ini.
+
 ### A. Pasang kode dengan fitur mati (aman, bisa kapan saja)
+
+Selesaikan **A-0** (pemeriksaan hosting D15, `.env`, dan rencana cron pertama) lebih dulu: `migrate` tidak boleh dijalankan sebelum A-0.1 lulus.
 
 1. **Backup database.**
 2. **`php artisan migrate --force` SEBELUM kode baru aktif** (urutan wajib repositori ini: hook menulis ke tabel baru; lihat juga README "Checklist rilis"). Dua migrasi aditif dan idempoten (melewati tabel/kolom yang sudah ada):
    `2026_12_20_100000_add_midtrans_transaksi_to_pembayaran_pesanan_table` dan `2026_12_20_100100_create_fms_outbox_tables`.
    Bila kode terlanjur aktif sebelum `migrate`, uang tetap aman (bagian 7, "Jendela sebelum migrate"), tetapi jalankan `migrate` segera.
-3. `composer install --no-dev --optimize-autoloader`, lalu bersihkan cache karena ada rute dan view baru: `php artisan config:clear && php artisan route:clear && php artisan view:clear`, lalu `config:cache`, `route:cache`, `view:cache`.
+3. `composer install --no-dev --optimize-autoloader --no-scripts`, lalu `php artisan package:discover --ansi` (`proc_open` mati untuk PHP CLI: skrip Composer gagal, A-0.4), lalu bersihkan cache karena ada rute dan view baru: `php artisan config:clear && php artisan route:clear && php artisan view:clear`, lalu `config:cache`, `route:cache`, `view:cache`.
 4. Cocokkan `.env` dengan `.env.example`: blok `FMS_*` baru. **Biarkan** `FMS_ENABLED=false`, `FMS_EMAIL_ENABLED=false`, `FMS_GO_LIVE_DATE` kosong. Nilai retensi dan batas pelunasan email: `FMS_PAYLOAD_RETENSI_HARI=90` dan `FMS_EMAIL_PELUNASAN_HARI=7` (bagian Deploy FMS lanjutan butir 4; blok `FMS_*` dari `.env.example` PR #66 berisi 365).
 5. **Verifikasi fitur mati:** buka daftar pendaftar, detail pesanan, dan sidebar sebagai admin dan super-admin (tidak boleh ada kolom, filter, menu, atau panel FMS); lakukan satu pembayaran uji kecil dan pastikan `SELECT COUNT(*) FROM fms_outbox` tetap **0** dan pembayaran tercatat seperti biasa. `php artisan schedule:list` menampilkan lima tugas FMS walau sakelar mati (daftar itu hanya menunjukkan jadwal; sakelar diperiksa saat tugas jatuh tempo, dan dengan bawaan hanya `fms:prune` yang benar-benar berjalan).
 
@@ -162,12 +358,12 @@ Satu hal **tidak boleh ditetapkan developer**: perlakuan pesanan web antara 1 Ja
 
 PR lanjutan (spesifikasi `docs/TUGAS-DEVELOPER-FMS-LANJUTAN.md`) dipasang **sebelum** uji staging dan go-live (syarat #104, #122, #132), dan sesudah kode PR #66 (bagian 3, langkah A) terpasang. Keadaan produksi: PR #66 dan #68 sudah terpasang bersamaan pada 24 Des 2026 dengan fitur mati (`docs/LOG-DEPLOY-PRODUKSI.md`). Selama seluruh bagian ini `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`. Isinya: jadwal cron tanpa `proc_open` (F-1), eskalasi galat program (F-2), isi email invoice DP dan kwitansi (F-3), email tersamar di Log Aktivitas (F-4), retensi payload 90 hari (F-5), dan tes konfigurasi yang tahan isi `.env` (F-6, hanya tes).
 
-1. **Deploy standar, tanpa migrasi.** Ikuti README "Checklist rilis": backup database, `git pull`, `composer install --no-dev --optimize-autoloader`, cocokkan `.env` dengan `.env.example`, `php artisan migrate --force`, lalu `php artisan view:clear` (ada view email baru) dan `config:cache`, `route:cache`, `view:cache`. PR ini **tidak menambah migrasi**: `migrate` harus menjawab "Nothing to migrate". F-2 tidak butuh kolom baru karena hitungan galat beruntun disimpan di kolom `alasan` (sinkron) dan di awal `email_pesan_terakhir` (email) yang sudah ada.
+1. **Deploy standar, tanpa migrasi.** Ikuti README "Checklist rilis": backup database, `git pull`, `composer install --no-dev --optimize-autoloader --no-scripts` dan `php artisan package:discover --ansi` (A-0.4), cocokkan `.env` dengan `.env.example`, `php artisan migrate --force`, lalu `php artisan view:clear` (ada view email baru) dan `config:cache`, `route:cache`, `view:cache`. PR ini **tidak menambah migrasi**: `migrate` harus menjawab "Nothing to migrate". F-2 tidak butuh kolom baru karena hitungan galat beruntun disimpan di kolom `alasan` (sinkron) dan di awal `email_pesan_terakhir` (email) yang sudah ada.
 2. **Cek crontab.** `crontab -l` harus memuat `schedule:run` tiap menit:
    ```
    * * * * * cd ~/public_html && php artisan schedule:run >> /dev/null 2>&1
    ```
-   Path aplikasi dan biner PHP boleh disesuaikan seperti di README bagian Cron (mis. `/usr/local/bin/php`); pakai PHP yang sama dengan yang dipakai cron, versi 8.1 atau lebih baru.
+   Path aplikasi dan biner PHP boleh disesuaikan seperti di README bagian Cron (mis. `/usr/local/bin/php`); pakai PHP yang sama dengan yang dipakai cron, versi 8.1 atau lebih baru. Baris produksi nyata (jalur absolut dan `/usr/local/bin/ea-php82`) ada di A-0.4.
 3. **Tunggu 15 menit, lalu `php artisan app:cek-jadwal`.** **Lulus** bila baris terakhirnya berbunyi `payments:sync-pending berjalan X menit lalu.` dengan X tidak lebih dari 10 (command itu dijadwalkan tiap 10 menit, pada menit 0, 10, 20, dan seterusnya, jadi setelah 15 menit pasti sudah ada satu putaran).
 4. **Tambahkan ke `.env` produksi** `FMS_EMAIL_PELUNASAN_HARI=7` dan `FMS_PAYLOAD_RETENSI_HARI=90`, lalu `php artisan config:cache`. **Perhatikan:** `.env` yang disalin dari `.env.example` PR #66 berisi `FMS_PAYLOAD_RETENSI_HARI=365`; nilai itu menimpa bawaan kode (90) dan **harus diubah** menjadi 90 (atau barisnya dihapus). Verifikasi nilai efektif sesudah `config:cache`: `php artisan config:show fms.payload_retensi_hari` harus menjawab 90 dan `php artisan config:show fms.email_pelunasan_hari` harus menjawab 7 (perintah ini hanya menampilkan satu kunci, tidak membuka rahasia FMS). `FMS_EMAIL_PELUNASAN_HARI` hanya menerima bilangan bulat 0 sampai 60 (batas pelunasan di email invoice DP = tanggal mulai jadwal dikurangi sekian hari, WIB); nilai kosong, bukan angka, pecahan (`3.5` tidak dibulatkan menjadi 3), notasi ilmiah (`1e1`), negatif, atau di atas 60 dibaca 7 tanpa galat. `FMS_PAYLOAD_RETENSI_HARI` dan `FMS_PERCOBAAN_RETENSI_HARI` hanya menerima bilangan bulat 1 ke atas: baris yang dikosongkan, `0`, negatif, atau bukan angka dibaca 90 (bukan 1 hari, karena penghapusan `fms:prune` tidak dapat dipulihkan).
 5. **`FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`** sampai uji staging lulus dan syarat go-live terpenuhi (bagian 3, langkah D).
@@ -211,7 +407,7 @@ Baris `proc_open` dan `mode jadwal` mencerminkan PHP yang menjalankan perintah i
 
 ### Efek yang diharapkan sesudah deploy
 
-Bila sebelumnya `proc_open` mati menahan semuanya (sesuai temuan 15 Des), command terjadwal lama ikut **benar-benar berjalan untuk pertama kalinya**: `payments:sync-pending` (jaring pengaman webhook Midtrans, tiap 10 menit), `audit:prune-auth --days=180` dan `activitylog:clean --days=365 --force` (menghapus log lama; putaran pertama bisa menghapus banyak baris sekaligus, jadi pastikan backup butir 1), `auth:clear-resets invites` (token undangan kedaluwarsa), dan `fms:prune` (retensi FMS). Command FMS lain tetap tidak berjalan selama `FMS_ENABLED=false`.
+Bila sebelumnya `proc_open` mati menahan semuanya (sesuai temuan 15 Des; di produksi inilah yang terjadi pada deploy 24 Des 2026, lihat A-0.3 untuk prosedur dan verifikasi sesudah kejadiannya), command terjadwal lama ikut **benar-benar berjalan untuk pertama kalinya**: `payments:sync-pending` (jaring pengaman webhook Midtrans, tiap 10 menit), `audit:prune-auth --days=180` dan `activitylog:clean --days=365 --force` (menghapus log lama; putaran pertama bisa menghapus banyak baris sekaligus, jadi pastikan backup butir 1), `auth:clear-resets invites` (token undangan kedaluwarsa), dan `fms:prune` (retensi FMS). Command FMS lain tetap tidak berjalan selama `FMS_ENABLED=false`.
 
 ---
 
