@@ -79,17 +79,33 @@ Lihat bagian 8 (SOP) dan bagian 11.
 
 Rujukan: kontrak §11. Centang semua sebelum `FMS_ENABLED=true` di web. Beberapa butir **tidak dapat diperbaiki setelah invoice pertama terbit**.
 
+### Gerbang go-live (syarat, bukan tanggal; #104, #122, #132)
+
+Go-live web hanya boleh dijadwalkan bila SEMUA gerbang berikut terpenuhi. Rincian tiap gerbang ada di daftar bagian 1 dan 2 di bawah; urutan di sini bukan urutan kerja.
+
+- [ ] **Tutup buku akrual Januari 2027 selesai dan PR #6 FMS terpasang di produksi** (#104, #122, #132). Perkiraan awal Maret 2027 hanya perkiraan, bukan janji.
+- [ ] **PR #7 FMS sudah di-merge dan di-deploy ke produksi lebih dulu**, dan **UAT integrasi web di staging FMS lulus** (#140).
+- [ ] **Bukti webhook server Midtrans di staging**, disaksikan Administrator (#105; prosedur di bagian 4).
+- [ ] **Profil pajak FMS non-PKP** (#110) dan **saklar status PKP** (#129) diperiksa.
+- [ ] **Akun penampung "Midtrans (dalam penyelesaian)" ada** (#108), dengan tanggal saldo awal >= 1 Jan 2027 (#104).
+- [ ] **Pencocokan settlement Midtrans harian berjalan dan penanggungnya ditunjuk** (#113: Alfina Nur Atika, cadangan Elva Aditya), **tinjauan mingguan** oleh Finance Manager berjalan, dan **kotak Pengecualian integrasi bersih** (#107).
+- [ ] **Kredensial HMAC web dibuat di FMS** (scope `participant-payments:write`; scope baca untuk pemeriksa status dan PDF, lihat butir "Kredensial dibuat" di bawah), dan **akun penerima = akun penampung** di atas.
+
+Satu hal **tidak boleh ditetapkan developer**: perlakuan pesanan web antara 1 Jan 2027 dan tanggal go-live (otomatis atau manual). Status: **menunggu keputusan pemilik (lihat usulan K2)**. Sampai dijawab, tidak ada nilai `--sejak` yang ditulis atau dipakai.
+
+### Daftar rinci sisi FMS dan Finance
+
 - [ ] **Server FMS:** `INTEGRATION_MASTER_KEY` terpasang; `TRUST_PROXY` benar bila FMS di belakang proxy (IP allowlist membaca IP klien dari proxy; salah = `FORBIDDEN_IP` atau semua permintaan dianggap satu IP); jam server FMS akurat (NTP).
-- [ ] **Akun penerima Midtrans [resmi #108, #104]:** akun bagan akun aset "Midtrans (dalam penyelesaian)" (tidak dapat dipilih pada pencatatan kas manual), lalu akun kas/bank dengan **saldo awal 0** dan **tanggal saldo awal SEBELUM tanggal go-live** (ketat; bukan di periode yang sudah ditutup). Menurut #104 tanggal saldo awal akun **>= 1 Jan 2027**, di luar pembekuan 23 Des 2026 sampai 5 Jan 2027 (menggantikan usulan lama "dibuat sebelum Desember 2026 ditutup"). Menurut #108 pembayaran web **wajib** masuk akun penampung ini (FMS menolak rekening bank biasa sebagai akun penerima; penolakan itu paket R7-C4 di sisi FMS); pencairan ke BCA dicatat Finance sebagai Transfer.
-- [ ] **Profil pajak FMS non-PKP [resmi #110]:** Pajak > Ubah profil pajak, kotak "Perusahaan adalah Pengusaha Kena Pajak (PKP)" **tidak dicentang**. Bila dicentang, setiap pesanan web baru ditolak `TAX_PROFILE_MISMATCH` dan menumpuk di Pengecualian FMS (pengaturan ini tidak tampil di checklist kesiapan FMS; periksa manual).
+- [ ] **Akun penerima Midtrans [resmi #108, #104]:** akun bagan akun aset "Midtrans (dalam penyelesaian)" (tidak dapat dipilih pada pencatatan kas manual), lalu akun kas/bank dengan **saldo awal 0** dan **tanggal saldo awal SEBELUM tanggal go-live** (ketat; bukan di periode yang sudah ditutup). Menurut #104 tanggal saldo awal akun **>= 1 Jan 2027**, di luar pembekuan 23 Des 2026 sampai 5 Jan 2027. Menurut #108 pembayaran web **wajib** masuk akun penampung ini (FMS menolak rekening bank biasa sebagai akun penerima; penolakan itu paket R7-C4 di sisi FMS); pencairan ke BCA dicatat Finance sebagai Transfer.
+- [ ] **Profil pajak FMS non-PKP [resmi #110] dan saklar status PKP [#129]:** Pajak > Ubah profil pajak, kotak "Perusahaan adalah Pengusaha Kena Pajak (PKP)" **tidak dicentang**; saklar status PKP (#129) diperiksa bersamaan. Bila dicentang, setiap pesanan web baru ditolak `TAX_PROFILE_MISMATCH` dan menumpuk di Pengecualian FMS (pengaturan ini tidak tampil di checklist kesiapan FMS; periksa manual).
 - [ ] **Pencocokan harian pembayaran web dengan laporan settlement Midtrans berjalan [resmi #113, #107]:** pelaksana Alfina Nur Atika, cadangan Elva Aditya (#117). **Prasyarat go-live; belum ada di FMS pada kontrak v1.2** (paket R7-C2). Tanpa ini integrasi tidak go-live.
 - [ ] **Syarat #107 lainnya:** Finance Manager meninjau daftar invoice otomatis **mingguan**, dan kotak **Pengecualian integrasi bersih** sebelum tutup buku; peninjau harian kotak Pengecualian: Alfina Nur Atika, cadangan Elva Aditya (#117). Bila salah satu syarat belum berjalan, integrasi tidak go-live.
-- [ ] **Waktu go-live [resmi #104]:** tutup buku akrual **Januari 2027 selesai** dan **PR #6 terpasang di produksi** (paling cepat Februari 2027). Sebelum itu `FMS_ENABLED=false` dan `FMS_GO_LIVE_DATE` kosong.
-- [ ] *Catatan sisi web (K-U1/Paket 0-B, belum bernomor):* dokumen sebelumnya menulis tanggal saldo awal akun Midtrans paling lambat 2026-12-31. Itu **bertentangan dengan #104** (>= 1 Jan 2027, di luar pembekuan) dan tidak dipakai sampai CEO merekonsiliasi (lihat banner di atas).
+- [ ] **Waktu go-live [resmi #104, #122, #132]:** tutup buku akrual **Januari 2027 selesai** dan **PR #6 FMS terpasang di produksi**; syarat, bukan tanggal (perkiraan awal Maret 2027, bukan janji). Sebelum itu `FMS_ENABLED=false` dan `FMS_GO_LIVE_DATE` kosong.
+- [ ] **PR #7 FMS di-merge dan di-deploy ke produksi lebih dulu; UAT integrasi web di staging FMS lulus [#140].** Uji end-to-end memakai bagian 4.
 - [ ] **Penomoran invoice dikonfirmasi** oleh Administrator (kalau tidak, setiap event ditolak `NUMBERING_NOT_CONFIRMED`).
 - [ ] **Logo, cap, dan tanda tangan tersimpan SEBELUM invoice otomatis pertama** (Pengaturan > Perusahaan & dokumen). Gambar dan teks ini diambil sebagai **snapshot saat invoice terbit** dan invoice yang sudah terbit **tidak dapat diperbaiki**: invoice otomatis pertama tanpa cap atau tanda tangan akan selamanya tanpa keduanya. Periksa PDF contoh dulu. Pastikan juga rekening bank default yang aktif sudah benar (tercetak di blok "Transfer Via").
 - [ ] **Kredensial dibuat** (Pengaturan > Integrasi): scope `participant-payments:write` **dan** `participant-payments:read`, **IP allowlist = IP keluar server web** (bagian 2, butir IP), akun penerima = akun Midtrans di atas, **tanggal go-live**. Salin **Key ID** (`fmsk_` + 20 heksa) dan **Rahasia** (tampil sekali; simpan di pengelola rahasia, jangan di chat atau repositori).
-- [ ] **Buku belum ditutup** untuk tanggal go-live (2027-02-01) dan sesudahnya. Tutup buku Januari 2027 paling cepat 20 Februari 2027 (K-U3, pengecualian satu kali); buku Februari 2027 tidak ditutup sebelum kotak masuk Pengecualian bersih.
+- [ ] **Buku belum ditutup** untuk tanggal go-live dan sesudahnya. Buku bulan go-live tidak ditutup sebelum kotak masuk Pengecualian bersih (#107).
 - [ ] **Finance dan Administrator tahu menangani Pengecualian integrasi** ("Proses ulang") dan sudah membaca bagian 9.
 
 ---
@@ -97,7 +113,7 @@ Rujukan: kontrak §11. Centang semua sebelum `FMS_ENABLED=true` di web. Beberapa
 ## 2. Prasyarat sisi web
 
 - [ ] **Backup database** sebelum `migrate`. Akun database aplikasi punya hak `CREATE`, `ALTER`, `REFERENCES` (tabel baru dan kunci asing ke `pesan_programs`, `pembayaran_pesanan`, `users`).
-- [ ] **Versi PHP >= 8.1** dan versi MySQL/MariaDB diketahui (pertanyaan D15, bagian 13). Tidak ada paket Composer baru.
+- [ ] **Versi PHP >= 8.1** dan versi MySQL/MariaDB diketahui: PHP CLI 8.2.37 dan MariaDB 10.11.20 (D15 terjawab 23 Des 2026, bagian 13); versi PHP untuk web (bukan CLI) belum dicatat. Tidak ada paket Composer baru.
 - [ ] **Cron `schedule:run` tiap menit** benar-benar berjalan (bukan 5 atau 15 menit); bila tidak, invoice dan email terlambat sebanding. Cron yang berjalan tetapi `proc_open` mati untuk PHP CLI tidak menjalankan satu command pun sebelum F-1; sesudah F-1 command berjalan di dalam proses. Buktikan dengan `php artisan app:cek-jadwal` (bagian Deploy FMS lanjutan butir 3), jangan menganggap "cron ada" sama dengan "cron bekerja".
 - [ ] **IP keluar server web** diketahui dan tetap (shared hosting sering memakai IP keluar yang berbeda dari IP masuk). Cara memastikan: dari server, `curl -s https://api.ipify.org` atau tanyakan hosting. Daftarkan IP ini di allowlist kredensial FMS. Bila di belakang Cloudflare atau proxy, `TRUSTED_PROXIES` mengatur IP pengunjung, **bukan** IP keluar.
 - [ ] **Jam server web sinkron NTP** (FMS menolak selisih jam lebih dari 5 menit dan `paidAt` lebih dari 5 menit di depan).
@@ -105,7 +121,7 @@ Rujukan: kontrak §11. Centang semua sebelum `FMS_ENABLED=true` di web. Beberapa
 - [ ] **SMTP produksi** benar (`MAIL_MAILER`, `MAIL_HOST`, `MAIL_FROM_ADDRESS`), SPF, DKIM, dan DMARC domain pengirim beres. `MAIL_MAILER` produksi **bukan `log`**: mailer `log` menulis seluruh email, termasuk alamat tujuan dan lampiran PDF, ke `laravel.log` (batas di luar kode FMS yang tidak bisa dijaga tes; `.env.example` sudah `smtp`).
 - [ ] **Isi email terisi di produksi** (bagian 6): `CONTACT_WHATSAPP` (tombol "Lunasi via WhatsApp" dan tautan WhatsApp admin), `LMS_LOGIN_URL` atau `LMS_API_URL` (baris "Akses kelas online Anda di ..." pada kwitansi program LMS), dan `FMS_EMAIL_PELUNASAN_HARI`. Bila kosong, bagian terkait hilang dan email tetap terkirim.
 - [ ] **Teks email disetujui pemilik** (bagian 6): sudah disetujui 22 Des 2026 dengan tambahan F-3. `FMS_EMAIL_ENABLED` tetap `false` sampai uji staging lulus.
-- [ ] **Jawaban pertanyaan hosting D15** (bagian 13).
+- [ ] **Jawaban pertanyaan hosting D15** (bagian 13): sudah masuk 23 Des 2026; sisa konfirmasi ke hosting bahwa IP keluar tetap.
 - [ ] **Bukti webhook server Midtrans di staging [resmi #105]**, disaksikan Administrator (Alfina Nur Atika), sebelum go-live: prosedurnya di bagian 4 ("Bukti webhook server"). Hasil periksa kode apa adanya: web **sudah memakai webhook server** (`POST /api/payments/midtrans/notification`, signature `signature_key` diperiksa, status diambil ulang dari API Midtrans), tetapi **belum ada bukti staging** dan dari kode tidak dapat diketahui apakah Notification URL di dasbor Midtrans sudah benar.
 - [ ] **Penanggung jawab sisi website [resmi #106]:** CEO (perbaikan, uji bersama, bukti #105).
 
@@ -140,13 +156,11 @@ Rujukan: kontrak §11. Centang semua sebelum `FMS_ENABLED=true` di web. Beberapa
 12. **Pembayaran sungguhan pertama:** pantau sampai kolom FMS menampilkan `Invoice terbit`, nomor invoice muncul di panel, invoice ada di FMS (Pelanggan bersumber "Web utama", Invoice, Pembayaran di akun Midtrans), dan **Pembayaran > Sinkron FMS kosong**.
 13. **Email pada hari pertama (D3 dan D7, disetujui 22 Des 2026):** sakelar `FMS_EMAIL_ENABLED` dinyalakan pada butir 10, bukan sesudahnya. Satu sampai tiga menit setelah pembayaran sungguhan pertama menjadi `Invoice terbit`, periksa panel (status email `Email terkirim`) dan kotak surat penerima: lampiran PDF, sisa pembayaran dan batas pelunasan pada invoice DP, "Langkah berikutnya" pada kwitansi. Bila sakelar email baru dinyalakan sesudah pembayaran sudah berstatus `SENT`, baris itu tidak diemail otomatis; admin memakai "Kirim ulang email".
 
-**Aturan mundur (usulan, pemilik dapat mengubah):** bila G-W3 belum lulus pada 28 Januari 2027, go-live web mundur ke 2027-03-01 (hari pertama bulan berikutnya, tanpa backfill); `FMS_GO_LIVE_DATE` dan tanggal go-live kredensial di FMS diubah bersama. Pesanan web tetap manual sampai itu. Developer tidak menggeser tanggal sendiri.
-
 ---
 
 ## Deploy FMS lanjutan (F-1 sampai F-6)
 
-PR lanjutan (spesifikasi `docs/TUGAS-DEVELOPER-FMS-LANJUTAN.md`) dipasang **sebelum** uji staging (20 sampai 27 Januari 2027) dan go-live 1 Februari 2027, dan sesudah kode PR #66 (bagian 3, langkah A) terpasang. Selama seluruh bagian ini `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`. Isinya: jadwal cron tanpa `proc_open` (F-1), eskalasi galat program (F-2), isi email invoice DP dan kwitansi (F-3), email tersamar di Log Aktivitas (F-4), retensi payload 90 hari (F-5), dan tes konfigurasi yang tahan isi `.env` (F-6, hanya tes).
+PR lanjutan (spesifikasi `docs/TUGAS-DEVELOPER-FMS-LANJUTAN.md`) dipasang **sebelum** uji staging dan go-live (syarat #104, #122, #132), dan sesudah kode PR #66 (bagian 3, langkah A) terpasang. Keadaan produksi: PR #66 dan #68 sudah terpasang bersamaan pada 24 Des 2026 dengan fitur mati (`docs/LOG-DEPLOY-PRODUKSI.md`). Selama seluruh bagian ini `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`. Isinya: jadwal cron tanpa `proc_open` (F-1), eskalasi galat program (F-2), isi email invoice DP dan kwitansi (F-3), email tersamar di Log Aktivitas (F-4), retensi payload 90 hari (F-5), dan tes konfigurasi yang tahan isi `.env` (F-6, hanya tes).
 
 1. **Deploy standar, tanpa migrasi.** Ikuti README "Checklist rilis": backup database, `git pull`, `composer install --no-dev --optimize-autoloader`, cocokkan `.env` dengan `.env.example`, `php artisan migrate --force`, lalu `php artisan view:clear` (ada view email baru) dan `config:cache`, `route:cache`, `view:cache`. PR ini **tidak menambah migrasi**: `migrate` harus menjawab "Nothing to migrate". F-2 tidak butuh kolom baru karena hitungan galat beruntun disimpan di kolom `alasan` (sinkron) dan di awal `email_pesan_terakhir` (email) yang sudah ada.
 2. **Cek crontab.** `crontab -l` harus memuat `schedule:run` tiap menit:
@@ -156,7 +170,7 @@ PR lanjutan (spesifikasi `docs/TUGAS-DEVELOPER-FMS-LANJUTAN.md`) dipasang **sebe
    Path aplikasi dan biner PHP boleh disesuaikan seperti di README bagian Cron (mis. `/usr/local/bin/php`); pakai PHP yang sama dengan yang dipakai cron, versi 8.1 atau lebih baru.
 3. **Tunggu 15 menit, lalu `php artisan app:cek-jadwal`.** **Lulus** bila baris terakhirnya berbunyi `payments:sync-pending berjalan X menit lalu.` dengan X tidak lebih dari 10 (command itu dijadwalkan tiap 10 menit, pada menit 0, 10, 20, dan seterusnya, jadi setelah 15 menit pasti sudah ada satu putaran).
 4. **Tambahkan ke `.env` produksi** `FMS_EMAIL_PELUNASAN_HARI=7` dan `FMS_PAYLOAD_RETENSI_HARI=90`, lalu `php artisan config:cache`. **Perhatikan:** `.env` yang disalin dari `.env.example` PR #66 berisi `FMS_PAYLOAD_RETENSI_HARI=365`; nilai itu menimpa bawaan kode (90) dan **harus diubah** menjadi 90 (atau barisnya dihapus). Verifikasi nilai efektif sesudah `config:cache`: `php artisan config:show fms.payload_retensi_hari` harus menjawab 90 dan `php artisan config:show fms.email_pelunasan_hari` harus menjawab 7 (perintah ini hanya menampilkan satu kunci, tidak membuka rahasia FMS). `FMS_EMAIL_PELUNASAN_HARI` hanya menerima bilangan bulat 0 sampai 60 (batas pelunasan di email invoice DP = tanggal mulai jadwal dikurangi sekian hari, WIB); nilai kosong, bukan angka, pecahan (`3.5` tidak dibulatkan menjadi 3), notasi ilmiah (`1e1`), negatif, atau di atas 60 dibaca 7 tanpa galat. `FMS_PAYLOAD_RETENSI_HARI` dan `FMS_PERCOBAAN_RETENSI_HARI` hanya menerima bilangan bulat 1 ke atas: baris yang dikosongkan, `0`, negatif, atau bukan angka dibaca 90 (bukan 1 hari, karena penghapusan `fms:prune` tidak dapat dipulihkan).
-5. **`FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`** sampai uji staging lulus (paling lambat 28 Januari 2027) dan go-live 1 Februari 2027 (bagian 3, langkah D).
+5. **`FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`** sampai uji staging lulus dan syarat go-live terpenuhi (bagian 3, langkah D).
 
 ### Arti keluaran `php artisan app:cek-jadwal` (butir 3)
 
@@ -217,7 +231,7 @@ Tim FMS menyiapkan staging sesuai kontrak §17.1 (kredensial dengan scope tulis 
 | 18 | Autentikasi | Rahasia salah atau jam server melenceng, lalu bayar | Sakelar sirkuit terbuka setelah satu respons 401: seluruh batch berhenti 15 menit, IP **tidak** terkunci; perbaiki, baris terkirim sendiri |
 | 6, 8 sampai 13, 15 | DP kedua, pelunasan, jenis tidak cocok, kelebihan bayar, harga tak konsisten, data berubah, id dipakai ulang, waktu di masa depan | Tidak dipicu dari web (payload web selalu konsisten dan hanya mengirim `dp`/`penuh`); dikunci tes otomatis klasifikasi dan, bila perlu, dicoba dengan curl kontrak §17.3 | Baris `Perlu tindakan` dengan alasan dan penjelasan Indonesia |
 
-**Era akrual (kontrak §17.6b skenario 19 sampai 28 dan §17.9).** Sebelum 2027-01-01 staging FMS berada di **era kas**. Uji staging web (G-W3) dijadwalkan 20 sampai 27 Januari 2027, sesudah tanggal itu; konfirmasi ke operator FMS apakah staging sudah di era akrual pada tanggal uji. Go-live 2027-02-01 sepenuhnya di era akrual: aturan periode program berlaku untuk semua pembayaran yang dilaporkan (perlu verifikasi terhadap kontrak FMS). Bila staging belum di era akrual, operator FMS (pemegang akses basis data staging) menyalakan buku akrual khusus di staging dengan SQL di kontrak §17.9 (**hanya staging**, tidak pernah di produksi) dan mengembalikannya sesudah uji. Skenario yang dapat dipicu dari web:
+**Era akrual (kontrak §17.6b skenario 19 sampai 28 dan §17.9).** Sebelum 2027-01-01 staging FMS berada di **era kas**. Uji staging web (G-W3, UAT #140) tidak punya tanggal tetap dan jalan setelah staging FMS tersedia; konfirmasi ke operator FMS apakah staging sudah di era akrual pada tanggal uji. Go-live (syarat #104, #122, #132) sepenuhnya di era akrual: aturan periode program berlaku untuk semua pembayaran yang dilaporkan (perlu verifikasi terhadap kontrak FMS). Bila staging belum di era akrual, operator FMS (pemegang akses basis data staging) menyalakan buku akrual khusus di staging dengan SQL di kontrak §17.9 (**hanya staging**, tidak pernah di produksi) dan mengembalikannya sesudah uji. Skenario yang dapat dipicu dari web:
 
 | # kontrak | Skenario | Cara memicu dari web | Hasil yang diharapkan di web |
 |---|---|---|---|
@@ -254,7 +268,7 @@ Skenario 25 (jadwal sah menang atas penanda "diakui saat terbit") murni sisi FMS
 Skenario khusus web (tidak ada di kontrak):
 
 1. **Email peserta tidak sah:** pesanan uji beremail tidak sah (mis. 201 karakter) menjadi `Perlu tindakan` dengan `EMAIL_TIDAK_VALID` tanpa pernah memanggil FMS. Super-admin: **Perbaiki email peserta**, lalu **Bangun ulang & kirim**; baris hilang dari daftar setelah terbit. Pastikan admin biasa tidak melihat tombol itu dan mendapat 403 bila memanggil URL-nya langsung.
-2. **Program belajar mandiri:** pembayaran terkirim **tanpa** jadwal (D14), dan email tidak menampilkan baris Jadwal. Pada go-live 2027-02-01 (era akrual) ini menjadi `PROGRAM_PERIOD_REQUIRED` (bagian 5).
+2. **Program belajar mandiri:** pembayaran terkirim **tanpa** jadwal (D14), dan email tidak menampilkan baris Jadwal. Pada go-live (era akrual) ini menjadi `PROGRAM_PERIOD_REQUIRED` (bagian 5).
 3. **Void sebelum terkirim:** void pembayaran segera setelah settlement, sebelum menit berikutnya: baris `Diabaikan` (`PEMBAYARAN_DIBATALKAN`), tidak ada invoice.
 4. **Peringatan D6:** void, refund, atau pelunasan manual pada pesanan yang sudah `Invoice terbit` memunculkan peringatan "FMS belum diberi tahu: hubungi Finance" di panel, dan tidak mengubah baris FMS.
 5. **Email:** nyalakan `FMS_EMAIL_ENABLED=true` di staging, tunggu satu menit, periksa email ke alamat sendiri (lampiran PDF, tampilan ponsel, logo). Ulangi **Kirim ulang email** dan pastikan konfirmasi diminta bila email sudah pernah terkirim. Matikan SMTP sementara dan pastikan email `Mencoba lagi` sementara status FMS tetap `Invoice terbit`.
@@ -267,9 +281,9 @@ Skenario khusus web (tidak ada di kontrak):
 
 ---
 
-## 5. Peringatan era akrual dan tanggal go-live (2027-02-01)
+## 5. Peringatan era akrual dan waktu go-live (#104, #122, #132)
 
-Berdasarkan pemetaan dampak buku akrual FMS (tahap sebelumnya; dasar angka tahun 2027). Waktu go-live kini **resmi (#104)** (rujukan sisi web 2027-02-01, K-U1, belum bernomor: lihat banner rekonsiliasi); ketetapan teknis jadwal dan pengakuan pendapatan **resmi (#115, #116)**; kebijakan pengakuan per produk tetap keputusan akuntan.
+Berdasarkan pemetaan dampak buku akrual FMS (tahap sebelumnya; dasar angka tahun 2027). Waktu go-live **resmi (#104, #122, #132)** dan berupa syarat, bukan tanggal; ketetapan teknis jadwal dan pengakuan pendapatan **resmi (#115, #116)**; kebijakan pengakuan per produk tetap keputusan akuntan (usulan K3).
 
 - Buku akrual FMS dimulai **2027-01-01** (`accrualStartDate`). Invoice bertanggal pada atau sesudah itu **wajib punya periode pelaksanaan program** (`scheduleStart`/`scheduleEnd`); tanpa itu FMS menolak `PROGRAM_PERIOD_REQUIRED` (baris `Perlu tindakan`, permanen sampai diperbaiki). Web mengirim jadwal bila program berjadwal sah (D14); program **belajar mandiri** dikirim tanpa jadwal sehingga akan menjadi `PROGRAM_PERIOD_REQUIRED` di era akrual sampai Finance memutuskan kebijakan pengakuan pendapatan per produk (Admin atau Finance Manager FMS menandai produk `WEB-<id>` sebagai "diakui saat terbit", lalu **Proses ulang**). Itu keputusan akuntansi, bukan keputusan kode; **putuskan sebelum go-live** agar tidak membanjiri Pengecualian. Go-live jatuh sesudah buku akrual berjalan (#104), jadi seluruh invoice web berada di era akrual: SETIAP pesanan program self-paced (termasuk program kategori LMS yang dibuat webhook LMS, jadwal "Self-Paced") menjadi `PROGRAM_PERIOD_REQUIRED` sejak hari pertama go-live, kecuali (a) pengalihan e-learning murni ke checkout LMS (W-2) selesai sebelum go-live (W-2 **di luar cakupan** PR integrasi dan PR lanjutan; ditunda pemilik; belum dibangun), atau (b) Finance menandai produk `WEB-<id>` "diakui saat terbit". Produk `WEB-<id>` baru ada di FMS **setelah pesanan pertama program itu ditolak** (tidak dapat disiapkan lebih dulu; jawaban FMS atas audit web), jadi pesanan pertama tiap program tanpa jadwal tertahan di Pengecualian sampai Finance menandai produknya lalu menekan **Proses ulang**. Program BNSP tetap di web. Keputusan (b) milik Finance dan pemilik, bukan developer, dan kebijakannya menunggu keputusan pemilik (usulan K3).
 - **Waktu go-live [resmi #104, #122, #132]:** setelah **tutup buku akrual Januari 2027 selesai** dan **PR #6 FMS terpasang di produksi**, dan hanya bila syarat #105, #107, dan #113 terpenuhi. Syarat, bukan tanggal; perkiraan awal Maret 2027 hanya perkiraan, bukan janji. Akun kas Midtrans dibuat dengan tanggal saldo awal **>= 1 Jan 2027**, di luar pembekuan 23 Des 2026 sampai 5 Jan 2027 (#104). Karena go-live jatuh sesudah buku akrual berjalan, semua invoice web berada di era akrual: **jadwal program wajib** (D14, #115 dan #116).
@@ -278,7 +292,7 @@ Berdasarkan pemetaan dampak buku akrual FMS (tahap sebelumnya; dasar angka tahun
 
 ### Komunikasi ke Finance (kirim sebelum go-live)
 
-Sampaikan secara tertulis: (1) mulai 1 Februari 2027 pembayaran peserta lewat web muncul otomatis di FMS sebagai invoice (DP) atau kwitansi (lunas) dan uangnya di akun "Midtrans (dalam penyelesaian)"; pembayaran web Januari 2027 tetap dicatat manual oleh Finance seperti sekarang dan tidak dikirim otomatis; (2) **di era akrual, laporan resmi adalah akrual**: uang yang masuk dari web **bukan pendapatan** sampai program berjalan (diakui bertahap menurut periode program; sebelum itu tercatat sebagai uang muka/liabilitas), sehingga laba kas dan laba akrual akan berbeda; (3) pelunasan manual, refund, void, dan pembatalan di web **tidak otomatis** sampai FMS, jadi admin web wajib memberi tahu Finance (SOP bagian 8); (4) kotak masuk **Pengecualian integrasi** di FMS harus dibersihkan tiap hari; (5) kontak bila web tidak menjawab: sertakan `X-Request-Id` dari panel.
+Sampaikan secara tertulis: (1) mulai tanggal go-live (ditetapkan pemilik menurut syarat #132; Finance diberi tahu tertulis begitu tanggalnya ada) pembayaran peserta lewat web muncul otomatis di FMS sebagai invoice (DP) atau kwitansi (lunas) dan uangnya di akun "Midtrans (dalam penyelesaian)"; perlakuan pembayaran web antara 1 Jan 2027 dan tanggal go-live (manual seperti sekarang, atau otomatis untuk bulan yang belum ditutup) menunggu keputusan pemilik (usulan K2), dan Finance diberi tahu hasilnya sebelum go-live; (2) **di era akrual, laporan resmi adalah akrual**: uang yang masuk dari web **bukan pendapatan** sampai program berjalan (diakui bertahap menurut periode program; sebelum itu tercatat sebagai uang muka/liabilitas), sehingga laba kas dan laba akrual akan berbeda; (3) pelunasan manual, refund, void, dan pembatalan di web **tidak otomatis** sampai FMS, jadi admin web wajib memberi tahu Finance (SOP bagian 8); (4) kotak masuk **Pengecualian integrasi** di FMS harus dibersihkan tiap hari; (5) kontak bila web tidak menjawab: sertakan `X-Request-Id` dari panel.
 
 ---
 
@@ -286,7 +300,7 @@ Sampaikan secara tertulis: (1) mulai 1 Februari 2027 pembayaran peserta lewat we
 
 > **Status: disetujui** pemilik pada 22 Des 2026, dengan tambahan F-3 (sisa pembayaran dan cara pelunasan di invoice DP, langkah
 > berikutnya di kwitansi, tanpa promosi atau diskon). Email memuat data keuangan peserta, jadi **`FMS_EMAIL_ENABLED` tetap `false`
-> sampai uji staging lulus** (paling lambat 28 Januari 2027) dan dinyalakan sejak go-live 1 Februari 2027 (bagian 3, langkah D butir 10).
+> sampai uji staging lulus** dan dinyalakan sejak go-live (syarat #132; bagian 3, langkah D butir 10).
 > Teks ada di `resources/views/emails/fms/` (`invoice-peserta`, `kwitansi-peserta`, `teks-peserta`, `partials/`) dan nilainya disusun
 > di `App\Services\Fms\FmsEmailIsi`.
 
@@ -549,7 +563,7 @@ Status email (`status_email`): kosong (belum relevan atau sakelar email mati), `
 | `php artisan fms:kirim-outbox --limit=1` | Kirim satu baris sekarang (tanpa menunggu cron) |
 | `php artisan fms:kirim-email --limit=1` | Kirim satu email sekarang |
 | `php artisan fms:periksa-status` | Periksa baris yang menunggu Finance sekarang |
-| `php artisan fms:cocokkan-outbox --dry-run [--sejak=YYYY-MM-DD]` | Daftarkan pembayaran yang belum punya baris tanpa menulis apa pun (hanya bila fitur menyala); `--sejak` tidak boleh sebelum 2027-02-01 |
+| `php artisan fms:cocokkan-outbox --dry-run [--sejak=YYYY-MM-DD]` | Daftarkan pembayaran yang belum punya baris tanpa menulis apa pun (hanya bila fitur menyala); `--sejak` hanya mempersempit jendela dan tidak dipakai sebelum pemilik menjawab usulan K2 |
 | `php artisan fms:prune --dry-run` | Hitung riwayat yang akan dihapus dan payload yang akan dikosongkan (aturan 90 hari sejak dibuat pada baris status akhir, bagian Retensi di atas) tanpa menulis apa pun |
 
 ### Peringatan di log aplikasi
@@ -587,7 +601,7 @@ Pengecualian integrasi di FMS adalah tempat pembayaran web yang ditolak otomatis
 - **PR lanjutan** (22 Des 2026, commit `5f7640c`, PHP 8.1.2 sungguhan, SQLite `:memory:`): **1084 tes lulus, 0 gagal (6241 asersi)** pada `tests/Feature/Fms` (27 berkas), `tests/Feature/Console` (2 berkas: `JadwalTanpaProcOpenTest`, `CekJadwalTest`), `tests/Feature/Infrastruktur`, `tests/Feature/EnvExampleTest.php`, dan `tests/Unit/JadwalCronTest.php`, pada **dua bentuk `.env`**: gaya CI (`APP_ENV=testing`) dan hasil `cp .env.example .env`. **Suite penuh tidak termasuk** dalam verifikasi ini; jalankan sebelum merge. Asersi tiga berkas tes lama disesuaikan dengan keputusan 22 Des (tes lainnya hanya ditambah): `FmsKonfigurasiTest` (bawaan `payload_retensi_hari` 365 menjadi 90 karena D8, dan tes config bawaan kini membaca `config/fms.php` dengan variabel `FMS_*` dikosongkan dari lingkungan proses, F-6, sehingga tidak bergantung isi `.env`), `FmsPruneTest` (aturan 365 hari sejak dibuat menjadi 90 hari sejak dibuat dan `NEEDS_ADMIN` tidak dipangkas, D8), dan `FmsPerbaikiEmailTest` (`email_lama` dan `email_baru` di Log Aktivitas kini tersamar, R-3). `FmsKernelScheduleTest` (tes lama) mencari event lewat `$event->command`, jadi hanya valid di mesin dengan `proc_open`; jadwal di kedua mode dibandingkan `JadwalTanpaProcOpenTest`.
 - Migrasi (PR #66) dijalankan dari nol pada SQLite sementara (`migrate:fresh`: seluruh migrasi repositori termasuk dua migrasi baru lulus), diulang (`migrate` kedua: "Nothing to migrate"), di-rollback dua langkah lalu dimigrasi lagi, dan skemanya diperiksa (enam index dan empat FK `fms_outbox` bernama eksplisit, dua index dan dua FK `fms_outbox_percobaan`, dua kolom nullable di `pembayaran_pesanan`, nol baris).
 
-**Belum diuji (butuh lingkungan nyata):** MySQL/MariaDB sungguhan (versi produksi belum diketahui), pengiriman SMTP sungguhan dan tampilan email di klien email
+**Belum diuji (butuh lingkungan nyata):** suite tes pada MySQL/MariaDB sungguhan (produksi: MariaDB 10.11.20, format baris dynamic; dua migrasi PR #66 sudah dijalankan di sana pada deploy 24 Des 2026 tanpa galat, tetapi hanya migrasinya, bukan suite tes), pengiriman SMTP sungguhan dan tampilan email di klien email
 (isi email F-3 baru dirender dari data uji, bukan dikirim),
 FMS staging sungguhan (tanda tangan diverifikasi terhadap vektor emas kontrak, bukan terhadap server), IP allowlist dan IP keluar hosting, cron tiap menit di hosting,
 mode in-process pada cPanel sungguhan (diuji dengan `php -d disable_functions=proc_open artisan schedule:run` di mesin uji, bukan di server produksi),
@@ -595,7 +609,7 @@ beban (banyak pembayaran bersamaan).
 
 **Risiko dan catatan untuk MySQL/MariaDB:**
 
-1. **Panjang kunci indeks:** `fms_outbox.event_id` unik `varchar(200)` utf8mb4 = 800 byte (kolom `midtrans_order_id` di buku sudah unik `varchar(255)` = 1020 byte). Aman di MySQL >= 5.7.7 dan MariaDB >= 10.2 (batas 3072 byte, format baris DYNAMIC); pada versi lama dengan format COMPACT (batas 767 byte) `migrate` gagal dengan error 1071. Bila itu terjadi, tidak ada data berubah (tabel belum terbentuk); jawab pertanyaan D15 nomor 2 dulu.
+1. **Panjang kunci indeks:** `fms_outbox.event_id` unik `varchar(200)` utf8mb4 = 800 byte (kolom `midtrans_order_id` di buku sudah unik `varchar(255)` = 1020 byte). Aman di MySQL >= 5.7.7 dan MariaDB >= 10.2 (batas 3072 byte, format baris DYNAMIC); pada versi lama dengan format COMPACT (batas 767 byte) `migrate` gagal dengan error 1071. Bila itu terjadi, tidak ada data berubah (tabel belum terbentuk). Di produksi syarat ini sudah terpenuhi (D15 nomor 2: MariaDB 10.11.20, format baris dynamic).
 2. **Kunci asing:** semua kolom FK bertipe `unsignedBigInteger`, sama dengan `id()` tabel induk (syarat MySQL); nama FK dan index eksplisit dan <= 64 karakter.
 3. **Jumlah baris "berubah" vs "cocok":** MySQL/MariaDB melaporkan baris yang BERUBAH, bukan yang cocok (SQLite: yang cocok). Hampir semua `UPDATE` bersyarat (klaim dan pelepasan) mengubah status atau menaikkan hitungan, jadi keduanya sama. Satu pengecualian diketahui: `kirimUlangEmail` pada baris yang sudah `PENDING` dengan nilai yang identik (mis. `email_next_attempt_at` sama persis) tidak mengubah nilai apa pun, sehingga MySQL/MariaDB mengembalikan 0 baris berubah (SQLite menghitungnya berubah) dan `FmsPenanganan` menolaknya dengan pesan "Keadaan baris berubah saat diproses". Dampak produksinya hampir nol (hanya bila tombol ditekan pada baris yang sudah identik di detik yang sama); kodenya belum diubah.
 4. **SQL portabel:** tidak ada `SKIP LOCKED`, `->change()`, doctrine, atau fungsi khusus satu mesin; hanya `UPDATE ... WHERE`, `whereNotExists`, `column + 1`, dan `(payload is not null)`. `FOR UPDATE` dipakai pada kirim ulang (InnoDB).
@@ -637,12 +651,14 @@ Status per 23 Des 2026. D1 tidak lagi berupa tanggal: go-live mengikuti syarat #
 
 ---
 
-## 13. D15: pertanyaan untuk penyedia hosting (belum dijawab)
+## 13. D15: pertanyaan untuk penyedia hosting (terjawab 23 Des 2026, kecuali butir 1 dan 4)
 
-1. Apakah **IP keluar** server web tetap dan dapat didaftarkan di allowlist IP FMS (shared hosting sering memakai IP keluar berbeda dari IP masuk)?
-2. Versi **PHP** dan **MySQL/MariaDB** produksi (kode dijaga kompatibel PHP 8.1 dan SQL portabel; indeks `event_id` 800 byte butuh MySQL >= 5.7.7 atau MariaDB >= 10.2, bagian 11)?
-3. Apakah cron dapat berjalan **tiap menit** (bukan 5 atau 15 menit)? Bila tidak, latensi invoice dan email naik sebanding.
-4. **Batas email per jam** dan kualitas SMTP (SPF, DKIM, DMARC)?
+Jawaban dicatat dari pemeriksaan 23 Des 2026 di `docs/LOG-DEPLOY-PRODUKSI.md` (entri 24 Des 2026).
+
+1. Apakah **IP keluar** server web tetap dan dapat didaftarkan di allowlist IP FMS (shared hosting sering memakai IP keluar berbeda dari IP masuk)? **Jawaban:** IP keluar terukur `103.247.8.79` dan sudah didaftarkan di allowlist kredensial FMS, tetapi **belum dikonfirmasi tetap** ke hosting (masih terbuka).
+2. Versi **PHP** dan **MySQL/MariaDB** produksi (kode dijaga kompatibel PHP 8.1 dan SQL portabel; indeks `event_id` 800 byte butuh MySQL >= 5.7.7 atau MariaDB >= 10.2, bagian 11)? **Jawaban:** MariaDB 10.11.20 dengan `innodb_default_row_format` = dynamic (syarat indeks terpenuhi) dan PHP CLI 8.2.37; versi PHP untuk web (bukan CLI) belum dicatat.
+3. Apakah cron dapat berjalan **tiap menit** (bukan 5 atau 15 menit)? Bila tidak, latensi invoice dan email naik sebanding. **Jawaban:** cron `schedule:run` web utama terpasang tiap menit pada deploy 24 Des 2026 (sebelumnya hanya antrean LMS).
+4. **Batas email per jam** dan kualitas SMTP (SPF, DKIM, DMARC)? **Jawaban:** belum tercatat di log deploy (masih terbuka; wajib sebelum email dinyalakan).
 5. ~~Apakah fungsi `exec`/proses latar belakang diizinkan (untuk `runInBackground`)?~~ **Tidak lagi diperlukan.** Terjawab oleh kejadian 15 Des: `proc_open` dimatikan untuk PHP CLI. Sejak F-1 jadwal berjalan di dalam proses `schedule:run` tanpa `proc_open` dan tanpa `exec` (bagian Deploy FMS lanjutan); kode tidak memakai `runInBackground`.
-6. Apakah jam server disinkronkan NTP (FMS menolak selisih jam lebih dari 5 menit)?
-7. Berapa `max_execution_time` dan `memory_limit` untuk proses CLI (command mengambil PDF base64 sampai 8 MB ke memori)? Sejak F-1, bila `proc_open` mati, seluruh command terjadwal satu menit berjalan berurutan di satu proses PHP, jadi batas ini berlaku untuk satu putaran penuh.
+6. Apakah jam server disinkronkan NTP (FMS menolak selisih jam lebih dari 5 menit)? **Jawaban:** sinkron (selisih hitungan detik).
+7. Berapa `max_execution_time` dan `memory_limit` untuk proses CLI (command mengambil PDF base64 sampai 8 MB ke memori)? Sejak F-1, bila `proc_open` mati, seluruh command terjadwal satu menit berjalan berurutan di satu proses PHP, jadi batas ini berlaku untuk satu putaran penuh. **Jawaban:** `memory_limit` CLI 256M dan `max_execution_time` CLI 0 (tanpa batas).
