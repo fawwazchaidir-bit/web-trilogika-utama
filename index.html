@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trilogika Edutama</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- NAVBAR -->
+  <header>
+    <nav class="w">
+      <img class="logo" src="img/gambar1.png" alt="Trilogika Edutama">
+      <div id="menu">
+        <a href="#">Beranda</a>
+        <a href="#profil">Profil</a>
+        <a href="#program">Program</a>
+        <a href="#testi">Portofolio</a>
+        <a href="#faq">Artikel</a>
+        <a href="#kontak">Kontak</a>
+        <a href="#faq">Bantuan</a>
+      </div>
+      <a class="btn" href="#">Login</a>
+      <button id="burger" aria-label="Buka menu">☰</button>
+    </nav>
+  </header>
+
+  <!-- HERO -->
+  <section class="red">
+    <div class="w hero">
+      <div>
+        <h1>Tingkatkan Kompetensi &amp; Daya Saing Karier Profesional Anda</h1>
+        <p>
+          Partner strategis akselerasi keahlian SDM, sertifikasi profesi
+          berstandar Standar Kompetensi Kerja Nasional Indonesia (SKKNI),
+          dan solusi riset terpadu untuk korporasi, institusi publik,
+          dan tenaga kerja profesional di Indonesia.
+        </p>
+        <a class="btn" href="#program">Jelajahi Program Pelatihan →</a>
+        <a class="btn p" href="https://wa.me/6285731245376">Konsultasi WhatsApp</a>
+        <br>
+        <div class="rate">
+          ⭐ <b>4.9 / 5.0</b> · <b style="color:var(--r)">150+ Instansi &amp; Enterprise Nasional</b>
+          <br>
+          Dipercaya 5.000+ peserta dari 150+ instansi &amp; enterprise nasional.
+        </div>
+      </div>
+      <div class="hero-slider" id="heroSlider">
+        <div class="hero-viewport" id="heroViewport">
+          <div class="hero-track" id="heroTrack">
+            <div class="hero-slide"><img src="img/gambar2.png" alt="Suasana pelatihan" draggable="false"></div>
+            <div class="hero-slide"><img src="img/foto2.jpg" alt="Suasana pelatihan 2" draggable="false"></div>
+            <div class="hero-slide"><img src="img/foto3.jpg" alt="Suasana pelatihan 3" draggable="false"></div>
+          </div>
+          <button class="hero-nav hero-prev" id="heroPrev" type="button" aria-label="Foto sebelumnya">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <button class="hero-nav hero-next" id="heroNext" type="button" aria-label="Foto berikutnya">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
+        <div class="hero-dots" id="heroDots" role="tablist" aria-label="Pilih foto">
+          <button class="hero-dot active" type="button" aria-label="Foto 1" aria-selected="true"></button>
+          <button class="hero-dot" type="button" aria-label="Foto 2" aria-selected="false"></button>
+          <button class="hero-dot" type="button" aria-label="Foto 3" aria-selected="false"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- KEUNGGULAN -->
+  <section id="profil" class="c">
+    <div class="w">
+      <span class="tag">KEUNGGULAN UTAMA</span>
+      <h2>Mengapa Trilogika Edutama?</h2>
+      <p class="sub">
+        Pendekatan pelatihan modern yang menggabungkan validitas sertifikasi
+        nasional, kurikulum terukur, dan fleksibilitas belajar masa kini.
+      </p>
+      <div class="grid g4" id="why"></div>
+    </div>
+  </section>
+
+  <!-- KATALOG PROGRAM -->
+  <section id="program" class="red c wave">
+    <div class="w">
+      <h2>Katalog Program</h2>
+      <p class="sub">
+        Temukan program pelatihan dan sertifikasi kompetensi yang tepat
+        untuk akselerasi tim dan karier Anda.
+      </p>
+      <input id="cari" placeholder="Cari program pelatihan..." aria-label="Cari program">
+      <div class="chips" id="chips"></div>
+      <div class="prog-slider" id="progSlider">
+        <button class="prog-nav prog-prev" id="progPrev" type="button" aria-label="Program sebelumnya">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <div class="prog-viewport" id="progViewport">
+          <div class="prog-track" id="list"></div>
+        </div>
+        <button class="prog-nav prog-next" id="progNext" type="button" aria-label="Program berikutnya">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+      <div class="prog-pages" id="progPages" aria-label="Halaman program"></div>
+      <p class="prog-note">*Diberikan bagi peserta yang direkomendasikan kompeten.</p>
+      <p id="kosong" hidden>Program tidak ditemukan. Coba kata kunci lain.</p>
+      <br>
+      <a class="btn p" href="#">Lihat Semua 50+ Program Pelatihan</a>
+    </div>
+  </section>
+
+  <!-- TESTIMONI -->
+  <section id="testi" class="c">
+    <div class="w">
+      <span class="tag">TESTIMONI VIDEO RESMI</span>
+      <h2>Cerita Sukses Alumni &amp; Klien Kami</h2>
+      <p class="sub">
+        Simak pengalaman nyata para praktisi HR, pemimpin korporasi,
+        dan trainer tersertifikasi bersama Trilogika Edutama.
+      </p>
+      <div class="grid g3" id="vid"></div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section id="faq" class="red c wave">
+    <div class="w">
+      <h2>Pertanyaan yang Sering Diajukan (FAQ)</h2>
+      <p class="sub">
+        Informasi seputar pendaftaran, skema sertifikasi BNSP,
+        dan pelaksanaan pelatihan korporasi.
+      </p>
+      <details open>
+        <summary>Bagaimana cara mendaftar program Training of Trainer di Trilogika Edutama?</summary>
+        <p>
+          TOT atau Training of Trainer adalah program pelatihan untuk menjadi
+          pelatih atau trainer. Daftar online, isi formulir dengan lengkap,
+          lalu lanjutkan pembayaran di sistem kami. Setelah membayar, admin
+          Trilogika akan menghubungi peserta lewat WhatsApp.
+        </p>
+      </details>
+      <details>
+        <summary>Lokasi saya jauh dari tempat pelatihan Trilogika Edutama?</summary>
+        <p>Kami menyediakan pelatihan jarak jauh / daring / online, sehingga peserta tetap dapat mengikuti pelatihan dari kami.</p>
+      </details>
+      <details>
+        <summary>Apakah saya bisa mengikuti pelatihan sambil bekerja?</summary>
+        <p>Kami menyediakan pelatihan secara online yang direkam menjadi video, yang nantinya dapat dilihat lagi oleh peserta yang berhalangan hadir dalam mengikuti pelatihan.</p>
+      </details>
+    </div>
+  </section>
+
+  <!-- MITRA -->
+  <section class="c">
+    <div class="w">
+      <p style="font-size:13px; font-weight:700; margin-bottom:24px">
+        KEMITRAAN TERPERCAYA DENGAN 50+ INSTANSI &amp; ENTERPRISE TERKEMUKA
+      </p>
+      <div class="grid g5" id="mitra"></div>
+    </div>
+  </section>
+
+  <!-- AJAKAN -->
+  <section id="kontak" class="red wave">
+    <div class="w cta">
+      <div>
+        <h2>Siap Mengembangkan<br>Kompetensi Tim Anda?</h2>
+        <p>
+          Diskusikan kebutuhan pelatihan, sertifikasi BNSP, dan In-House
+          Training bersama tim konsultan SDM kami.
+        </p>
+      </div>
+      <a class="btn p" href="https://wa.me/6285731245376">Hubungi via WhatsApp</a>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer>
+    <div class="w">
+      <div class="grid g4">
+        <div class="footer-brand">
+          <img class="logo" src="img/gambar1.png" alt="Trilogika Edutama">
+          <p class="footer-desc">Lembaga terkemuka pengembangan kompetensi profesional, riset kelembagaan, dan sertifikasi profesi berstandar BNSP.</p>
+          <ul class="footer-contact">
+            <li>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              <span>Alamat: Jl. Kabupaten, Jambon 01/21, Trihanggo, Gamping, Sleman, Yogyakarta 55291</span>
+            </li>
+            <li>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+              <span>Telepon: <a href="tel:+6285701246319">+62 857-0124-6319</a></span>
+            </li>
+            <li>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22,6 12,13 2,6"/></svg>
+              <span>Email: <a href="mailto:info@trilogikaedutama.id">info@trilogikaedutama.id</a></span>
+            </li>
+          </ul>
+        </div>
+        <div>
+          <h3>PROGRAM POPULER</h3>
+          <a href="#">Pelatihan BNSP</a>
+          <a href="#">Training of Trainer (TOT)</a>
+          <a href="#">Sertifikasi HR Manager</a>
+          <a href="#">Pelatihan K3 Umum</a>
+          <a href="#">In-House Training</a>
+        </div>
+        <div>
+          <h3>NAVIGASI &amp; LEGAL</h3>
+          <a href="#">Tentang Kami</a>
+          <a href="#">Jadwal Pelatihan</a>
+          <a href="#">Portofolio</a>
+          <a href="#">Artikel</a>
+          <a href="#">Kebijakan Privasi</a>
+        </div>
+        <div>
+          <h3>METODE PEMBAYARAN</h3>
+          <div class="pay-grid">
+            <div class="pay-box pay-mandiri"><img src="img/pembayaran/mandiri.png" alt="Bank Mandiri"></div>
+            <div class="pay-box"><img src="img/pembayaran/bni.png" alt="BNI"></div>
+            <div class="pay-box"><img src="img/pembayaran/bri.png" alt="BRI"></div>
+            <div class="pay-box"><img src="img/pembayaran/bca.png" alt="BCA"></div>
+            <div class="pay-box"><img src="img/pembayaran/bsi.png" alt="BSI"></div>
+            <div class="pay-box"><img src="img/pembayaran/permata-bank.png" alt="Permata Bank"></div>
+            <div class="pay-box"><img src="img/pembayaran/cimb-niaga.png" alt="CIMB Niaga"></div>
+            <div class="pay-box"><img src="img/pembayaran/atm-bersama.png" alt="ATM Bersama"></div>
+            <div class="pay-box"><img src="img/pembayaran/qris.png" alt="QRIS"></div>
+            <div class="pay-box"><img src="img/pembayaran/gopay.png" alt="GoPay"></div>
+            <div class="pay-box"><img src="img/pembayaran/shopeepay.png" alt="ShopeePay"></div>
+            <div class="pay-box"><img src="img/pembayaran/dana.png" alt="DANA"></div>
+            <div class="pay-box"><img src="img/pembayaran/jenius.png" alt="Jenius"></div>
+            <div class="pay-box"><img src="img/pembayaran/ovo.png" alt="OVO"></div>
+          </div>
+        </div>
+      </div>
+      <p class="c" style="margin-top:32px">© 2026 Trilogika Edutama</p>
+    </div>
+  </footer>
+
+  <button class="to-top" id="toTop" type="button" aria-label="Kembali ke atas">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+  </button>
+
+  <a class="wa-float" href="https://wa.me/6285731245376" target="_blank" rel="noopener noreferrer" aria-label="Chat via WhatsApp">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.59 5.95L0 24l6.33-1.66a11.86 11.86 0 0 0 5.73 1.46h.01c6.56 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42zM12.07 21.8h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.75.98 1-3.66-.24-.37a9.86 9.86 0 0 1-1.51-5.26c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.89-9.9 9.89zm5.43-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.27-.2-.57-.35z"/></svg>
+    <span>Chat di sini</span>
+  </a>
+
+  <script src="script.js"></script>
+</body>
+</html>
