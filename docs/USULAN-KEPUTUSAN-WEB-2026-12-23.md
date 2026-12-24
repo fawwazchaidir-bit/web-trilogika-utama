@@ -179,6 +179,8 @@ Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul)
 
 **Keputusan CEO (24 Des 2026): Opsi 2 bersyarat.** Pembayaran web sejak 1 Jan 2027 untuk bulan yang bukunya belum ditutup **dikirim otomatis**, dengan syarat kelima hal di bagian K2 (ii) dikonfirmasi tertulis oleh tim FMS dan `fms:cocokkan-outbox --dry-run` dibaca pada hari integrasi dinyalakan. Bila satu saja syarat belum terkonfirmasi pada hari itu, berlaku **Opsi 1 (manual)**. Tanggal di web dan di kredensial FMS wajib sama pada kedua opsi. Keputusan ini menetapkan aturan, **bukan tanggal**: tidak ada tanggal go-live atau nilai `--sejak` yang ditulis, dan konfirmasi tertulis tim FMS atas kelima hal itu tidak tercatat di repositori ini (kelimanya tetap tidak terverifikasi dari sisi web).
 
+**Catatan pelaksanaan dry-run (24 Des 2026).** Dua batasan kode yang perlu diketahui pembaca keputusan ini; rinciannya di `docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md` bagian 3 butir 11. (1) Perintah `fms:cocokkan-outbox` keluar dengan "nonaktif" selama fitur belum menyala, jadi kata "dibaca dulu sebelum menyalakan" dalam instruksi tugas developer tidak dapat dipenuhi persis; urutannya menjadi **nyalakan, lalu baca dry-run sebelum menit ke-00 berikutnya, dan matikan lagi bila daftarnya tidak sesuai jalur** (menyalakan segera sesudah menit ke-00 menyisakan sekitar 50 menit). Syarat keputusan CEO, "dibaca pada hari integrasi dinyalakan", tetap terpenuhi. (2) `--limit` bawaan 200 memotong daftar dry-run dan angka `kandidat=`; untuk tunggakan yang mungkin lebih dari 200 baris, dry-run dijalankan dengan `--limit` jauh lebih besar (tidak menulis apa pun).
+
 ---
 
 ## K3. Kebijakan produk `WEB-<id>` untuk program tanpa jadwal (usulan FMS W-12)
