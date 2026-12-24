@@ -19,7 +19,7 @@ Audit 23 Des menulis sebelum deploy. `docs/LOG-DEPLOY-PRODUKSI.md` mencatat kead
 | PR #66 dan #68 | Sudah di-merge | **Sudah dipasang di produksi.** Fitur FMS tetap mati (`FMS_ENABLED` dan `FMS_EMAIL_ENABLED` `false`) |
 | Cron `schedule:run` web utama | Akan berjalan untuk pertama kali dan belum punya prosedur pengaman (T68-3) | **Sudah terpasang dan berjalan.** `app:cek-jadwal` (24 Des 05.41 WIB): `proc_open tersedia: tidak`, mode `in-process`; `payments:sync-pending` berhasil 05.40 WIB |
 | D15 (versi database dan format baris) | Belum dijawab (K4 di audit) | **Sudah dijawab 23 Des:** MariaDB 10.11.20, `innodb_default_row_format` = dynamic. Karena itu tidak ada butir D15 di dokumen ini |
-| Nomor butir | Audit memakai K1 sampai K5 | Dokumen ini memakai nomor instruksi perbaikan 05 bagian 6 (berkasnya di luar repositori): K2 (pesanan sebelum go-live), K3 (program tanpa jadwal), K4 (dua penyimpangan PR #68), K5 (K-W6). K1 (billing GitHub) bukan keputusan developer dan tidak dibahas di sini |
+| Nomor butir | Audit memakai K1 sampai K5 | Dokumen ini memakai nomor instruksi perbaikan 05 bagian 6 (berkasnya di luar repositori): K2 (pesanan sebelum go-live), K3 (program tanpa jadwal), K4 (dua penyimpangan PR #68), K5 (K-W6). **K6** ditambahkan 24 Des 2026 dari review PR #67 (penyimpangan sadar dari kontrak §7, bagian K6). K1 (billing GitHub) bukan keputusan developer dan tidak dibahas di sini |
 
 **Yang tidak dapat dibuka dari sesi ini:** isi keputusan FMS #104 sampai #141, kontrak FMS v1.2, dan data produksi. Setiap hal yang bergantung pada itu ditandai "tidak terverifikasi". Dokumen ini tidak memuat angka produksi.
 
@@ -32,6 +32,7 @@ Audit 23 Des menulis sebelum deploy. `docs/LOG-DEPLOY-PRODUKSI.md` mencatat kead
 | **K4a** | Data pribadi pada salinan beku pesanan dikosongkan 90 hari sejak dibuat, atau 90 hari sesudah selesai? | Setujui "sejak dibuat" (yang sudah berjalan) |
 | **K4b** | Galat fatal pada tugas terjadwal menahan kunci pengaman sampai 10 sampai 30 menit; pemulihannya perintah manual. Diterima? | Setujui |
 | **K5** | Rapikan "jejak kecil saat fitur mati" (K-W6)? | Biarkan |
+| **K6** | Kartu `capture` dengan fraud status `challenge` atau `deny` yang sampai ke pembangun payload (lewat Bangun ulang atau pencocok) dikirim apa adanya agar FMS menolak, padahal kontrak §7 meminta web tidak mengirimnya. Dipertahankan atau ditahan? | Tahan (sesuai kontrak §7), tetapi **bukan tanpa kode**: perlu PR kecil terpisah. Sampai dijawab, perilaku sekarang berjalan (aman, hanya satu penolakan di FMS) |
 | **Lampiran** | 11 pertanyaan kecil PR #68 yang sudah memakai nilai bawaan | Tidak perlu dijawab satu per satu bila bawaan diterima |
 
 ---
@@ -372,6 +373,37 @@ Pemulihan manual: `php artisan schedule:clear-cache`. Gejalanya terlihat di `php
 | Dokumentasi | Sudah tertulis jujur di checklist ("fitur mati bukan berarti nol jejak") | Perlu diperbarui |
 
 **Rekomendasi developer: (a) biarkan.** Dampaknya nyaris nol dan tidak sebanding dengan risiko menyentuh jalur uang. Bila CEO memilih (b), izin tertulis diperlukan lebih dulu.
+
+**Jawaban CEO: menunggu**
+
+---
+
+## K6. Penyimpangan sadar dari kontrak §7: `capture` dengan `challenge` atau `deny` dikirim apa adanya
+
+**Asal.** Temuan review 24 Des 2026 atas PR #67. Perilakunya sudah tertulis di `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md` bagian 4.10 dan di komentar `FmsPayloadBuilder`, tetapi **tidak pernah ditandai sebagai penyimpangan** dari kontrak, jadi dicatat di sini supaya pemilik memutuskan.
+
+**Intinya untuk CEO.** Kontrak FMS v1.2 §7 (alasan `FRAUD_NOT_ACCEPTED`) berbunyi: "Web: jangan kirim `capture` yang belum `accept`". Untuk fraud status yang **tidak diketahui**, web menurut: baris ditahan (`FRAUD_STATUS_TIDAK_DIKETAHUI`, tidak dikirim). Untuk `challenge` atau `deny`, web justru **membangun payload siap kirim dan mengirimnya apa adanya** supaya FMS menolaknya. Dua kasus itu diperlakukan berbeda.
+
+### Fakta dari kode
+
+Berkas: `app/Services/Fms/FmsPayloadBuilder.php` (`fraudStatus`, blok `midtrans`), `tests/Feature/Fms/FmsFraudStatusTest.php` (kasus "dikirim apa adanya agar FMS menolak"), `tests/Fixtures/fms/kontrak-v1.2-katalog-error.md` (kutipan §7).
+
+1. **Jalur webhook tidak pernah membukukan `capture` yang belum `accept`**: `MidtransPaymentService::apply` hanya menganggap `capture` lunas bila `fraud_status` = `accept` (atau kuncinya tidak ada), jadi hook outbox tidak pernah menerimanya.
+2. **Yang bisa sampai ke pembangun** hanya baris yang dibangun lewat **Bangun ulang & kirim** (super-admin) atau `fms:cocokkan-outbox`, yang mengambil status terbaru dari API Midtrans, bila Midtrans kini menjawab `challenge` atau `deny` untuk pembayaran yang sudah terbukukan lunas di web.
+3. **Akibatnya:** FMS menjawab `422 FRAUD_NOT_ACCEPTED` (permanen, tanpa coba lagi otomatis), baris web menjadi `NEEDS_ADMIN`, dan satu entri muncul di kotak Pengecualian FMS. Tidak ada uang yang terkirim atau tercatat salah; biayanya satu permintaan yang pasti ditolak dan satu entri untuk Finance.
+
+### Opsi dan akibat
+
+| | Opsi 1: tetap dikirim apa adanya (sekarang) | Opsi 2: ditahan seperti fraud status tidak diketahui |
+|---|---|---|
+| Sesuai kontrak §7 | Tidak (penyimpangan sadar) | Ya |
+| Visibilitas di FMS | Finance melihat entri `FRAUD_NOT_ACCEPTED` di kotak Pengecualian | Tidak ada entri; hanya admin web yang melihat baris `Perlu tindakan` |
+| Perubahan kode | Tidak ada | PR kecil terpisah di `FmsPayloadBuilder` dan `FmsFraudStatusTest` (bukan jalur uang) |
+| Risiko | Satu penolakan pasti per kejadian | Kasus yang sebelumnya terlihat di FMS kini hanya terlihat di web |
+
+### Rekomendasi developer
+
+**Opsi 2**, karena sesuai kontrak dan konsisten dengan kasus "tidak diketahui". Jalurnya sempit (pembayaran yang sudah terbukukan lunas di web, lalu Midtrans menjawab `challenge` atau `deny` saat baris dibangun ulang atau dicocokkan) dan frekuensinya tidak diketahui (tidak ada data produksi di sini), jadi **tidak mendesak**. Apakah Finance FMS memang ingin melihat entri itu **tidak dapat diverifikasi dari sini** (isi keputusan FMS tidak dapat dibuka); tanyakan ke sesi audit FMS sebelum memilih. Sampai dijawab, tidak ada kode yang diubah.
 
 **Jawaban CEO: menunggu**
 
