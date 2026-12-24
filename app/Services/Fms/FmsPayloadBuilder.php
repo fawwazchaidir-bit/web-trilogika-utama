@@ -11,8 +11,8 @@ use Illuminate\Support\Str;
 use JsonException;
 
 /**
- * Membangun payload kontrak FMS v1.1 (POST /participant-payments) dari pesanan dan satu baris buku pembayaran Midtrans,
- * lalu membekukannya sebagai STRING JSON. String itulah yang di-hash, ditandatangani, dikirim, dan dikirim ulang (byte
+ * Membangun payload kontrak FMS v1.2 (POST /participant-payments; v1.2 menambah payment.midtrans.fraudStatus, keputusan CEO
+ * #113) dari pesanan dan satu baris buku pembayaran Midtrans, lalu membekukannya sebagai STRING JSON. String itulah yang di-hash, ditandatangani, dikirim, dan dikirim ulang (byte
  * yang sama), jadi ledger yang berubah belakangan (void, refund, pelunasan manual, "anggap lunas") tidak mengubah apa
  * yang sudah dilaporkan.
  *
@@ -43,11 +43,29 @@ use JsonException;
  *  - payment.kind                : jenis dp | penuh; amount = nominal tanpa biaya layanan; serviceFee = admin_fee;
  *                                  grossAmount = amount + serviceFee; method = metode Midtrans (fallback payment_type
  *                                  pesanan, payment_method, lalu "other"); paidAt = dibayar_at ISO +07:00; source = midtrans
- *  - payment.midtrans            : orderId, transactionId, transactionStatus (settlement|capture). Id dan status dibaca
- *                                  dari buku pembayaran (kolom midtrans_transaction_*); baris lama tanpa kolom itu
+ *  - payment.midtrans            : orderId, transactionId, transactionStatus (settlement|capture), fraudStatus. Id dan status
+ *                                  dibaca dari buku pembayaran (kolom midtrans_transaction_*); baris lama tanpa kolom itu
  *                                  memakai objek transaksi bila diberikan pemanggil (mis. hasil fetchStatus untuk
  *                                  pencocokan celah), dan status jatuh ke credit_card = capture, selain itu settlement.
  *                                  Id transaksi yang tidak diketahui sama sekali = NEEDS_ADMIN (tidak mengarang id).
+ *  - payment.midtrans.fraudStatus: [kontrak v1.2, keputusan #113] fraud_status Midtrans apa adanya (accept|challenge|deny, huruf
+ *                                  kecil) dari OBJEK TRANSAKSI (hook webhook, hasil fetchStatus pada pencocokan celah dan
+ *                                  "Bangun ulang"); buku pembayaran tidak menyimpannya. Dikirim untuk SEMUA pembayaran bila
+ *                                  diketahui; bila tidak diketahui untuk settlement, kuncinya dihilangkan (opsional di FMS,
+ *                                  hanya informasi), dan settlement dengan challenge atau deny tetap dikirim apa adanya.
+ *                                  FMS hanya menerima transactionStatus capture bila fraudStatus = accept dan tidak
+ *                                  menganggap "tanpa kabar" sebagai accept, jadi untuk capture yang fraud status-nya BUKAN
+ *                                  accept web TIDAK mengirim dan TIDAK menebak: baris menjadi NEEDS_ADMIN tanpa payload
+ *                                  (keputusan CEO 24 Des 2026, K6 Opsi 2; kontrak §7):
+ *                                    - tidak diketahui (kosong, bukan teks, atau di luar accept|challenge|deny): alasan lokal
+ *                                      FRAUD_STATUS_TIDAK_DIKETAHUI ("Bangun ulang & kirim" mengambil statusnya dari Midtrans);
+ *                                    - challenge atau deny: alasan lokal FRAUD_BELUM_ACCEPT, pesannya menyebut fraud_status-nya
+ *                                      (untuk deny juga bahwa status lunas di web perlu dikoreksi admin, tidak otomatis).
+ *                                  Capture + accept dikirim. Capture dengan challenge atau deny seharusnya tidak pernah
+ *                                  tercatat sebagai lunas (MidtransPaymentService::apply hanya membukukan capture berstatus
+ *                                  accept), tetapi pembayaran lama yang membukukan capture tanpa fraud_status sebagai accept
+ *                                  dapat tertangkap di sini bila Midtrans kemudian menjawab challenge atau deny. Penolakan
+ *                                  FMS 422 FRAUD_NOT_ACCEPTED kini hanya jaring pengaman (FmsKlasifikasi tetap memetakannya).
  *
  * Kelas ini membaca relasi lewat loadMissing (eksplisit; lazy loading dilarang di non-produksi) dan tidak menulis apa pun.
  */
@@ -79,6 +97,9 @@ final class FmsPayloadBuilder
     /** Panjang jadwal terpanjang (hari kalender inklusif) yang dianggap jadwal oleh FMS (kontrak §5.1). */
     public const MAKS_HARI_JADWAL = 366;
 
+    /** Nilai fraud_status Midtrans yang diterima skema FMS v1.2 (payment.midtrans.fraudStatus); selain ini = tidak diketahui. */
+    public const FRAUD_STATUS_SAH = ['accept', 'challenge', 'deny'];
+
     /** Aturan email FMS: regex email bawaan zod 4 (z.email()) yang dipakai FMS, ditambah batas 200 karakter. */
     private const POLA_EMAIL = '/^(?:[A-Za-z0-9_\'+\-]+\.)*[A-Za-z0-9_\'+\-]*[A-Za-z0-9_+\-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}\z/';
 
@@ -95,8 +116,8 @@ final class FmsPayloadBuilder
     /**
      * @param  PesanProgram  $pesanan  pesanan pemilik pembayaran (relasi program, schedule, promoCode dimuat di sini bila belum)
      * @param  PembayaranPesanan  $pembayaran  baris buku pembayaran sumber midtrans, jenis dp atau penuh
-     * @param  object|null  $transaksi  objek transaksi Midtrans (transaction_id, transaction_status, payment_type) untuk baris
-     *                                  yang belum menyimpan id transaksinya; boleh null
+     * @param  object|null  $transaksi  objek transaksi Midtrans (transaction_id, transaction_status, fraud_status, payment_type):
+     *                                  sumber fraud_status, dan sumber id transaksi untuk baris yang belum menyimpannya; boleh null
      */
     public function bangun(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null): FmsPayloadHasil
     {
@@ -160,6 +181,29 @@ final class FmsPayloadBuilder
             return $gagal(FmsPayloadHasil::DATA_TIDAK_LENGKAP, 'ID transaksi Midtrans tidak tersimpan pada buku pembayaran. Bangun ulang akan mengambilnya dari Midtrans.');
         }
 
+        $statusTransaksi = $this->statusTransaksi($pembayaran, $transaksi);
+        $fraudStatus = $this->fraudStatus($transaksi);
+
+        // K6 Opsi 2: capture hanya sah dilaporkan bila fraud_status = accept. Selain itu ditahan (tanpa payload, tidak pernah
+        // dikirim); settlement tidak tersentuh aturan ini.
+        if ($statusTransaksi === 'capture' && $fraudStatus !== 'accept') {
+            if ($fraudStatus === null) {
+                return $gagal(FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI, 'Pembayaran kartu berstatus capture, tetapi fraud_status dari Midtrans tidak diketahui. FMS hanya menerima capture bila fraud_status = accept, jadi web tidak mengarangnya dan tidak mengirim pembayaran ini. Bangun ulang akan mengambil statusnya dari Midtrans.');
+            }
+
+            return $gagal(FmsPayloadHasil::FRAUD_BELUM_ACCEPT, self::pesanFraudBelumAccept($fraudStatus));
+        }
+
+        $midtrans = [
+            'orderId' => $midtransOrderId,
+            'transactionId' => $idTransaksi,
+            'transactionStatus' => $statusTransaksi,
+        ];
+
+        if ($fraudStatus !== null) {
+            $midtrans['fraudStatus'] = $fraudStatus;
+        }
+
         $program = [
             'id' => (int) $pesanan->id_program,
             'title' => $judul,
@@ -200,11 +244,7 @@ final class FmsPayloadBuilder
                 'method' => $this->metode($pembayaran, $pesanan, $transaksi),
                 'paidAt' => $pembayaran->dibayar_at->copy()->setTimezone(FmsKonfigurasi::ZONA)->format('Y-m-d\TH:i:sP'),
                 'source' => 'midtrans',
-                'midtrans' => [
-                    'orderId' => $midtransOrderId,
-                    'transactionId' => $idTransaksi,
-                    'transactionStatus' => $this->statusTransaksi($pembayaran, $transaksi),
-                ],
+                'midtrans' => $midtrans,
             ],
         ];
 
@@ -216,6 +256,22 @@ final class FmsPayloadBuilder
         }
 
         return FmsPayloadHasil::siap($eventId, $orderUuid, $json);
+    }
+
+    /**
+     * Pesan untuk capture yang fraud_status-nya challenge atau deny (disimpan di fms_outbox.pesan_terakhir, varchar 500).
+     * Hanya menyebut fraud_status-nya: tanpa id transaksi, nama, email, atau data pribadi lain. Untuk deny, pesannya juga
+     * menegaskan bahwa status lunas pesanan di web perlu dikoreksi admin dan web tidak mengoreksinya otomatis.
+     */
+    private static function pesanFraudBelumAccept(string $fraudStatus): string
+    {
+        $awal = 'Pembayaran kartu ini berstatus "capture" dengan fraud_status "'.$fraudStatus.'" di Midtrans, sehingga belum sah untuk diterbitkan invoice (kontrak FMS hanya menerima "accept"). Web menahannya dan tidak mengirim ke FMS.';
+
+        if ($fraudStatus === 'deny') {
+            return $awal.' Status lunas di web perlu dikoreksi admin; web tidak mengoreksinya otomatis. Periksa transaksinya di dasbor Midtrans. Bila sudah accept atau settlement, super-admin memilih "Bangun ulang & kirim"; bila tetap deny atau dibatalkan, koreksi status pesanan lalu tandai ditangani manual.';
+        }
+
+        return $awal.' Periksa transaksinya di dasbor Midtrans. Bila Midtrans sudah mengubahnya menjadi accept atau settlement, super-admin memilih "Bangun ulang & kirim". Bila tetap deny atau dibatalkan, pembayaran ini tidak sah: koreksi status pesanan di web dan tandai ditangani manual.';
     }
 
     /**
@@ -318,6 +374,38 @@ final class FmsPayloadBuilder
         }
 
         return $pembayaran->metode === 'credit_card' ? 'capture' : 'settlement';
+    }
+
+    /**
+     * Status transaksi menurut BUKU saja (tanpa objek transaksi): status yang tersimpan, selain itu tebakan menurut metode
+     * (kartu kredit = capture). Dipakai FmsOutboxService untuk memutuskan apakah baris perlu objek transaksi dari Midtrans.
+     */
+    public static function statusDariBuku(PembayaranPesanan $pembayaran): string
+    {
+        $tersimpan = strtolower(trim((string) $pembayaran->midtrans_transaction_status));
+
+        if (in_array($tersimpan, ['settlement', 'capture'], true)) {
+            return $tersimpan;
+        }
+
+        return $pembayaran->metode === 'credit_card' ? 'capture' : 'settlement';
+    }
+
+    /**
+     * fraud_status Midtrans dari objek transaksi, dinormalkan (huruf kecil, tanpa spasi): accept, challenge, atau deny.
+     * Null bila objek tidak ada, field kosong atau bukan teks, atau nilainya di luar tiga itu: tidak pernah ditebak.
+     */
+    private function fraudStatus(?object $transaksi): ?string
+    {
+        $nilai = $transaksi->fraud_status ?? null;
+
+        if (! is_string($nilai)) {
+            return null;
+        }
+
+        $nilai = strtolower(trim($nilai));
+
+        return in_array($nilai, self::FRAUD_STATUS_SAH, true) ? $nilai : null;
     }
 
     /**

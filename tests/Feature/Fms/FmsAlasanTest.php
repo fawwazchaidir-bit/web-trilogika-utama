@@ -1,24 +1,44 @@
 <?php
 
 use App\Services\Fms\FmsAlasan;
+use App\Services\Fms\FmsPayloadHasil;
+use Tests\Support\FmsKontrak;
 
 /**
- * Katalog alasan: setiap dari 16 alasan kontrak v1.1 punya pesan Indonesia, ditetapkan dapat diperbaiki dari web atau dari
- * FMS (atau keduanya, atau manual/teknis), dan alasan tak dikenal ditangani aman.
+ * Katalog alasan: setiap dari 18 alasan kontrak v1.2 punya pesan Indonesia, ditetapkan dapat diperbaiki dari web atau dari
+ * FMS (atau keduanya, atau manual/teknis), dan alasan tak dikenal ditangani aman. Daftarnya dibandingkan programatik dengan
+ * kutipan kontrak v1.2 (tests/Fixtures/fms/kontrak-v1.2-katalog-error.md).
  */
-const ALASAN_ENAM_BELAS = [
+const ALASAN_DELAPAN_BELAS = [
     'ACCOUNT_NOT_CONFIGURED', 'NUMBERING_NOT_CONFIRMED', 'BOOKS_CLOSED', 'ACCOUNT_OPENING_DATE', 'PRICE_MISMATCH', 'REGISTRATION_MISMATCH',
     'OVERPAYMENT', 'EXTERNAL_ID_REUSED', 'KIND_MISMATCH', 'KIND_NOT_SUPPORTED', 'PAID_AT_IN_FUTURE', 'INVOICE_CANCELLED',
     'INVOICE_NUMBER_COLLISION', 'PROGRAM_PERIOD_REQUIRED', 'PROGRAM_PERIOD_INVALID', 'SETTLED_BY_CREDIT_NOTE',
+    'FRAUD_NOT_ACCEPTED', 'TAX_PROFILE_MISMATCH',
 ];
+
+it('daftar alasan kotak Pengecualian di kode = daftar di kontrak v1.2 (18; dibaca programatik dari kutipan kontrak)', function () {
+    expect(FmsKontrak::daftarReasonKotak())->toHaveCount(18)
+        ->and(FmsAlasan::PENGECUALIAN_FMS)->toEqualCanonicalizing(FmsKontrak::daftarReasonKotak())
+        ->and(ALASAN_DELAPAN_BELAS)->toEqualCanonicalizing(FmsKontrak::daftarReasonKotak())
+        ->and(array_unique(FmsAlasan::PENGECUALIAN_FMS))->toHaveCount(18);
+});
 
 it('setiap alasan kontrak dikenal dan punya pesan Indonesia yang bukan pesan umum', function (string $alasan) {
     expect(FmsAlasan::dikenal($alasan))->toBeTrue()
         ->and(FmsAlasan::pengecualianFms($alasan))->toBeTrue()
         ->and(FmsAlasan::pesan($alasan))->not->toContain('belum dikenal web')
         ->and(mb_strlen(FmsAlasan::pesan($alasan)))->toBeGreaterThan(40)
+        // pesan_terakhir di fms_outbox berkolom 500 karakter (MySQL ketat menolak yang lebih panjang).
         ->and(mb_strlen(FmsAlasan::pesan($alasan)))->toBeLessThanOrEqual(500);
-})->with(ALASAN_ENAM_BELAS);
+})->with(ALASAN_DELAPAN_BELAS);
+
+it('kode alasan v1.2 yang baru: FRAUD_NOT_ACCEPTED dan TAX_PROFILE_MISMATCH', function () {
+    expect(FmsAlasan::FRAUD_NOT_ACCEPTED)->toBe('FRAUD_NOT_ACCEPTED')
+        ->and(FmsAlasan::TAX_PROFILE_MISMATCH)->toBe('TAX_PROFILE_MISMATCH')
+        ->and(FmsAlasan::bersihkanKode('fraud_not_accepted'))->toBe('FRAUD_NOT_ACCEPTED')
+        ->and(FmsAlasan::pesan('FRAUD_NOT_ACCEPTED'))->toContain('fraud_status')->toContain('Midtrans')->toContain('Bangun ulang')
+        ->and(FmsAlasan::pesan('TAX_PROFILE_MISMATCH'))->toContain('PKP')->toContain('Ubah profil pajak')->toContain('Proses ulang');
+});
 
 it('siapa yang memperbaiki: web, FMS, atau keduanya, sesuai kontrak §7 dan §17.7', function (string $alasan, bool $web, bool $fms) {
     expect(FmsAlasan::dapatDiperbaikiDiWeb($alasan))->toBe($web)->and(FmsAlasan::dapatDiperbaikiDiFms($alasan))->toBe($fms);
@@ -30,12 +50,19 @@ it('siapa yang memperbaiki: web, FMS, atau keduanya, sesuai kontrak §7 dan §17
     'ACCOUNT_OPENING_DATE' => ['ACCOUNT_OPENING_DATE', false, true],
     'INVOICE_NUMBER_COLLISION' => ['INVOICE_NUMBER_COLLISION', false, true],
     'SETTLED_BY_CREDIT_NOTE' => ['SETTLED_BY_CREDIT_NOTE', false, true],
+    // v1.2: profil pajak ada di FMS (Administrator mengoreksi), lalu Finance menekan "Proses ulang" atau web "Kirim ulang" dengan kunci baru.
+    'TAX_PROFILE_MISMATCH (Administrator FMS memperbaiki profil pajak)' => ['TAX_PROFILE_MISMATCH', false, true],
     // Perbaikan data/ledger/jam di web lalu bangun ulang dan kirim ulang.
     'PRICE_MISMATCH' => ['PRICE_MISMATCH', true, false],
     'REGISTRATION_MISMATCH' => ['REGISTRATION_MISMATCH', true, false],
     'KIND_MISMATCH' => ['KIND_MISMATCH', true, false],
     'PAID_AT_IN_FUTURE' => ['PAID_AT_IN_FUTURE', true, false],
     'PROGRAM_PERIOD_INVALID (Proses ulang di FMS tidak membantu)' => ['PROGRAM_PERIOD_INVALID', true, false],
+    // v1.2: Midtrans memutuskan; "Proses ulang" atas isi yang sama ditolak lagi (kontrak: fixableInFms = false), jadi web membangun ulang dari status terbaru.
+    'FRAUD_NOT_ACCEPTED (Proses ulang di FMS tidak membantu; web bangun ulang setelah Midtrans memutuskan)' => ['FRAUD_NOT_ACCEPTED', true, false],
+    'FRAUD_STATUS_TIDAK_DIKETAHUI (lokal; bangun ulang mengambil status dari Midtrans)' => ['FRAUD_STATUS_TIDAK_DIKETAHUI', true, false],
+    // K6 Opsi 2 (keputusan CEO 24 Des 2026): lokal; Midtrans memutuskan, lalu super-admin membangun ulang (atau mengoreksi pesanan dan menandai manual).
+    'FRAUD_BELUM_ACCEPT (lokal; capture challenge/deny ditahan, bangun ulang setelah Midtrans memutuskan)' => ['FRAUD_BELUM_ACCEPT', true, false],
     // Keduanya: jadwal diperbaiki di web ATAU produk ditandai "diakui saat terbit" di FMS.
     'PROGRAM_PERIOD_REQUIRED' => ['PROGRAM_PERIOD_REQUIRED', true, true],
     // Bukan perbaikan teknis di salah satu sisi: Finance menangani manual, atau bug klien.
@@ -45,13 +72,80 @@ it('siapa yang memperbaiki: web, FMS, atau keduanya, sesuai kontrak §7 dan §17
     'EXTERNAL_ID_REUSED' => ['EXTERNAL_ID_REUSED', false, false],
 ]);
 
-it('bangun ulang dari data terkini disarankan untuk EMAIL_TIDAK_VALID, VALIDATION, PRICE_MISMATCH, dan PROGRAM_PERIOD_*', function (string $alasan, bool $disarankan) {
+it('bangun ulang dari data terkini disarankan untuk EMAIL_TIDAK_VALID, VALIDATION, PRICE_MISMATCH, PROGRAM_PERIOD_*, dan fraud status kartu', function (string $alasan, bool $disarankan) {
     expect(FmsAlasan::disarankanBangunUlang($alasan))->toBe($disarankan);
 })->with([
     ['EMAIL_TIDAK_VALID', true], ['VALIDATION', true], ['PRICE_MISMATCH', true], ['PROGRAM_PERIOD_REQUIRED', true], ['PROGRAM_PERIOD_INVALID', true],
-    ['DATA_TIDAK_LENGKAP', true], ['PAYLOAD_RUSAK', true],
+    ['DATA_TIDAK_LENGKAP', true], ['PAYLOAD_RUSAK', true], ['FRAUD_NOT_ACCEPTED', true], ['FRAUD_STATUS_TIDAK_DIKETAHUI', true], ['FRAUD_BELUM_ACCEPT', true],
     ['ACCOUNT_NOT_CONFIGURED', false], ['BOOKS_CLOSED', false], ['OVERPAYMENT', false], ['SETTLED_BY_CREDIT_NOTE', false], ['RETRY_HABIS', false],
+    // Profil pajak ada di FMS: data pesanan di web tidak berubah, jadi bangun ulang tidak membantu (kirim ulang badan yang sama setelah dikoreksi).
+    ['TAX_PROFILE_MISMATCH', false],
 ]);
+
+it('alasan lokal FRAUD_STATUS_TIDAK_DIKETAHUI: dikenal, bukan alasan kotak Pengecualian FMS, berpesan Indonesia tanpa data pribadi', function () {
+    $alasan = FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI;
+
+    expect($alasan)->toBe('FRAUD_STATUS_TIDAK_DIKETAHUI')
+        ->and(FmsAlasan::dikenal($alasan))->toBeTrue()
+        ->and(FmsAlasan::pengecualianFms($alasan))->toBeFalse()
+        ->and(FmsAlasan::bersihkanKode($alasan))->toBe($alasan)
+        ->and(mb_strlen($alasan))->toBeLessThanOrEqual(60)
+        ->and(FmsAlasan::pesan($alasan))->toContain('fraud_status')->toContain('Bangun ulang')->not->toContain('belum dikenal web')
+        ->and(mb_strlen(FmsAlasan::pesan($alasan)))->toBeLessThanOrEqual(500);
+});
+
+it('alasan lokal FRAUD_BELUM_ACCEPT (K6 Opsi 2): dikenal, bukan alasan kotak Pengecualian FMS, pesan umum mencakup challenge dan deny, tanpa data pribadi', function () {
+    $alasan = FmsPayloadHasil::FRAUD_BELUM_ACCEPT;
+    $pesan = FmsAlasan::pesan($alasan);
+
+    expect($alasan)->toBe('FRAUD_BELUM_ACCEPT')
+        ->and(FmsAlasan::dikenal($alasan))->toBeTrue()
+        ->and(FmsAlasan::pengecualianFms($alasan))->toBeFalse()
+        ->and(FmsAlasan::bersihkanKode($alasan))->toBe($alasan)
+        ->and(mb_strlen($alasan))->toBeLessThanOrEqual(60)
+        ->and($pesan)->not->toContain('belum dikenal web')
+        ->and($pesan)->toContain('fraud_status "challenge" atau "deny"')->toContain('"capture"')->toContain('dasbor Midtrans')
+        ->and($pesan)->toContain('Web menahannya dan tidak mengirim ke FMS')->toContain('Bangun ulang & kirim')->toContain('tandai ditangani manual')
+        // deny: status lunas di web perlu dikoreksi admin, tidak otomatis (keputusan CEO 24 Des 2026)
+        ->and($pesan)->toContain('status lunas di web perlu dikoreksi admin (tidak otomatis)')
+        ->and(mb_strlen($pesan))->toBeLessThanOrEqual(500)
+        ->and(FmsAlasan::perbaikan($alasan))->toBe(FmsAlasan::PERBAIKI_WEB)
+        ->and(FmsAlasan::dapatDiperbaikiDiWeb($alasan))->toBeTrue()
+        ->and(FmsAlasan::dapatDiperbaikiDiFms($alasan))->toBeFalse()
+        ->and(FmsAlasan::disarankanBangunUlang($alasan))->toBeTrue();
+});
+
+it('katalog kode lokal FmsPayloadHasil bertambah satu menjadi 8 (FRAUD_BELUM_ACCEPT) dan semuanya dikenal; katalog 18 alasan FMS tidak berubah', function () {
+    // Daftar eksplisit: selisihnya tampil dengan nama kode, bukan hanya angka (dan konstanta non-alasan yang kelak ditambahkan
+    // ke FmsPayloadHasil terlihat sebagai selisih yang jelas, bukan sekadar hitungan yang bergeser).
+    $diharapkan = [
+        'EMAIL_TIDAK_VALID', 'NAMA_TIDAK_VALID', 'DATA_TIDAK_LENGKAP', 'HARGA_TIDAK_VALID', 'ID_TIDAK_VALID', 'JENIS_TIDAK_DIDUKUNG',
+        'FRAUD_STATUS_TIDAK_DIKETAHUI', 'FRAUD_BELUM_ACCEPT',
+    ];
+    $lokal = array_values((new ReflectionClass(FmsPayloadHasil::class))->getConstants());
+
+    expect($lokal)->toEqualCanonicalizing($diharapkan)
+        ->and($lokal)->toHaveCount(8)
+        ->and($lokal)->toContain('FRAUD_STATUS_TIDAK_DIKETAHUI')->toContain('FRAUD_BELUM_ACCEPT')
+        ->and(array_unique($lokal))->toHaveCount(8)
+        ->and(array_intersect($lokal, FmsAlasan::PENGECUALIAN_FMS))->toBe([])
+        ->and(FmsAlasan::PENGECUALIAN_FMS)->toHaveCount(18)
+        ->and(FmsAlasan::PENGECUALIAN_FMS)->not->toContain('FRAUD_BELUM_ACCEPT');
+
+    foreach ($lokal as $kode) {
+        expect(FmsAlasan::dikenal($kode))->toBeTrue("Kode lokal {$kode} belum ada di katalog FmsAlasan.")
+            ->and(FmsAlasan::pesan($kode))->not->toContain('belum dikenal web');
+    }
+});
+
+it('ditentukanMidtrans: hanya dua alasan lokal yang diputuskan Midtrans (FRAUD_BELUM_ACCEPT dan FRAUD_STATUS_TIDAK_DIKETAHUI), bukan alasan data maupun alasan FMS', function () {
+    expect(FmsAlasan::ditentukanMidtrans(FmsPayloadHasil::FRAUD_BELUM_ACCEPT))->toBeTrue()
+        ->and(FmsAlasan::ditentukanMidtrans(FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI))->toBeTrue();
+
+    foreach ([FmsPayloadHasil::EMAIL_TIDAK_VALID, FmsPayloadHasil::DATA_TIDAK_LENGKAP, 'FRAUD_NOT_ACCEPTED', FmsAlasan::PRICE_MISMATCH, 'GALAT_PROGRAM', '', null] as $alasan) {
+        expect(FmsAlasan::ditentukanMidtrans($alasan))->toBeFalse();
+    }
+});
 
 it('kode lokal dan penolakan non-Pengecualian juga punya pesan', function (string $alasan) {
     expect(FmsAlasan::dikenal($alasan))->toBeTrue()->and(FmsAlasan::pengecualianFms($alasan))->toBeFalse()->and(FmsAlasan::pesan($alasan))->not->toContain('belum dikenal web');
@@ -59,7 +153,7 @@ it('kode lokal dan penolakan non-Pengecualian juga punya pesan', function (strin
     'BEFORE_GO_LIVE', 'VALIDATION', 'IDEMPOTENCY_KEY_REUSED', 'BAD_REQUEST', 'IDEMPOTENCY_KEY_INVALID', 'IDEMPOTENCY_KEY_REQUIRED', 'PAYLOAD_TOO_LARGE',
     'INVOICE_NOT_ISSUED', 'CLIENT_INACTIVE', 'RETRY_HABIS', 'RESPONS_TIDAK_DIKENAL', 'PAYLOAD_RUSAK', 'KUNCI_TIDAK_VALID', 'PEMBAYARAN_DIBATALKAN',
     'PEMBAYARAN_DIREFUND', 'EMAIL_TIDAK_VALID', 'NAMA_TIDAK_VALID', 'DATA_TIDAK_LENGKAP', 'HARGA_TIDAK_VALID', 'ID_TIDAK_VALID', 'JENIS_TIDAK_DIDUKUNG',
-    'GALAT_PROGRAM',
+    'FRAUD_STATUS_TIDAK_DIKETAHUI', 'FRAUD_BELUM_ACCEPT', 'GALAT_PROGRAM',
 ]);
 
 it('penyebab gangguan sementara yang tersimpan di baris FAILED_RETRYABLE juga punya pesan', function (string $alasan) {

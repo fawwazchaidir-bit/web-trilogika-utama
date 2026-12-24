@@ -499,19 +499,23 @@ it('id dan status transaksi dibaca dari buku; baris lama memakai objek transaksi
         ->and($tanpaSumber->alasan)->toBe(FmsPayloadHasil::DATA_TIDAK_LENGKAP)
         ->and($tanpaSumber->json)->toBeNull();
 
-    $denganObjek = fmsPbBangun($pesanan, $lama, (object) ['transaction_id' => 'trx-susulan-123', 'transaction_status' => 'capture'])->data();
+    // Kontrak v1.2 (#113) dan K6 Opsi 2: capture hanya dilaporkan bila fraud_status = accept; tidak diketahui, challenge, atau deny = NEEDS_ADMIN (lihat FmsFraudStatusTest).
+    $denganObjek = fmsPbBangun($pesanan, $lama, (object) ['transaction_id' => 'trx-susulan-123', 'transaction_status' => 'capture', 'fraud_status' => 'accept'])->data();
     expect($denganObjek['payment']['midtrans']['transactionId'])->toBe('trx-susulan-123')
-        ->and($denganObjek['payment']['midtrans']['transactionStatus'])->toBe('capture');
+        ->and($denganObjek['payment']['midtrans']['transactionStatus'])->toBe('capture')
+        ->and($denganObjek['payment']['midtrans']['fraudStatus'])->toBe('accept');
 });
 
 it('transactionStatus: capture dari buku, settlement bawaan, tebakan kartu kredit = capture, nilai asing diabaikan', function () {
     [$pesanan, $baris] = fmsPbDibayar('FULL', [], ['payment_type' => 'credit_card', 'transaction_status' => 'capture']);
+    // Kontrak v1.2: fraud_status tidak disimpan di buku, jadi capture selalu dibangun bersama objek transaksi yang membawanya.
+    $objekKartu = FmsFixtures::transaksi($pesanan, ['payment_type' => 'credit_card', 'transaction_status' => 'capture']);
     expect($baris->midtrans_transaction_status)->toBe('capture')
-        ->and(fmsPbBangun($pesanan, $baris)->data()['payment']['midtrans']['transactionStatus'])->toBe('capture');
+        ->and(fmsPbBangun($pesanan, $baris, $objekKartu)->data()['payment']['midtrans']['transactionStatus'])->toBe('capture');
 
     // Baris lama kartu kredit tanpa status tersimpan: tebakan capture.
     DB::table('pembayaran_pesanan')->where('id', $baris->id)->update(['midtrans_transaction_status' => null]);
-    expect(fmsPbBangun($pesanan, $baris->fresh())->data()['payment']['midtrans']['transactionStatus'])->toBe('capture');
+    expect(fmsPbBangun($pesanan, $baris->fresh(), $objekKartu)->data()['payment']['midtrans']['transactionStatus'])->toBe('capture');
 
     // Status asing dari Midtrans (mis. pending) tidak pernah dikirim; jatuh ke tebakan menurut metode.
     [$pesanan, $baris] = fmsPbDibayar('FULL', [], ['transaction_status' => 'pending']);

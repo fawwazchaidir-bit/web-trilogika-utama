@@ -205,7 +205,7 @@ it('buku lama tanpa id transaksi: id diambil dari Midtrans (hanya jalur susulan)
     celahNyalakan();
     $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) use ($buku) {
         $mock->shouldReceive('fetchStatus')->once()->with($buku->midtrans_order_id)
-            ->andReturn((object) ['transaction_id' => 'trx-susulan-001', 'transaction_status' => 'capture', 'payment_type' => 'credit_card']);
+            ->andReturn((object) ['transaction_id' => 'trx-susulan-001', 'transaction_status' => 'capture', 'fraud_status' => 'accept', 'payment_type' => 'credit_card']);
     });
 
     celahCocokkan();
@@ -214,7 +214,8 @@ it('buku lama tanpa id transaksi: id diambil dari Midtrans (hanya jalur susulan)
     $payload = json_decode($baris->payload, true);
     expect($baris->status_sinkron)->toBe(FmsOutbox::PENDING)
         ->and($payload['payment']['midtrans']['transactionId'])->toBe('trx-susulan-001')
-        ->and($payload['payment']['midtrans']['transactionStatus'])->toBe('capture');
+        ->and($payload['payment']['midtrans']['transactionStatus'])->toBe('capture')
+        ->and($payload['payment']['midtrans']['fraudStatus'])->toBe('accept');
 });
 
 it('id transaksi tidak dapat diambil dari Midtrans: baris NEEDS_ADMIN (DATA_TIDAK_LENGKAP), tidak dikirim dan tidak mengarang id', function () {

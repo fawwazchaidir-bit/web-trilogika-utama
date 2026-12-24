@@ -7,9 +7,11 @@ namespace App\Services\Fms;
  * dapat memperbaiki (web atau FMS), dan apakah "bangun ulang dari data terkini" membantu. Dibaca halaman admin tahap
  * berikutnya, jadi teksnya ditulis untuk admin yang bukan pengembang.
  *
- * Sumber daftar: kontrak FMS v1.1 §7 ("Daftar kode reason yang masuk kotak masuk": 16 alasan). Kontrak dapat bertambah
- * secara aditif; reason yang belum dikenal diperlakukan sebagai penolakan permanen (kontrak §7 "Jaminan baru v1.1") dan
- * ditampilkan apa adanya (sudah dibersihkan menjadi A-Z0-9_) dengan pesan umum, lihat pesan().
+ * Sumber daftar: kontrak FMS v1.2 §7 ("Daftar kode reason yang masuk kotak masuk": 18 alasan; v1.1 punya 16, v1.0 punya 13).
+ * v1.2 menambah FRAUD_NOT_ACCEPTED (keputusan CEO #113: kartu capture hanya sah bila fraudStatus = accept) dan
+ * TAX_PROFILE_MISMATCH (#110: profil pajak FMS berstatus PKP). Kontrak dapat bertambah secara aditif; reason yang belum
+ * dikenal diperlakukan sebagai penolakan permanen (kontrak §7 "Jaminan baru v1.1") dan ditampilkan apa adanya (sudah
+ * dibersihkan menjadi A-Z0-9_) dengan pesan umum, lihat pesan().
  *
  * Isi kolom fms_outbox.alasan HANYA berasal dari katalog ini atau dari kode yang sudah dibersihkan bersihkanKode():
  * teks bebas dari FMS (message) tidak pernah disimpan, karena dapat memuat data pribadi.
@@ -24,7 +26,7 @@ namespace App\Services\Fms;
  */
 final class FmsAlasan
 {
-    // Enam belas alasan kotak Pengecualian FMS (kontrak v1.1 §7).
+    // Delapan belas alasan kotak Pengecualian FMS (kontrak v1.2 §7).
     public const ACCOUNT_NOT_CONFIGURED = 'ACCOUNT_NOT_CONFIGURED';
 
     public const NUMBERING_NOT_CONFIRMED = 'NUMBERING_NOT_CONFIRMED';
@@ -57,12 +59,23 @@ final class FmsAlasan
 
     public const SETTLED_BY_CREDIT_NOTE = 'SETTLED_BY_CREDIT_NOTE';
 
-    /** Keenam belas alasan di atas, urut seperti kontrak. */
+    /**
+     * [v1.2, #113] Kartu capture yang fraudStatus-nya bukan accept (challenge, deny, atau tidak dikirim web). 422, tidak dapat
+     * diperbaiki lewat "Proses ulang". Sejak keputusan CEO 24 Des 2026 (K6 Opsi 2) web menahan kasus itu sendiri
+     * (FmsPayloadHasil::FRAUD_BELUM_ACCEPT dan FRAUD_STATUS_TIDAK_DIKETAHUI), jadi jawaban ini tinggal jaring pengaman.
+     */
+    public const FRAUD_NOT_ACCEPTED = 'FRAUD_NOT_ACCEPTED';
+
+    /** [v1.2, #110] Profil pajak FMS berstatus PKP padahal invoice web diterbitkan tanpa PPN. 422, dapat diperbaiki di FMS lalu "Proses ulang". */
+    public const TAX_PROFILE_MISMATCH = 'TAX_PROFILE_MISMATCH';
+
+    /** Kedelapan belas alasan di atas, urut seperti kontrak v1.2 §7 (13 dari v1.0, tiga dari v1.1, dua dari v1.2). */
     public const PENGECUALIAN_FMS = [
         self::ACCOUNT_NOT_CONFIGURED, self::NUMBERING_NOT_CONFIRMED, self::BOOKS_CLOSED, self::ACCOUNT_OPENING_DATE,
         self::PRICE_MISMATCH, self::REGISTRATION_MISMATCH, self::OVERPAYMENT, self::EXTERNAL_ID_REUSED, self::KIND_MISMATCH,
         self::KIND_NOT_SUPPORTED, self::PAID_AT_IN_FUTURE, self::INVOICE_CANCELLED, self::INVOICE_NUMBER_COLLISION,
         self::PROGRAM_PERIOD_REQUIRED, self::PROGRAM_PERIOD_INVALID, self::SETTLED_BY_CREDIT_NOTE,
+        self::FRAUD_NOT_ACCEPTED, self::TAX_PROFILE_MISMATCH,
     ];
 
     // Penolakan FMS yang TIDAK masuk kotak Pengecualian.
@@ -140,7 +153,7 @@ final class FmsAlasan
         $teknis = self::PERBAIKI_TEKNIS;
 
         return [
-            // --- 16 alasan kotak Pengecualian FMS ---
+            // --- 18 alasan kotak Pengecualian FMS ---
             self::ACCOUNT_NOT_CONFIGURED => ['pesan' => 'Akun penerima pembayaran atau tanggal go-live untuk kredensial web ini belum diatur di FMS. Administrator FMS mengaturnya di Pengaturan > Integrasi, lalu Finance menekan "Proses ulang" di Pengecualian integrasi.', 'perbaikan' => $fms, 'bangun_ulang' => false],
             self::NUMBERING_NOT_CONFIRMED => ['pesan' => 'Penomoran invoice di FMS belum dikonfirmasi Administrator. Setelah dikonfirmasi, Finance menekan "Proses ulang" di Pengecualian integrasi.', 'perbaikan' => $fms, 'bangun_ulang' => false],
             self::BOOKS_CLOSED => ['pesan' => 'Tanggal pembayaran berada di periode buku FMS yang sudah ditutup. Finance membuka periodenya di FMS lalu menekan "Proses ulang".', 'perbaikan' => $fms, 'bangun_ulang' => false],
@@ -157,6 +170,12 @@ final class FmsAlasan
             self::PROGRAM_PERIOD_REQUIRED => ['pesan' => 'FMS mewajibkan periode pelaksanaan program, tetapi jadwal yang dikirim tidak lengkap atau tidak dapat dipakai (kosong, satu sisi, atau lebih dari 366 hari). Program berjadwal: perbaiki jadwalnya di web, bangun ulang, lalu kirim ulang. Program tanpa jadwal: Finance menandai produknya "diakui saat terbit" di FMS lalu menekan "Proses ulang".', 'perbaikan' => $keduanya, 'bangun_ulang' => true],
             self::PROGRAM_PERIOD_INVALID => ['pesan' => 'Tanggal selesai jadwal program lebih awal daripada tanggal mulainya. Perbaiki jadwal program di web, bangun ulang, lalu kirim ulang ("Proses ulang" di FMS tidak membantu).', 'perbaikan' => $web, 'bangun_ulang' => true],
             self::SETTLED_BY_CREDIT_NOTE => ['pesan' => 'Invoice pesanan ini sudah punya nota kredit sehingga tidak ada lagi sisa tagihan. Finance Manager membatalkan nota kredit bila keliru lalu menekan "Proses ulang"; bila benar, uang peserta dikembalikan (refund) lalu ditandai ditangani manual.', 'perbaikan' => $fms, 'bangun_ulang' => false],
+            // v1.2. FRAUD_NOT_ACCEPTED: bukan perbaikan di FMS ("Proses ulang" atas isi yang sama ditolak lagi); jalannya lewat Midtrans lalu
+            // web membangun ulang dan mengirim dengan kunci baru, sehingga dikelompokkan sebagai perbaikan sisi web. Sejak K6 Opsi 2
+            // web tidak lagi mengirim capture yang bukan accept; baris ini hanya muncul bila FMS tetap menolaknya (jaring pengaman). TAX_PROFILE_MISMATCH:
+            // profil pajak ada di FMS; setelah dikoreksi, "Proses ulang" Finance atau "Kirim ulang" (kunci baru, badan sama) berhasil.
+            self::FRAUD_NOT_ACCEPTED => ['pesan' => 'Pembayaran kartu berstatus "capture", tetapi fraud_status dari Midtrans bukan "accept" (challenge, deny, atau tidak dikirim), sehingga FMS tidak menerbitkan invoice dan tidak mencatat pembayarannya. Jangan dicatat manual dulu: periksa transaksinya di dasbor Midtrans. Bila sudah accept atau settlement, super-admin memilih "Bangun ulang & kirim" ("Proses ulang" di FMS tidak membantu). Bila ditolak atau batal, Finance menandai selesai di FMS dan super-admin menandai ditangani manual di web.', 'perbaikan' => $web, 'bangun_ulang' => true],
+            self::TAX_PROFILE_MISMATCH => ['pesan' => 'Pengaturan perusahaan di FMS menandai lembaga sebagai PKP, padahal invoice dari web diterbitkan tanpa PPN, sehingga FMS menolak pesanan baru ini dan tidak membuat apa pun. Administrator FMS memeriksa Pajak > Ubah profil pajak; bila lembaga bukan PKP, centang PKP dihapus lalu Finance menekan "Proses ulang" (atau admin web menekan "Kirim ulang"). Bila lembaga memang PKP, hentikan pengiriman, tangani pesanan manual di FMS, tandai ditangani manual, dan minta keputusan baru (PPN).', 'perbaikan' => $fms, 'bangun_ulang' => false],
 
             // --- Penolakan FMS di luar kotak Pengecualian ---
             self::BEFORE_GO_LIVE => ['pesan' => 'FMS menolak karena pembayaran terjadi sebelum tanggal go-live kredensial di FMS, jadi diabaikan. Pastikan FMS_GO_LIVE_DATE di web sama dengan tanggal go-live di FMS.', 'perbaikan' => $teknis, 'bangun_ulang' => false],
@@ -199,6 +218,10 @@ final class FmsAlasan
             FmsPayloadHasil::HARGA_TIDAK_VALID => ['pesan' => 'Angka tagihan pesanan tidak memenuhi aturan FMS (total tagihan, diskon, atau nominal pembayaran). Periksa angka pesanan, bangun ulang, lalu kirim.', 'perbaikan' => $web, 'bangun_ulang' => true],
             FmsPayloadHasil::ID_TIDAK_VALID => ['pesan' => 'ID pesanan atau ID transaksi Midtrans tidak memenuhi aturan FMS (kesalahan data). Laporkan ke pengembang.', 'perbaikan' => $teknis, 'bangun_ulang' => false],
             FmsPayloadHasil::JENIS_TIDAK_DIDUKUNG => ['pesan' => 'Hanya pembayaran Midtrans berjenis DP atau Penuh yang dilaporkan ke FMS. Baris ini tidak dapat dikirim.', 'perbaikan' => $manual, 'bangun_ulang' => false],
+            // K6 Opsi 2 (keputusan CEO 24 Des 2026): capture + challenge atau deny ditahan di web. Pesan umum untuk keduanya; pesan
+            // khusus (menyebut fraud_status-nya) ada di pesan_terakhir baris, dari FmsPayloadBuilder.
+            FmsPayloadHasil::FRAUD_BELUM_ACCEPT => ['pesan' => 'Pembayaran kartu ini berstatus "capture" dengan fraud_status "challenge" atau "deny" di Midtrans, sehingga belum sah untuk diterbitkan invoice (kontrak FMS hanya menerima "accept"). Web menahannya dan tidak mengirim ke FMS. Periksa transaksinya di dasbor Midtrans. Bila sudah accept atau settlement, super-admin memilih "Bangun ulang & kirim". Bila tetap deny atau dibatalkan, pembayaran ini tidak sah: status lunas di web perlu dikoreksi admin (tidak otomatis), lalu tandai ditangani manual.', 'perbaikan' => $web, 'bangun_ulang' => true],
+            FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI => ['pesan' => 'Pembayaran kartu ini berstatus "capture", tetapi fraud_status dari Midtrans tidak diketahui. FMS hanya menerima "capture" bila fraud_status "accept", jadi web tidak menebaknya dan tidak mengirim pembayaran ini. Super-admin memilih "Bangun ulang & kirim": web mengambil status terbaru dari Midtrans. Bila status fraud tetap tidak diketahui atau bukan "accept", periksa transaksinya di dasbor Midtrans.', 'perbaikan' => $web, 'bangun_ulang' => true],
         ];
     }
 
@@ -208,7 +231,7 @@ final class FmsAlasan
         return $alasan !== null && array_key_exists($alasan, self::katalog());
     }
 
-    /** Apakah ini salah satu dari 16 alasan kotak Pengecualian FMS (kontrak v1.1 §7)? */
+    /** Apakah ini salah satu dari 18 alasan kotak Pengecualian FMS (kontrak v1.2 §7)? */
     public static function pengecualianFms(?string $alasan): bool
     {
         return $alasan !== null && in_array($alasan, self::PENGECUALIAN_FMS, true);
@@ -267,6 +290,16 @@ final class FmsAlasan
         $kode = self::bersihkanKode($alasan);
 
         return $kode !== null && (self::katalog()[$kode]['bangun_ulang'] ?? false);
+    }
+
+    /**
+     * Apakah alasan lokal ini diputuskan oleh Midtrans, bukan oleh data di web (FRAUD_BELUM_ACCEPT, FRAUD_STATUS_TIDAK_DIKETAHUI)?
+     * Tidak ada isian pesanan yang dapat diperbaiki admin; yang menentukan adalah fraud_status di Midtrans. Dipakai untuk
+     * memilih kalimat saran pada pesan penolakan "Bangun ulang & kirim" dan "Kirim ulang".
+     */
+    public static function ditentukanMidtrans(?string $alasan): bool
+    {
+        return in_array($alasan, [FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI, FmsPayloadHasil::FRAUD_BELUM_ACCEPT], true);
     }
 
     /**
