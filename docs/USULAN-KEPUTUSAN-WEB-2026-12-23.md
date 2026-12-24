@@ -35,6 +35,27 @@ Audit 23 Des menulis sebelum deploy. `docs/LOG-DEPLOY-PRODUKSI.md` mencatat kead
 | **K6** | Kartu `capture` dengan fraud status `challenge` atau `deny` yang sampai ke pembangun payload (lewat Bangun ulang atau pencocok) dikirim apa adanya agar FMS menolak, padahal kontrak §7 meminta web tidak mengirimnya. Dipertahankan atau ditahan? | Tahan (sesuai kontrak §7), tetapi **bukan tanpa kode**: perlu PR kecil terpisah. Sampai dijawab, yang berlaku adalah perilaku kode PR #67 (belum di `main` dan belum di produksi; fitur FMS juga mati): paling buruk satu penolakan di FMS per kejadian |
 | **Lampiran** | 11 pertanyaan kecil PR #68 yang sudah memakai nilai bawaan | Tidak perlu dijawab satu per satu bila bawaan diterima |
 
+## Glosarium singkat
+
+Istilah teknis yang dipakai di butir di bawah. Penjelasan ini hanya untuk membaca dokumen; tidak mengubah isi pertanyaan atau rekomendasi.
+
+| Istilah | Arti singkat |
+|---|---|
+| Antrean FMS (`fms_outbox`) | Tabel di web yang berisi satu baris untuk tiap pembayaran Midtrans yang dilaporkan ke FMS, beserta statusnya |
+| Salinan beku (payload) | Isi pembayaran (program, harga, dan data peserta: nama, email, telepon) yang disimpan pada baris antrean saat dibuat dan dikirim apa adanya ke FMS |
+| Status akhir | Baris yang sudah selesai: "Invoice terbit" (`SENT`), "Ditangani manual" (`DISMISSED`), atau "Diabaikan" (`IGNORED`) |
+| Perlu tindakan (`NEEDS_ADMIN`) | Baris yang tidak dikirim ulang otomatis dan menunggu admin atau Finance |
+| Kotak Pengecualian FMS | Daftar di FMS untuk kiriman web yang ditolak dan perlu ditangani Finance (menurut audit; sisi FMS tidak terverifikasi dari repositori) |
+| Pencocok (`fms:cocokkan-outbox`) | Tugas terjadwal tiap jam yang membuatkan baris antrean untuk pembayaran yang terlewat |
+| Webhook | Pemberitahuan otomatis dari Midtrans ke web saat status pembayaran berubah; jalur utama pencatatan pembayaran |
+| `capture`, fraud status | `capture` adalah status transaksi kartu dari Midtrans dan belum tentu lunas; hasil pemeriksaan penipuan (fraud status) menentukan: `accept` (diterima), `challenge` (perlu ditinjau di dasbor Midtrans), `deny` (ditolak) |
+| Kunci pengaman (`withoutOverlapping`) | Penanda yang mencegah satu tugas terjadwal berjalan dobel; kedaluwarsa sendiri setelah 10 atau 30 menit |
+| Galat fatal | Kegagalan PHP yang mematikan proses seketika (misalnya memori habis atau `exit()`) dan tidak dapat ditangkap kode |
+| Mode dalam-proses (`proc_open`) | Karena hosting mematikan `proc_open` (fungsi PHP untuk menjalankan proses lain), semua tugas terjadwal berjalan berurutan di dalam satu proses `schedule:run` |
+| `information_schema` | Katalog bawaan database yang berisi daftar tabel dan kolom, bukan data pesanan atau peserta |
+| `TAK_DIKENAL` | Status pada pencocokan settlement untuk transaksi Midtrans yang tidak ada di FMS (menurut audit) |
+| "Diakui saat terbit" | Penanda pada produk di FMS: pendapatannya diakui saat invoice terbit, sehingga tidak butuh periode pelaksanaan program (rincian di FMS tidak terverifikasi dari repositori) |
+
 ---
 
 ## K2. Pembayaran web sebelum tanggal go-live: manual atau otomatis untuk bulan terbuka
@@ -313,6 +334,8 @@ Keduanya sudah **berjalan di kode yang terpasang di produksi** sejak deploy 24 D
 
 ### K4a. Jam retensi payload: 90 hari sejak dibuat, atau sejak status akhir
 
+**Intinya untuk CEO.** Setiap pembayaran yang dikirim ke FMS lebih dulu disimpan di web sebagai salinan beku yang memuat nama, email, dan telepon peserta. Salinan itu dikosongkan otomatis setelah 90 hari; yang belum ditetapkan adalah 90 hari itu dihitung sejak salinan dibuat (yang berjalan sekarang) atau sejak barisnya mencapai status akhir (Invoice terbit, Ditangani manual, atau Diabaikan). Pilihannya menimbang lama data pribadi tersimpan terhadap lama dua fungsi admin yang membaca salinan itu (peringatan perubahan tagihan dan tombol "Kirim ulang" biasa) masih tersedia.
+
 **Pertanyaan.** Salinan beku data peserta dikosongkan 90 hari sejak baris dibuat (yang berjalan sekarang), atau 90 hari sesudah baris mencapai status akhir?
 
 **Konteks.** Tiap pembayaran yang dikirim ke FMS disimpan sebagai salinan beku (nama, email, dan telepon peserta) di tabel antrean. Keputusan D8 (22 Des) menetapkan angka **90 hari**, sama dengan LMS, tetapi tidak menyebut **sejak kapan** dihitung. Tiap malam 02.40 WIB `fms:prune` mengosongkan isi salinan itu; status, nomor dokumen, sidik jari, dan waktu tetap permanen. Hanya baris berstatus akhir (`SENT`, `DISMISSED`, `IGNORED`) yang dipangkas; baris yang belum selesai (`PENDING`, `SENDING`, `FAILED_RETRYABLE`, `NEEDS_ADMIN`) **tidak pernah** dipangkas, berumur berapa pun (`app/Services/Fms/FmsPemangkas.php`).
@@ -333,6 +356,8 @@ Keduanya sudah **berjalan di kode yang terpasang di produksi** sejak deploy 24 D
 **Jawaban CEO: menunggu**
 
 ### K4b. Galat fatal pada tugas terjadwal di mode dalam-proses
+
+**Intinya untuk CEO.** Tugas terjadwal di web (misalnya pengecekan ulang pembayaran Midtrans dan, setelah FMS menyala, pengiriman invoice dan email) memakai kunci pengaman agar tidak berjalan dobel. Bila satu tugas mati mendadak karena galat fatal, kuncinya tertahan 10 sampai 30 menit dan tugas itu tidak berjalan sampai kunci kedaluwarsa atau dilepas dengan satu perintah manual; webhook Midtrans, jalur utama pencatatan pembayaran, tidak lewat cron sehingga tidak ikut terhenti. Pertanyaannya: pemulihan manual itu diterima (berjalan sekarang), atau kode jadwal diubah agar kunci dilepas otomatis (perilaku baru yang belum teruji di produksi)?
 
 **Pertanyaan.** Disahkan bahwa galat fatal pada tugas terjadwal menahan kunci pengamannya sampai kedaluwarsa dan dipulihkan dengan perintah manual (yang berjalan sekarang), atau kode diubah agar kunci dilepas otomatis?
 
@@ -356,6 +381,8 @@ Pemulihan manual: `php artisan schedule:clear-cache`. Gejalanya terlihat di `php
 ---
 
 ## K5. K-W6: "jejak kecil saat fitur mati"
+
+**Intinya untuk CEO.** Walau integrasi FMS dimatikan, web masih menjalankan beberapa pembacaan database kecil: dua pemeriksaan struktur tabel saat mencatat pembayaran Midtrans dan satu pembacaan antrean FMS di halaman detail pesanan. Pemeriksaan struktur tabel berada di kode pencatatan pembayaran, yaitu jalur uang, yang tidak boleh disentuh tanpa izin eksplisit CEO. Pertanyaannya: dibiarkan seperti sekarang, atau dirapikan lewat PR kecil terpisah yang memerlukan izin tertulis CEO?
 
 **Pertanyaan.** Dibiarkan seperti sekarang, atau dibuat PR kecil terpisah yang menyentuh jalur uang untuk merapikannya?
 
