@@ -362,7 +362,7 @@ Penjaga lama yang harus tetap hijau: `PembayaranSatuPintuTest` (pemindai satu pi
 - Baru: "Bangun ulang & kirim" atas baris `FRAUD_BELUM_ACCEPT` yang kini `accept` di Midtrans: terkirim dengan kunci `:r2` dan `fraudStatus: accept`.
 - Baru: pencocokan celah (`fms:cocokkan-outbox`) untuk `capture` + `challenge` atau `deny`: `NEEDS_ADMIN/FRAUD_BELUM_ACCEPT`, tanpa email, nol permintaan HTTP ke FMS.
 - Tidak diubah dan tetap lulus: `settlement` + `challenge` atau `deny` dikirim (`fraudStatus` hanya informasi), `capture` + `accept` dikirim, `capture` tanpa `fraud_status` menjadi `FRAUD_STATUS_TIDAK_DIKETAHUI`, dan semua tes lewat `MidtransPaymentService` (perilaku uang tidak berubah).
-- Panel detail dan halaman Sinkron FMS menampilkan `FRAUD_BELUM_ACCEPT` sebagai perlu tindakan, dengan tombol "Bangun ulang & kirim" (super-admin) dan "Tandai ditangani manual". `FmsAlasanTest`: katalog kode lokal bertambah satu; katalog 18 alasan FMS tidak berubah.
+- Panel detail dan halaman Sinkron FMS menampilkan `FRAUD_BELUM_ACCEPT` sebagai perlu tindakan, dengan tombol "Bangun ulang & kirim" dan "Tandai ditangani manual" (keduanya hanya super-admin; admin biasa tidak mendapat kedua tombol itu). `FmsAlasanTest`: katalog kode lokal bertambah satu; katalog 18 alasan FMS tidak berubah.
 
 **Hasil verifikasi PR lanjutan (22 Des 2026, commit `5f7640c`; PHP 8.1.2 sungguhan, SQLite `:memory:`, API Midtrans, FMS, dan LMS dipalsukan):**
 
