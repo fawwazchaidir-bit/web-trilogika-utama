@@ -142,6 +142,8 @@ Tambahkan di cPanel, *Cron Jobs*, tiap menit (cek path PHP dengan `which php`):
 
 Cron ini menjalankan `payments:sync-pending` tiap 10 menit sebagai jaring pengaman status pembayaran.
 
+Satu putaran `payments:sync-pending` dibatasi supaya banyak panggilan Midtrans yang lambat atau gagal tidak menumpuk: anggaran waktu 240 detik (`--detik`; pesanan baru tidak dimulai sesudahnya, sisanya dikerjakan putaran berikutnya; exit code tetap 0 dengan log warning) dan berhenti dengan exit code 1 serta log warning bila 5 panggilan gagal berturut-turut atau semua pesanan yang dicek gagal. Hanya putaran dengan exit code 1 yang tidak mencatat "terakhir berhasil" di `php artisan app:cek-jadwal`; bila peringatan itu muncul padahal cron benar, cari `payments:sync-pending dihentikan` atau `semua panggilan Midtrans gagal` di `storage/logs`. Pesanan yang gagal dicek dipindah ke belakang antrean.
+
 ### URL webhook dan API
 
 | Fungsi | URL |
