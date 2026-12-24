@@ -6,7 +6,7 @@ use App\Services\Fms\FmsKonfigurasi;
 |--------------------------------------------------------------------------
 | Integrasi FMS (sistem keuangan): pembayaran peserta -> invoice otomatis
 |--------------------------------------------------------------------------
-| Kontrak: docs/INTEGRASI-WEB-UTAMA.md di repositori FMS (v1.1). Web melaporkan SETIAP pembayaran Midtrans yang sudah
+| Kontrak: docs/INTEGRASI-WEB-UTAMA.md di repositori FMS (v1.2). Web melaporkan SETIAP pembayaran Midtrans yang sudah
 | terverifikasi (DP atau penuh) lewat outbox (tabel fms_outbox); pengiriman ke FMS dikerjakan command terjadwal, tidak
 | pernah di jalur webhook/callback Midtrans.
 |

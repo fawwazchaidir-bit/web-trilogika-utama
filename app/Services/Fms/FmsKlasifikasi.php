@@ -4,7 +4,7 @@ namespace App\Services\Fms;
 
 /**
  * Peta respons POST /participant-payments menjadi keputusan (FmsKeputusan). MURNI: tanpa database, jam, jaringan, atau
- * log, supaya setiap kode dan reason di kontrak FMS v1.1 (§3 kode respons, §7 katalog error, §17.7 ringkasan tindakan)
+ * log, supaya setiap kode dan reason di kontrak FMS v1.2 (§3 kode respons, §7 katalog error, §17.7 ringkasan tindakan)
  * dapat diuji dalam satu tabel.
  *
  * Penanda penolakan = `reason` bila ada, selain itu `code`: kontrak menulis IDEMPOTENCY_IN_PROGRESS sebagai reason dari
@@ -20,7 +20,9 @@ namespace App\Services\Fms;
  *   409 IDEMPOTENCY_IN_PROGRESS             -> COBA_LAGI, kunci SAMA, hormati Retry-After
  *   409 CONCURRENT_DUPLICATE                -> KUNCI_BARU sekali (kunci :r<n>); bila sudah pernah, COBA_LAGI biasa
  *   422 BEFORE_GO_LIVE                      -> ABAIKAN (IGNORED)
- *   409/422 dengan salah satu dari 16 reason -> PERLU_ADMIN (reason disimpan)
+ *   409/422 dengan salah satu dari 18 reason -> PERLU_ADMIN (reason disimpan; v1.2: FRAUD_NOT_ACCEPTED dan TAX_PROFILE_MISMATCH,
+ *                                              keduanya permanen: berhenti retry otomatis. Sejak K6 Opsi 2 web menahan capture
+ *                                              yang bukan accept sebelum dikirim, jadi FRAUD_NOT_ACCEPTED tinggal jaring pengaman)
  *   422 IDEMPOTENCY_KEY_REUSED, 422 VALIDATION tanpa reason, 400, 413, 409 INVOICE_NOT_ISSUED / CLIENT_INACTIVE
  *                                           -> PERLU_ADMIN (anggap bug klien; hanya PATH fieldErrors yang disimpan)
  *   4xx dengan reason yang tidak dikenal    -> PERLU_ADMIN (kontrak: perlakukan sebagai 4xx permanen)

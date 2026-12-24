@@ -96,8 +96,11 @@ php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
 Isi `.env` produksi **sebelum** menjalankan perintah artisan apa pun, lalu:
 
 ```bash
-# 1. Backup database, lalu unggah kode / git pull
-composer install --no-dev --optimize-autoloader
+# 1. Backup database, lalu unggah kode / git pull --ff-only
+# Di hosting produksi proc_open dimatikan untuk PHP CLI: skrip Composer gagal dan situs tertahan di mode pemeliharaan
+# (terjadi 15 Des 2026). Karena itu --no-scripts + package:discover. Perintah lengkap (down ... up): docs/LOG-DEPLOY-PRODUKSI.md.
+composer install --no-dev --optimize-autoloader --no-scripts
+php artisan package:discover --ansi
 php artisan migrate --force
 cp deploy/storage-htaccess storage/app/public/.htaccess   # proteksi folder upload
 php artisan config:cache
@@ -117,7 +120,7 @@ Berlaku untuk setiap rilis ke produksi:
 
 1. **Backup database** sebelum apa pun (minimal tabel `programs`, `pesan_programs`, `pesertas`, `e_sertifs`, `sertifikat_kompetensis`, `users`).
 2. Baca migrasi baru di rilis ini; migrasi yang mengubah foreign key atau menormalkan data sebaiknya dicoba dulu di salinan database (staging), dan jangan menjalankan `migrate` bila ada pemeriksaan data (mis. data yatim) yang belum bersih.
-3. Unggah kode / `git pull`, lalu `composer install --no-dev --optimize-autoloader`.
+3. Unggah kode / `git pull --ff-only`, lalu `composer install --no-dev --optimize-autoloader --no-scripts` dan `php artisan package:discover --ansi`. Di hosting produksi `proc_open` dimatikan untuk PHP CLI, sehingga `composer install` tanpa `--no-scripts` gagal di `package:discover` dan situs tertahan di mode pemeliharaan (terjadi 15 Des 2026). Perintah deploy standar yang sudah terbukti (termasuk `php artisan down` dan `up`) ada di [`docs/LOG-DEPLOY-PRODUKSI.md`](docs/LOG-DEPLOY-PRODUKSI.md).
 4. Cocokkan `.env` dengan `.env.example` (key baru), lalu `php artisan migrate --force`. Bila catatan rilis menyebut migrasi yang harus jalan **sebelum** kode baru aktif, ikuti urutan di catatan itu (rilis SEO: migrasi **dulu**, lihat [`docs/CHECKLIST-DEPLOY-SEO.md`](docs/CHECKLIST-DEPLOY-SEO.md) bagian 0).
 5. `php artisan config:cache`, `route:cache`, `view:cache`.
 6. Jalankan smoke test di atas (halaman daftar program tidak 500, pembayaran, program gratis langsung lunas) dan pastikan `APP_DEBUG=false`.
@@ -168,8 +171,8 @@ CI (GitHub Actions, `.github/workflows/tests.yml`) menjalankan seluruh test dan 
 | [`docs/TUGAS-DEVELOPER.md`](docs/TUGAS-DEVELOPER.md) | Rencana tugas per fase beserta status, aturan kerja, dan checklist deploy |
 | [`docs/CHECKLIST-TIM.md`](docs/CHECKLIST-TIM.md) | Langkah deploy dan uji manual untuk tim |
 | [`docs/LMS-WEBHOOK-HMAC.md`](docs/LMS-WEBHOOK-HMAC.md) | Kontrak webhook LMS dan contoh kode pengirim |
-| [`docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md`](docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md) | Integrasi FMS (pembayaran Midtrans menjadi invoice otomatis): prinsip desain, keputusan D1 sampai D15, database, backend, tampilan, tes wajib, di luar cakupan (fase 2 dan 3 belum dibangun) |
-| [`docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md`](docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md) | Integrasi FMS (invoice otomatis): teks email peserta (draf, perlu persetujuan), UI admin, hak akses, keputusan D1 sampai D15, pertanyaan hosting |
+| [`docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md`](docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md) | Integrasi FMS (pembayaran Midtrans menjadi invoice otomatis; kontrak FMS v1.2): prinsip desain, keputusan D1 sampai D15, keputusan CEO resmi #104 sampai #117 dan prasyarat go-live sisi web, database, backend, tampilan, tes wajib, di luar cakupan (fase 2 dan 3 belum dibangun) |
+| [`docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md`](docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md) | Integrasi FMS (invoice otomatis; kontrak FMS v1.2): prasyarat go-live (#104 sampai #117), bukti webhook server Midtrans, teks email peserta (disetujui 22 Des 2026), UI admin, hak akses, keputusan D1 sampai D15, pertanyaan hosting |
 | [`docs/meta-pixel-guide.md`](docs/meta-pixel-guide.md), [`docs/meta-pixel-quickref.md`](docs/meta-pixel-quickref.md) | Panduan Meta Pixel |
 
 ## Aturan kerja singkat

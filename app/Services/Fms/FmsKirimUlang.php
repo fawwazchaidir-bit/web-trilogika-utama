@@ -22,8 +22,11 @@ use Illuminate\Support\Facades\DB;
  * BADAN: bawaannya payload beku yang sama persis. Opsi $bangunUlang (atau payload yang memang kosong) membangun payload
  * dari data pesanan dan buku saat ini (FmsPayloadBuilder), untuk EMAIL_TIDAK_VALID, VALIDATION, PRICE_MISMATCH,
  * PROGRAM_PERIOD_*, dan sejenisnya setelah datanya diperbaiki. Bila data masih tidak sah, baris tetap NEEDS_ADMIN dengan
- * alasan terbaru dan FmsKirimUlangDitolak dilempar (tidak ada kunci yang terbuang). Bangun ulang boleh mengambil id
- * transaksi dari Midtrans bila buku lama tidak menyimpannya.
+ * alasan terbaru dan FmsKirimUlangDitolak dilempar (tidak ada kunci yang terbuang). Bangun ulang boleh mengambil dari
+ * Midtrans id transaksi yang tidak tersimpan di buku lama, dan fraud_status untuk pembayaran kartu capture (kontrak v1.2,
+ * keputusan #113): dengan begitu FRAUD_BELUM_ACCEPT (challenge atau deny, ditahan sejak K6 Opsi 2), FRAUD_STATUS_TIDAK_DIKETAHUI,
+ * dan FRAUD_NOT_ACCEPTED dapat dipulihkan setelah Midtrans memutuskan, tanpa web menebak fraud status. Bila Midtrans masih
+ * menjawab challenge atau deny, baris tetap NEEDS_ADMIN dengan alasan terbaru dan kunci tidak dinaikkan.
  *
  * Bila Finance sudah menekan "Proses ulang" di FMS, kirim ulang dengan kunci baru mendapat 200 (data yang sudah
  * tercatat): pengirim memperlakukannya sebagai SENT lalu lanjut ke PDF dan email.
@@ -38,6 +41,15 @@ final class FmsKirimUlang
 {
     /** Status yang boleh dikirim ulang. SENT (sudah tercatat), DISMISSED (final), PENDING dan SENDING (sedang berjalan) tidak. */
     public const STATUS_BOLEH = [FmsOutbox::NEEDS_ADMIN, FmsOutbox::IGNORED, FmsOutbox::FAILED_RETRYABLE];
+
+    /** Akhiran pesan penolakan bangun ulang bila data pesanan masih tidak sah: admin dapat memperbaikinya. */
+    public const AKHIRAN_PERBAIKI_DATA = ' Perbaiki datanya lalu coba lagi.';
+
+    /**
+     * Akhiran bila penyebabnya diputuskan Midtrans (FmsAlasan::ditentukanMidtrans: FRAUD_BELUM_ACCEPT dan
+     * FRAUD_STATUS_TIDAK_DIKETAHUI): tidak ada data web yang dapat diperbaiki, jadi admin tidak disuruh memperbaiki data.
+     */
+    public const AKHIRAN_KEPUTUSAN_MIDTRANS = ' Keputusan ada di Midtrans, bukan pada data web: periksa transaksinya di dasbor Midtrans, lalu coba lagi setelah statusnya berubah.';
 
     public function __construct(private FmsOutboxService $outbox, private FmsOutboxPenulis $penulis) {}
 
@@ -77,7 +89,9 @@ final class FmsKirimUlang
                 }
 
                 if (! $hasilBangun->siapKirim()) {
-                    // Simpan alasan terbaru supaya admin melihat apa yang masih salah; kunci tidak dinaikkan.
+                    // Simpan alasan terbaru supaya admin melihat apa yang masih salah; kunci tidak dinaikkan. Batasan (perilaku
+                    // lama, sama untuk semua alasan lokal): payload, payload_sha256, dan last_http_status yang sudah ada pada baris
+                    // tidak dikosongkan di sini, jadi baris yang semula berpayload tetap menyimpannya walau kini ditahan.
                     $this->penulis->ubahBila($kunci->getKey(), ['status_sinkron' => $kunci->status_sinkron], [
                         'status_sinkron' => FmsOutbox::NEEDS_ADMIN,
                         'alasan' => $hasilBangun->alasan,
@@ -85,7 +99,8 @@ final class FmsKirimUlang
                         'next_attempt_at' => null,
                         'locked_until' => null,
                     ]);
-                    $galat = ($hasilBangun->pesan ?? 'Data pesanan masih belum memenuhi aturan FMS.').' Perbaiki datanya lalu coba lagi.';
+                    $galat = ($hasilBangun->pesan ?? 'Data pesanan masih belum memenuhi aturan FMS.')
+                        .(FmsAlasan::ditentukanMidtrans($hasilBangun->alasan) ? self::AKHIRAN_KEPUTUSAN_MIDTRANS : self::AKHIRAN_PERBAIKI_DATA);
 
                     return null;
                 }
