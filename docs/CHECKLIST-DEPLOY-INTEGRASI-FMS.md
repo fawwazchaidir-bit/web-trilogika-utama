@@ -22,8 +22,8 @@ Fitur mati **bukan** berarti nol jejak. Yang tetap ada saat mati (terukur dari k
 6. Penjadwal (F-1): setiap command terjadwal yang berhasil menulis satu kunci cache `jadwal:terakhir:{nama}` untuk
    `app:cek-jadwal`. Berlaku untuk semua command terjadwal, bukan hanya FMS.
 
-Tanda **[perlu persetujuan]** di bagian lain dokumen ini kini berlaku untuk dua hal yang menunggu keputusan pemilik: kebijakan pengakuan produk self-paced
-(bagian 5; usulan K3) dan perlakuan pesanan web antara 1 Jan 2027 dan go-live (usulan K2), keduanya di `docs/USULAN-KEPUTUSAN-WEB-2026-12-23.md`. Keputusan D1 sampai D14 sudah diputuskan pemilik (tabel di
+Dua hal masih menunggu keputusan pemilik dan ditulis dengan rujukan (usulan K3) atau (usulan K2) di dokumen ini: kebijakan pengakuan produk self-paced
+(bagian 5; usulan K3) dan perlakuan pesanan web antara 1 Jan 2027 dan go-live (bagian 3 butir 8, 9, dan 11, serta D1 dan D11; usulan K2), keduanya di `docs/USULAN-KEPUTUSAN-WEB-2026-12-23.md`. Keputusan D1 sampai D14 sudah diputuskan pemilik (tabel di
 bawah dan bagian 12) dan jawaban hosting D15 sudah masuk (23 Des 2026, bagian 13). Butir yang punya nomor di `docs/BUSINESS-DECISIONS.md` repositori FMS (**#104 sampai #117**, jawaban CEO 21 Des 2026; **#122** dan **#132**, termasuk keputusan 23 Des 2026) ditandai **[resmi #nnn]**; hanya yang bernomor yang boleh disebut resmi. Persetujuan pemilik sisi web pada 22 Des 2026 ditulis "disetujui 22 Des 2026".
 
 > **Riwayat (DICABUT oleh #132, 23 Des 2026):** K-U1, K-U3, tanggal saldo awal akun Midtrans <= 31 Des, dan aturan mundur 28 Jan/1 Mar pernah ditulis di dokumen ini sebagai jawaban pemilik sisi web (belum bernomor). Semuanya **DICABUT** dan tidak berlaku. Yang berlaku: go-live mengikuti syarat #104, #122, dan #132 (bagian 3 langkah D dan bagian 5), bukan tanggal.
@@ -131,7 +131,7 @@ Satu hal **tidak boleh ditetapkan developer**: perlakuan pesanan web antara 1 Ja
 
 ### A-0. Pra-deploy kode dengan fitur mati: hosting, `.env`, dan cron (dikerjakan SEBELUM langkah A.1)
 
-Berlaku sebagai prosedur baku untuk setiap deploy ke lingkungan baru (hosting pengganti, staging, pemulihan dari cadangan) dan untuk deploy berikutnya di produksi. Produksi sudah melewati deploy ini sekali: PR #66 dan #68 dipasang 24 Des 2026 sekitar 05:30 WIB (`6bf53d9`, fitur mati). Keadaan nyatanya dibaca dari `docs/LOG-DEPLOY-PRODUKSI.md`, bukan dari asumsi audit 23 Des (audit ditulis sebelum deploy itu); karena itu tiap butir di bawah memuat prosedur baku **dan** langkah "verifikasi sesudah kejadian" untuk deploy 24 Des. Butir yang tidak tercatat di log deploy ditandai **belum terverifikasi di produksi** atau **tidak tercatat di log**, dan tidak ditulis seolah-olah sudah aman.
+Berlaku sebagai prosedur baku untuk setiap deploy ke lingkungan baru (hosting pengganti, staging, pemulihan dari cadangan) dan untuk deploy berikutnya di produksi. Produksi sudah melewati deploy ini sekali: PR #66 dan #68 dipasang 24 Des 2026 sekitar 05:30 WIB (`6bf53d9`, fitur mati). Keadaan nyatanya dibaca dari `docs/LOG-DEPLOY-PRODUKSI.md`, bukan dari asumsi bahwa deploy itu belum terjadi (rencana perbaikan 23 Des 2026 ditulis sebelum deploy 24 Des); karena itu tiap butir di bawah memuat prosedur baku **dan** langkah "verifikasi sesudah kejadian" untuk deploy 24 Des. Butir yang tidak tercatat di log deploy ditandai **belum terverifikasi di produksi** atau **tidak tercatat di log**, dan tidak ditulis seolah-olah sudah aman.
 
 **Koreksi versi PHP.** PHP CLI produksi adalah **8.2.37** (pemeriksaan D15, 23 Des 2026; dipakai cron lewat `/usr/local/bin/ea-php82`). Versi PHP yang melayani **web** (bukan CLI) belum dicatat. "PHP 8.1" di dokumen ini hanya batas minimal kompatibilitas kode (bagian 2 dan 11), bukan versi produksi.
 
@@ -704,7 +704,7 @@ Wewenang diperiksa di route, Form Request, dan layanan `FmsPenanganan` (tiga lap
 
 **2. "Sisa pembayaran" di email invoice DP mengikuti buku pembayaran web, bukan FMS.**
 
-- Angkanya `PanelPembayaran::angkaDaftar` (`total_tagihan` dikurangi `total_dibayar`; sama dengan kolom daftar pendaftar dan ekspor), dibaca saat email **disusun** (`FmsEmailIsi::sisaTagihan`). Email tidak membaca `invoice.payable` dari FMS. Kontrak FMS v1.2 §9 butir 11 menyarankan `invoice.payable` untuk **tampilan admin**; untuk email, keadaan sekarang **diterima** dan tidak diubah (Instruksi 05, W-D).
+- Angkanya `PanelPembayaran::angkaDaftar` (`total_tagihan` dikurangi `total_dibayar`; sama dengan kolom daftar pendaftar dan ekspor), dibaca saat email **disusun** (`FmsEmailIsi::sisaTagihan`). Email tidak membaca `invoice.payable` dari FMS. Kontrak FMS v1.2 §9 butir 11 menyarankan `invoice.payable` untuk **tampilan admin**; untuk email, keadaan sekarang **diterima** dan tidak diubah (sesuai instruksi perbaikan 23 Des 2026 yang disusun sesi audit atas permintaan CEO; dokumennya tidak ada di repositori).
 - Karena itu angka di email dapat **berbeda dari FMS** bila ada: **refund** (web menaikkan sisa; FMS belum diberi tahu, fase 2), **nota kredit** di FMS (FMS mengurangi `payable`; web tidak tahu), atau pelunasan manual, void, dan **"anggap lunas"** di web (buku web berubah, blok sisa bisa hilang atau berganti; FMS belum diberi tahu, D6). Angka email bukan angka akuntansi: untuk tagihan resmi rujukannya invoice di FMS (PDF terlampir).
 
 ### Log Aktivitas (5 event baru) dan email tersamar (R-3)

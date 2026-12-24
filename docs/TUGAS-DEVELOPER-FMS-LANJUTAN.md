@@ -1,6 +1,6 @@
 # Tugas Developer: PR lanjutan integrasi FMS (syarat sebelum go-live FMS)
 
-> Catatan: ditulis sebelum keputusan #132; tanggal di dalamnya (termasuk 1 Feb 2027, 28 Jan, dan perkiraan pertengahan Februari) tidak berlaku. Go-live mengikuti syarat di CHECKLIST-DEPLOY-INTEGRASI-FMS.md.
+> Catatan: ditulis sebelum keputusan #132; tanggal di dalamnya (termasuk 1 Feb 2027 dan perkiraan pertengahan Februari) tidak berlaku. Go-live mengikuti syarat di CHECKLIST-DEPLOY-INTEGRASI-FMS.md.
 
 **Tanggal:** 22 Des 2026
 **Base:** `main` setelah PR #66 di-merge. Bila #66 belum di-merge, buat branch dari `claude/fms-integration-ypdl2e` dan rebase ke `main` setelah #66 masuk. Satu PR.

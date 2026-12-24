@@ -5,7 +5,7 @@
 | **Tanggal** | 23 Desember 2026 |
 | **Disusun oleh** | Developer web utama (`web-trilogika-utama`) |
 | **Status** | **Menunggu jawaban CEO.** Developer berhenti di sini sampai ada jawaban tertulis; tidak ada kode yang ditulis atau diubah untuk butir di bawah, dan tidak ada keputusan yang dicatat oleh developer. |
-| **Dasar** | Instruksi 05 bagian 6 dan audit PR #67 dan #68 (keduanya 23 Des 2026); kode `main` (`43ec8f2`) digabung dengan PR #67, dibaca langsung; badan PR #68; `docs/LOG-DEPLOY-PRODUKSI.md` (di `main`) |
+| **Dasar** | Instruksi perbaikan 05 bagian 6 dan audit PR #67 dan #68 (keduanya 23 Des 2026, disusun sesi audit atas permintaan CEO; **kedua berkas itu tidak ada di repositori**); kode `main` (`43ec8f2`) digabung dengan PR #67, dibaca langsung; badan PR #68; `docs/LOG-DEPLOY-PRODUKSI.md` (di `main`) |
 | **Cara menjawab** | Cukup tulis nomor butir dan pilihan, misalnya "K2: Opsi 2", "K3: Opsi A", "K4a: setujui". Tulis juga bila memilih hal lain atau ingin menunda. |
 
 **Aturan yang tetap berlaku sampai ada jawaban:** `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`, `FMS_GO_LIVE_DATE` tetap kosong di semua berkas repo, dan dokumen ini tidak menuliskan tanggal go-live sebagai kepastian maupun nilai `--sejak`. Go-live web mengikuti keputusan FMS #104, #122, dan #132: sesudah tutup buku akrual Januari 2027 selesai dan PR #6 FMS terpasang di produksi, hanya bila syarat #105, #107, dan #113 terpenuhi. Itu syarat, bukan tanggal.
@@ -19,7 +19,7 @@ Audit 23 Des menulis sebelum deploy. `docs/LOG-DEPLOY-PRODUKSI.md` mencatat kead
 | PR #66 dan #68 | Sudah di-merge | **Sudah dipasang di produksi.** Fitur FMS tetap mati (`FMS_ENABLED` dan `FMS_EMAIL_ENABLED` `false`) |
 | Cron `schedule:run` web utama | Akan berjalan untuk pertama kali dan belum punya prosedur pengaman (T68-3) | **Sudah terpasang dan berjalan.** `app:cek-jadwal` (24 Des 05.41 WIB): `proc_open tersedia: tidak`, mode `in-process`; `payments:sync-pending` berhasil 05.40 WIB |
 | D15 (versi database dan format baris) | Belum dijawab (K4 di audit) | **Sudah dijawab 23 Des:** MariaDB 10.11.20, `innodb_default_row_format` = dynamic. Karena itu tidak ada butir D15 di dokumen ini |
-| Nomor butir | Audit memakai K1 sampai K5 | Dokumen ini memakai nomor Instruksi 05 bagian 6: K2 (pesanan sebelum go-live), K3 (program tanpa jadwal), K4 (dua penyimpangan PR #68), K5 (K-W6). K1 (billing GitHub) bukan keputusan developer dan tidak dibahas di sini |
+| Nomor butir | Audit memakai K1 sampai K5 | Dokumen ini memakai nomor instruksi perbaikan 05 bagian 6 (berkasnya di luar repositori): K2 (pesanan sebelum go-live), K3 (program tanpa jadwal), K4 (dua penyimpangan PR #68), K5 (K-W6). K1 (billing GitHub) bukan keputusan developer dan tidak dibahas di sini |
 
 **Yang tidak dapat dibuka dari sesi ini:** isi keputusan FMS #104 sampai #141, kontrak FMS v1.2, dan data produksi. Setiap hal yang bergantung pada itu ditandai "tidak terverifikasi". Dokumen ini tidak memuat angka produksi.
 
