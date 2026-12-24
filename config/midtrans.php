@@ -33,4 +33,13 @@ return [
     | ulang statusnya ke Midtrans secara berkala.
     */
     'reconcile_lookback_hours' => (int) env('MIDTRANS_RECONCILE_LOOKBACK_HOURS', 72),
+
+    /*
+    | Batas waktu (detik) panggilan status transaksi ke API Midtrans (MidtransPaymentService::fetchStatus).
+    | SDK Midtrans tidak memasang timeout curl, jadi tanpa batas ini jaringan yang macet menahan webhook, cron
+    | sinkron, dan jalur FMS tanpa batas. Sengaja bukan env(): mengubahnya perlu keputusan, bukan sekadar sunting
+    | .env. Nilai kosong, nol, atau negatif diganti bawaan (5 dan 10); curl memaknai 0 sebagai tanpa batas.
+    */
+    'status_connect_timeout' => 5,
+    'status_timeout' => 10,
 ];
