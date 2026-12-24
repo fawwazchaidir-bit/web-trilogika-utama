@@ -1,14 +1,28 @@
-# Usulan keputusan web untuk CEO: K2 sampai K6 dan pertanyaan terbuka PR #68
+# Keputusan web K2 sampai K6 dan pertanyaan terbuka PR #68: usulan developer dan keputusan CEO 24 Des 2026
 
 | | |
 |---|---|
-| **Tanggal** | Disusun 23 Des 2026; direvisi 24 Des 2026 (K6 ditambahkan, kueri K2 diperbarui, rujukan sumber dirapikan) |
+| **Tanggal** | Disusun 23 Des 2026; direvisi 24 Des 2026 (K6 ditambahkan, kueri K2 diperbarui, rujukan sumber dirapikan); keputusan CEO dicatat 24 Des 2026 |
 | **Disusun oleh** | Developer web utama (`web-trilogika-utama`) |
-| **Status** | **Menunggu jawaban CEO.** Developer berhenti di sini sampai ada jawaban tertulis; tidak ada kode yang ditulis atau diubah untuk butir di bawah, dan tidak ada keputusan yang dicatat oleh developer. |
+| **Status** | **Diputuskan CEO pada 24 Des 2026** (K2 sampai K6 dan Lampiran; isinya di bagian "Keputusan CEO" di bawah). Dokumen ini kini menjadi catatan keputusan: usulan developer, fakta dari kode, dan pertimbangan tiap butir dipertahankan sebagai riwayat, dan di akhir tiap butir ada baris keputusannya. Pelaksanaan: hanya K6 yang mengubah kode (perubahan kecil di `FmsPayloadBuilder` dan tesnya, dikerjakan di PR #67); K2, K3, K4a, K4b, K5, dan Lampiran tidak mengubah kode. |
 | **Dasar** | Instruksi perbaikan 05 bagian 6 dan audit PR #67 dan #68 (keduanya 23 Des 2026, disusun sesi audit atas permintaan CEO; **kedua berkas itu tidak ada di repositori**); kode `main` (`43ec8f2`) digabung dengan PR #67, dibaca langsung; badan PR #68; `docs/LOG-DEPLOY-PRODUKSI.md` (di `main`) |
-| **Cara menjawab** | Cukup tulis nomor butir dan pilihan, dengan bentuk `K2: Opsi <nomor>`, `K3: Opsi <huruf>`, dan `K4a: <(a) atau (b)>`. Tulis juga bila memilih hal lain atau ingin menunda. |
+| **Sumber keputusan** | Tabel keputusan CEO 24 Des 2026 di `docs/TUGAS-DEVELOPER-K6-DAN-KEPUTUSAN-CEO.md` bagian 0, disalin tanpa mengubah isinya. Developer mencatat; developer tidak menambah atau menafsirkan keputusan. |
 
-**Aturan yang tetap berlaku sampai ada jawaban:** `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`, `FMS_GO_LIVE_DATE` tetap kosong di semua berkas repo, dan dokumen ini tidak menuliskan tanggal go-live sebagai kepastian maupun nilai `--sejak`. Go-live web mengikuti keputusan FMS #104, #122, dan #132: sesudah tutup buku akrual Januari 2027 selesai dan PR #6 FMS terpasang di produksi, hanya bila syarat #105, #107, dan #113 terpenuhi. Itu syarat, bukan tanggal.
+**Aturan yang tetap berlaku sesudah keputusan:** `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`, `FMS_GO_LIVE_DATE` tetap kosong di semua berkas repo, dan dokumen ini tidak menuliskan tanggal go-live sebagai kepastian maupun nilai `--sejak`: keputusan K2 menetapkan aturan, bukan tanggal, dan tanggal diisi pemilik saat go-live. Go-live web mengikuti keputusan FMS #104, #122, dan #132: sesudah tutup buku akrual Januari 2027 selesai dan PR #6 FMS terpasang di produksi, hanya bila syarat #105, #107, dan #113 terpenuhi. Itu syarat, bukan tanggal.
+
+## Keputusan CEO (24 Des 2026)
+
+Kolom "Keputusan CEO" disalin apa adanya dari `docs/TUGAS-DEVELOPER-K6-DAN-KEPUTUSAN-CEO.md` bagian 0. Kolom "Pelaksanaan" ditulis developer. Usulan dan pertimbangan tiap butir tetap di bagian masing-masing di bawah.
+
+| Kode | Keputusan CEO | Pelaksanaan di repositori |
+|---|---|---|
+| **K2** | **Opsi 2 bersyarat:** pembayaran web sejak 1 Jan 2027 untuk bulan yang bukunya belum ditutup **dikirim otomatis**, dengan syarat kelima hal di bagian K2 (ii) dikonfirmasi tertulis oleh tim FMS dan `fms:cocokkan-outbox --dry-run` dibaca pada hari integrasi dinyalakan. Bila satu saja syarat belum terkonfirmasi pada hari itu, berlaku **Opsi 1 (manual)**. Tanggal di web dan di kredensial FMS wajib sama pada kedua opsi. | Tanpa perubahan kode. Dua jalur ditulis di `docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md` bagian 3 butir 9 dan keputusan D11 (juga di `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md`); butir 8 dan 11 disesuaikan; gerbang go-live bagian 1 memuat butir konfirmasi lima syarat. **Tidak ada tanggal yang ditulis**: pemilik mengisinya saat go-live. |
+| **K3** | **Opsi A:** diterima tanpa kode. Daftar program dari kueri K3 diserahkan ke Finance sebelum go-live. | Tanpa perubahan kode. Butir checklist baru di gerbang go-live bagian 1. Teks `PROGRAM_PERIOD_REQUIRED` tidak diubah (sudah mengandaikan Opsi A). |
+| **K4a** | **(a)** Payload dikosongkan 90 hari **sejak baris dibuat** (perilaku yang berjalan). | Perilaku yang berjalan disahkan; tanpa perubahan. |
+| **K4b** | **(a)** Galat fatal di mode dalam-proses dipulihkan manual (`php artisan schedule:clear-cache`). Perilaku yang berjalan disahkan. | Perilaku yang berjalan disahkan; tanpa perubahan. |
+| **K5** | **(a)** Dibiarkan. Tidak ada PR yang menyentuh jalur uang untuk ini. | Tanpa perubahan; jejak saat fitur mati tetap tertulis jujur di checklist. |
+| **K6** | **Opsi 2:** `capture` dengan `fraud_status` `challenge` atau `deny` **ditahan di web**, tidak dikirim ke FMS (sesuai kontrak §7). Dikerjakan **di PR #67 ini** (bagian 1). | Dikerjakan di PR #67 (bagian 1 `docs/TUGAS-DEVELOPER-K6-DAN-KEPUTUSAN-CEO.md`): alasan lokal baru `FRAUD_BELUM_ACCEPT`. Perilaku barunya di bagian K6 di bawah. Jalur uang tidak disentuh; tanpa migrasi. |
+| Lampiran (11 pertanyaan PR #68) | Nilai bawaan yang sudah dipakai **diterima semua**. | Tanpa perubahan. |
 
 ## Keadaan nyata yang dipakai dokumen ini
 
@@ -19,21 +33,21 @@ Audit 23 Des menulis sebelum deploy. `docs/LOG-DEPLOY-PRODUKSI.md` mencatat kead
 | PR #66 dan #68 | Sudah di-merge | **Sudah dipasang di produksi.** Fitur FMS tetap mati (`FMS_ENABLED` dan `FMS_EMAIL_ENABLED` `false`) |
 | Cron `schedule:run` web utama | Akan berjalan untuk pertama kali dan belum punya prosedur pengaman (T68-3) | **Sudah terpasang dan berjalan.** `app:cek-jadwal` (24 Des 05.41 WIB): `proc_open tersedia: tidak`, mode `in-process`; `payments:sync-pending` berhasil 05.40 WIB |
 | D15 (versi database dan format baris) | Belum dijawab (K4 di audit) | **Sudah dijawab 23 Des:** MariaDB 10.11.20, `innodb_default_row_format` = dynamic. Karena itu tidak ada butir D15 di dokumen ini |
-| Nomor butir | Audit memakai K1 sampai K5 | Dokumen ini memakai nomor instruksi perbaikan 05 bagian 6 (berkasnya di luar repositori): K2 (pesanan sebelum go-live), K3 (program tanpa jadwal), K4 (dua penyimpangan PR #68), K5 (K-W6). **K6** ditambahkan 24 Des 2026 dari review PR #67 (penyimpangan sadar dari kontrak §7, bagian K6). K1 (billing GitHub) bukan keputusan developer dan tidak dibahas di sini |
+| Nomor butir | Audit memakai K1 sampai K5 | Dokumen ini memakai nomor instruksi perbaikan 05 bagian 6 (berkasnya di luar repositori): K2 (pesanan sebelum go-live), K3 (program tanpa jadwal), K4 (dua penyimpangan PR #68), K5 (K-W6). **K6** ditambahkan 24 Des 2026 dari review PR #67 (perilaku kode yang berbeda dari kontrak §7, bagian K6; diputuskan CEO 24 Des 2026). K1 (billing GitHub) bukan keputusan developer dan tidak dibahas di sini |
 
 **Yang tidak dapat dibuka dari sesi ini:** isi keputusan FMS #104 sampai #141, kontrak FMS v1.2 secara utuh (repositori ini hanya memuat kutipan bagian 7 di `tests/Fixtures/fms/kontrak-v1.2-katalog-error.md`), perilaku nyata FMS, dan data produksi. Setiap hal yang bergantung pada itu ditandai "tidak terverifikasi". Dokumen ini tidak memuat angka produksi.
 
 ## Ringkasan
 
-| Butir | Pertanyaan | Rekomendasi developer |
-|---|---|---|
-| **K2** | Pembayaran web yang terjadi antara 1 Januari 2027 dan hari integrasi dinyalakan: dicatat **manual** oleh Finance, atau dikirim **otomatis** untuk bulan yang belum ditutup? | Otomatis untuk bulan yang belum ditutup, **bersyarat** (lima hal dikonfirmasi sesi audit FMS). Bila syarat belum terkonfirmasi saat dinyalakan, pakai manual (tanpa perubahan perilaku kode; pembayaran jeda dicatat Finance dan bisa terlewat bila tidak dikerjakan, karena web tidak memberi pengingat) |
-| **K3** | Pesanan pertama tiap program tanpa jadwal tertahan di kotak Pengecualian FMS sampai Finance menandai produknya. Opsi A, B, C, atau D (rincian di bagian K3)? | **Opsi A: terima**, tanpa kode, dengan daftar program dari kueri di bawah supaya Finance siap |
-| **K4a** | Data pribadi pada salinan beku pesanan dikosongkan 90 hari sejak dibuat, atau 90 hari sesudah selesai? | Setujui "sejak dibuat" (yang sudah berjalan) |
-| **K4b** | Galat fatal pada tugas terjadwal menahan kunci pengaman sampai 10 sampai 30 menit; pemulihannya perintah manual. Diterima? | Setujui |
-| **K5** | Rapikan "jejak kecil saat fitur mati" (K-W6)? | Biarkan |
-| **K6** | Kartu `capture` dengan fraud status `challenge` atau `deny` yang sampai ke pembangun payload (lewat Bangun ulang atau pencocok) dikirim apa adanya agar FMS menolak, padahal kontrak §7 meminta web tidak mengirimnya. Dipertahankan atau ditahan? | Tahan (sesuai kontrak §7), tetapi **bukan tanpa kode**: perlu PR kecil terpisah. Sampai dijawab, yang berlaku adalah perilaku kode PR #67 (belum di `main` dan belum di produksi; fitur FMS juga mati): paling buruk satu penolakan di FMS per kejadian |
-| **Lampiran** | 11 pertanyaan kecil PR #68 yang sudah memakai nilai bawaan | Tidak perlu dijawab satu per satu bila bawaan diterima |
+| Butir | Pertanyaan (saat diajukan) | Rekomendasi developer | Keputusan CEO (24 Des 2026) |
+|---|---|---|---|
+| **K2** | Pembayaran web yang terjadi antara 1 Januari 2027 dan hari integrasi dinyalakan: dicatat **manual** oleh Finance, atau dikirim **otomatis** untuk bulan yang belum ditutup? | Otomatis untuk bulan yang belum ditutup, **bersyarat** (lima hal dikonfirmasi sesi audit FMS). Bila syarat belum terkonfirmasi saat dinyalakan, pakai manual (tanpa perubahan perilaku kode; pembayaran jeda dicatat Finance dan bisa terlewat bila tidak dikerjakan, karena web tidak memberi pengingat) | **Opsi 2 bersyarat**: otomatis untuk bulan yang belum ditutup bila kelima hal di K2 (ii) dikonfirmasi tertulis oleh tim FMS dan `fms:cocokkan-outbox --dry-run` dibaca pada hari integrasi dinyalakan; bila satu saja syarat belum terkonfirmasi pada hari itu, **Opsi 1 (manual)**. Tanggal web dan kredensial FMS wajib sama pada kedua opsi |
+| **K3** | Pesanan pertama tiap program tanpa jadwal tertahan di kotak Pengecualian FMS sampai Finance menandai produknya. Opsi A, B, C, atau D (rincian di bagian K3)? | **Opsi A: terima**, tanpa kode, dengan daftar program dari kueri di bawah supaya Finance siap | **Opsi A**: diterima tanpa kode; daftar program dari kueri K3 diserahkan ke Finance sebelum go-live |
+| **K4a** | Data pribadi pada salinan beku pesanan dikosongkan 90 hari sejak dibuat, atau 90 hari sesudah selesai? | Setujui "sejak dibuat" (yang sudah berjalan) | **(a)**: 90 hari sejak baris dibuat (yang berjalan) |
+| **K4b** | Galat fatal pada tugas terjadwal menahan kunci pengaman sampai 10 sampai 30 menit; pemulihannya perintah manual. Diterima? | Setujui | **(a)**: dipulihkan manual dengan `php artisan schedule:clear-cache`; perilaku yang berjalan disahkan |
+| **K5** | Rapikan "jejak kecil saat fitur mati" (K-W6)? | Biarkan | **(a)**: dibiarkan; tidak ada PR yang menyentuh jalur uang untuk ini |
+| **K6** | Kartu `capture` dengan fraud status `challenge` atau `deny` yang sampai ke pembangun payload (lewat Bangun ulang atau pencocok) dikirim apa adanya agar FMS menolak, padahal kontrak §7 meminta web tidak mengirimnya. Dipertahankan atau ditahan? | Tahan (sesuai kontrak §7), tetapi **bukan tanpa kode**: perubahan kecil di `FmsPayloadBuilder` dan tesnya (bukan jalur uang). Perilaku kode PR #67 sebelum keputusan (belum di `main` dan belum di produksi; fitur FMS juga mati): paling buruk satu penolakan di FMS per kejadian | **Opsi 2**: ditahan di web, tidak dikirim ke FMS (sesuai kontrak §7); dikerjakan di PR #67 |
+| **Lampiran** | 11 pertanyaan kecil PR #68 yang sudah memakai nilai bawaan | Tidak perlu dijawab satu per satu bila bawaan diterima | Nilai bawaan yang sudah dipakai **diterima semua** |
 
 ## Glosarium singkat
 
@@ -159,11 +173,11 @@ Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul)
 
 ### Rekomendasi developer
 
-**Opsi 2, dengan syarat:** kelima hal di (ii) dikonfirmasi tertulis oleh sesi audit FMS, dan `fms:cocokkan-outbox --dry-run` dibaca dulu pada hari integrasi dinyalakan (langkah itu sudah ada di checklist go-live). **Bila ada satu saja yang belum terkonfirmasi saat itu, pakai Opsi 1**: perilaku kode tidak berubah, tetapi pembayaran jeda dicatat Finance satu per satu (tampil `TAK_DIKENAL` di settlement sampai dicatat) dan bisa terlewat bila tidak dikerjakan, karena web tidak memberi pengingat. Kesamaan tanggal web dengan tanggal kredensial FMS tetap dibutuhkan pada kedua opsi (tabel di (ii)). Sampai dijawab, `FMS_GO_LIVE_DATE` kosong dan tidak ada nilai `--sejak` yang ditulis di dokumen mana pun.
+**Opsi 2, dengan syarat:** kelima hal di (ii) dikonfirmasi tertulis oleh sesi audit FMS, dan `fms:cocokkan-outbox --dry-run` dibaca dulu pada hari integrasi dinyalakan (langkah itu sudah ada di checklist go-live). **Bila ada satu saja yang belum terkonfirmasi saat itu, pakai Opsi 1**: perilaku kode tidak berubah, tetapi pembayaran jeda dicatat Finance satu per satu (tampil `TAK_DIKENAL` di settlement sampai dicatat) dan bisa terlewat bila tidak dikerjakan, karena web tidak memberi pengingat. Kesamaan tanggal web dengan tanggal kredensial FMS tetap dibutuhkan pada kedua opsi (tabel di (ii)). `FMS_GO_LIVE_DATE` tetap kosong di berkas terlacak dan tidak ada nilai `--sejak` yang ditulis di dokumen mana pun; tanggalnya diisi pemilik saat go-live.
 
-**Teks yang sudah ada dan terkait K2 (akan diganti sesuai jawaban).** `docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md` bagian 3 butir 9 dan keputusan D11 (disetujui 22 Des 2026, sebelum K-U1 dicabut) merekomendasikan menyamakan `FMS_GO_LIVE_DATE` dengan **hari** `FMS_ENABLED=true` diisi. Itu persis definisi **Opsi 1** di tabel (i): pembayaran sebelum hari menyala tidak dikirim dan dicatat Finance manual. Teks itu sekarang diberi catatan bahwa K2 belum diputuskan. **Bila CEO memilih Opsi 2, butir 9 dan D11 diganti** (tanggal = awal bulan terbuka paling awal; pembayaran lama ikut disusulkan pencocok per jam), dan checklist bagian 3 butir 8 dan 11 disesuaikan.
+**Teks terkait K2 (sudah diganti sesuai keputusan, 24 Des 2026).** `docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md` bagian 3 butir 9 dan keputusan D11 (disetujui 22 Des 2026, sebelum K-U1 dicabut) semula merekomendasikan menyamakan `FMS_GO_LIVE_DATE` dengan **hari** `FMS_ENABLED=true` diisi. Itu persis definisi **Opsi 1** di tabel (i): pembayaran sebelum hari menyala tidak dikirim dan dicatat Finance manual. Keduanya kini menulis dua jalur: (a) semua syarat K2 terkonfirmasi (Opsi 2): tanggal = hari pertama bulan terbuka paling awal, sama dengan tanggal kredensial FMS, dan pembayaran lama disusulkan pencocok per jam; (b) belum terkonfirmasi (Opsi 1): tanggal = hari integrasi dinyalakan, dan pembayaran sebelumnya dicatat manual oleh Finance. Checklist bagian 3 butir 8 dan 11 disesuaikan, dan gerbang go-live (bagian 1) memuat butir "Lima syarat K2 dikonfirmasi tertulis oleh tim FMS (atau diputuskan jalur manual)".
 
-**Jawaban CEO: menunggu**
+**Keputusan CEO (24 Des 2026): Opsi 2 bersyarat.** Pembayaran web sejak 1 Jan 2027 untuk bulan yang bukunya belum ditutup **dikirim otomatis**, dengan syarat kelima hal di bagian K2 (ii) dikonfirmasi tertulis oleh tim FMS dan `fms:cocokkan-outbox --dry-run` dibaca pada hari integrasi dinyalakan. Bila satu saja syarat belum terkonfirmasi pada hari itu, berlaku **Opsi 1 (manual)**. Tanggal di web dan di kredensial FMS wajib sama pada kedua opsi. Keputusan ini menetapkan aturan, **bukan tanggal**: tidak ada tanggal go-live atau nilai `--sejak` yang ditulis, dan konfirmasi tertulis tim FMS atas kelima hal itu tidak tercatat di repositori ini (kelimanya tetap tidak terverifikasi dari sisi web).
 
 ---
 
@@ -318,17 +332,17 @@ Contoh bentuk keluaran pada **data uji buatan** (bukan angka produksi):
 
 ### Teks `PROGRAM_PERIOD_REQUIRED` di `FmsAlasan`
 
-**Tidak diubah sebelum W-12 dijawab.** Teks sekarang (butir 4 di atas) mengandaikan Opsi A. Bila CEO memilih opsi lain, teks itu dan panduan admin di checklist disesuaikan setelah jawaban diterima, tidak sebelumnya.
+**Tidak diubah.** CEO memilih Opsi A (24 Des 2026), dan teks sekarang (butir 4 di atas) sudah mengandaikan Opsi A, jadi teks itu dan panduan admin di checklist tetap. Opsi lain tidak dipilih, jadi tidak ada penyesuaian yang tertunda.
 
 ### Rekomendasi developer
 
 **Opsi A.** Syaratnya: Finance menerima hasil kueri sebelum go-live dan menunjuk siapa yang menandai produk (kotak Pengecualian harus bersih sebelum tutup buku dan ditinjau harian, menurut ringkasan #107 di repo; isi aslinya tidak terverifikasi); sesi audit FMS menjawab tiga hal tidak terverifikasi di atas, terutama soal program campuran. Opsi B hanya bila Finance menetapkan aturan periode secara tertulis.
 
-**Jawaban CEO: menunggu**
+**Keputusan CEO (24 Des 2026): Opsi A.** Diterima tanpa kode. Daftar program dari kueri K3 diserahkan ke Finance sebelum go-live. Pelaksanaan: tanpa perubahan kode; checklist memuat butir "Daftar program tanpa jadwal (kueri K3) diserahkan ke Finance sebelum go-live" di gerbang go-live (bagian 1). Keputusan ini tidak menjawab tiga hal yang dicatat di atas sebagai tidak terverifikasi (program campuran, prosedur "Proses ulang" massal, dan penandaan produk sebelum pesanan pertama ditolak); ketiganya tetap tidak terverifikasi sampai sesi audit FMS menjawab.
 
 ---
 
-## K4. Dua penyimpangan bawaan PR #68 yang meminta pengesahan pemilik
+## K4. Dua penyimpangan bawaan PR #68 yang meminta pengesahan pemilik (disahkan CEO 24 Des 2026)
 
 Keduanya sudah **berjalan di kode yang terpasang di produksi** sejak deploy 24 Des (fitur FMS mati, jadi belum ada data yang terpengaruh). Perilaku bawaan yang dipilih developer adalah yang paling aman; pemilik diminta mengesahkan atau memilih lain. Sumber: badan PR #68, bagian "Pertanyaan terbuka" (U-R1 dan U-R3) dan tabel temuan review.
 
@@ -353,7 +367,7 @@ Keduanya sudah **berjalan di kode yang terpasang di produksi** sejak deploy 24 D
 
 **Rekomendasi developer: setujui (a).** Paling hemat data pribadi dan sesuai spesifikasi. Pilih (b) hanya bila peringatan tagihan harus tetap tampil 90 hari sesudah selesai.
 
-**Jawaban CEO: menunggu**
+**Keputusan CEO (24 Des 2026): (a).** Payload dikosongkan 90 hari **sejak baris dibuat** (perilaku yang berjalan). Dicatat disahkan; tanpa perubahan kode.
 
 ### K4b. Galat fatal pada tugas terjadwal di mode dalam-proses
 
@@ -376,7 +390,7 @@ Pemulihan manual: `php artisan schedule:clear-cache`. Gejalanya terlihat di `php
 
 **Rekomendasi developer: setujui (a).** Tugas yang fatal berulang adalah cacat tersendiri yang harus diperbaiki, bukan ditutupi dengan melepas kunci. Risiko ini baru direproduksi lewat skrip pemeriksa dan tidak ada catatan kejadiannya di log deploy; prosedur pemulihannya satu perintah.
 
-**Jawaban CEO: menunggu**
+**Keputusan CEO (24 Des 2026): (a).** Galat fatal di mode dalam-proses dipulihkan manual (`php artisan schedule:clear-cache`). Perilaku yang berjalan disahkan; tanpa perubahan kode.
 
 ---
 
@@ -401,38 +415,56 @@ Pemulihan manual: `php artisan schedule:clear-cache`. Gejalanya terlihat di `php
 
 **Rekomendasi developer: (a) biarkan.** Dampaknya nyaris nol dan tidak sebanding dengan risiko menyentuh jalur uang. Bila CEO memilih (b), izin tertulis diperlukan lebih dulu.
 
-**Jawaban CEO: menunggu**
+**Keputusan CEO (24 Des 2026): (a).** Dibiarkan. Tidak ada PR yang menyentuh jalur uang untuk ini; dokumentasi "fitur mati bukan berarti nol jejak" di checklist tetap berlaku.
 
 ---
 
-## K6. Penyimpangan sadar dari kontrak §7: `capture` dengan `challenge` atau `deny` dikirim apa adanya
+## K6. `capture` dengan `challenge` atau `deny`: dikirim apa adanya, atau ditahan (diputuskan: ditahan)
 
-**Asal.** Temuan review 24 Des 2026 atas PR #67. Perilakunya sudah tertulis di `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md` bagian 4.10 dan di komentar `FmsPayloadBuilder`, tetapi **tidak pernah ditandai sebagai penyimpangan** dari kontrak, jadi dicatat di sini supaya pemilik memutuskan.
+**Asal.** Temuan review 24 Des 2026 atas PR #67. Perilaku kode PR #67 sebelum keputusan ini sudah tertulis di `docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md` bagian 4.10 dan di komentar `FmsPayloadBuilder`, tetapi berbeda dari kontrak dan belum pernah diajukan ke pemilik, jadi dicatat di sini supaya pemilik memutuskan. Keputusannya ada di akhir bagian ini.
 
-**Intinya untuk CEO.** Kontrak FMS v1.2 §7 (alasan `FRAUD_NOT_ACCEPTED`) berbunyi: "Web: jangan kirim `capture` yang belum `accept`". Untuk fraud status yang **tidak diketahui**, web menurut: baris ditahan (`FRAUD_STATUS_TIDAK_DIKETAHUI`, tidak dikirim). Untuk `challenge` atau `deny`, web justru **membangun payload siap kirim dan mengirimnya apa adanya** supaya FMS menolaknya. Dua kasus itu diperlakukan berbeda.
+**Intinya untuk CEO (keadaan sebelum keputusan).** Kontrak FMS v1.2 §7 (alasan `FRAUD_NOT_ACCEPTED`) berbunyi: "Web: jangan kirim `capture` yang belum `accept`". Untuk fraud status yang **tidak diketahui**, web menurut: baris ditahan (`FRAUD_STATUS_TIDAK_DIKETAHUI`, tidak dikirim). Untuk `challenge` atau `deny`, web justru **membangun payload siap kirim dan mengirimnya apa adanya** supaya FMS menolaknya. Dua kasus itu diperlakukan berbeda.
 
-### Fakta dari kode
+### Fakta dari kode (keadaan sebelum keputusan)
 
-Berkas: `app/Services/Fms/FmsPayloadBuilder.php` (`fraudStatus`, blok `midtrans`), `tests/Feature/Fms/FmsFraudStatusTest.php` (kasus "dikirim apa adanya agar FMS menolak"), `tests/Fixtures/fms/kontrak-v1.2-katalog-error.md` (kutipan §7).
+Berkas: `app/Services/Fms/FmsPayloadBuilder.php` (`fraudStatus`, blok `midtrans`), `tests/Feature/Fms/FmsFraudStatusTest.php` (kasus yang semula mengunci "dikirim apa adanya agar FMS menolak"; diubah mengikuti keputusan), `tests/Fixtures/fms/kontrak-v1.2-katalog-error.md` (kutipan §7).
 
 1. **Jalur webhook tidak pernah membukukan `capture` dengan `fraud_status` `challenge` atau `deny`**: `MidtransPaymentService::apply` hanya menganggap `capture` lunas bila `fraud_status` = `accept` atau kuncinya tidak ada, jadi hook outbox tidak pernah menerima dua nilai itu dari webhook. `capture` yang kunci `fraud_status`-nya tidak ada tetap dibukukan lunas; baris outbox-nya ditahan pembangun sebagai `FRAUD_STATUS_TIDAK_DIKETAHUI` dan tidak dikirim.
 2. **Yang bisa sampai ke pembangun** hanya baris yang dibangun lewat **Bangun ulang & kirim** (super-admin) atau `fms:cocokkan-outbox`, yang mengambil status terbaru dari API Midtrans, bila Midtrans kini menjawab `challenge` atau `deny` untuk pembayaran yang sudah terbukukan lunas di web.
-3. **Akibatnya:** FMS menjawab `422 FRAUD_NOT_ACCEPTED` (permanen, tanpa coba lagi otomatis), baris web menjadi `NEEDS_ADMIN`, dan satu entri muncul di kotak Pengecualian FMS. Tidak ada uang yang terkirim atau tercatat salah; biayanya satu permintaan yang pasti ditolak dan satu entri untuk Finance.
+3. **Akibatnya (sebelum keputusan):** FMS menjawab `422 FRAUD_NOT_ACCEPTED` (permanen, tanpa coba lagi otomatis), baris web menjadi `NEEDS_ADMIN`, dan satu entri muncul di kotak Pengecualian FMS. Tidak ada uang yang terkirim atau tercatat salah; biayanya satu permintaan yang pasti ditolak dan satu entri untuk Finance.
 
 ### Opsi dan akibat
 
-| | Opsi 1: tetap dikirim apa adanya (perilaku kode PR #67; belum di `main` atau produksi) | Opsi 2: ditahan seperti fraud status tidak diketahui |
+| | Opsi 1: tetap dikirim apa adanya (perilaku kode PR #67 sebelum keputusan; belum di `main` atau produksi) | Opsi 2: ditahan seperti fraud status tidak diketahui |
 |---|---|---|
-| Sesuai kontrak §7 | Tidak (penyimpangan sadar) | Ya |
+| Sesuai kontrak §7 | Tidak | Ya |
 | Visibilitas di FMS | Finance melihat entri `FRAUD_NOT_ACCEPTED` di kotak Pengecualian | Tidak ada entri; hanya admin web yang melihat baris `Perlu tindakan` |
-| Perubahan kode | Tidak ada | PR kecil terpisah di `FmsPayloadBuilder` dan `FmsFraudStatusTest` (bukan jalur uang) |
+| Perubahan kode | Tidak ada | Perubahan kecil di `FmsPayloadBuilder` dan `FmsFraudStatusTest` (bukan jalur uang); diputuskan dikerjakan di PR #67 |
 | Risiko | Satu penolakan pasti per kejadian | Kasus yang sebelumnya terlihat di FMS kini hanya terlihat di web |
 
 ### Rekomendasi developer
 
-**Opsi 2**, karena sesuai kontrak dan konsisten dengan kasus "tidak diketahui". Jalurnya sempit (pembayaran yang sudah terbukukan lunas di web, lalu Midtrans menjawab `challenge` atau `deny` saat baris dibangun ulang atau dicocokkan) dan frekuensinya tidak diketahui (tidak ada data produksi di sini), jadi **tidak mendesak**. Apakah Finance FMS memang ingin melihat entri itu **tidak dapat diverifikasi dari sini** (isi keputusan FMS tidak dapat dibuka); tanyakan ke sesi audit FMS sebelum memilih. Sampai dijawab, tidak ada kode yang diubah.
+**Opsi 2**, karena sesuai kontrak dan konsisten dengan kasus "tidak diketahui". Jalurnya sempit (pembayaran yang sudah terbukukan lunas di web, lalu Midtrans menjawab `challenge` atau `deny` saat baris dibangun ulang atau dicocokkan) dan frekuensinya tidak diketahui (tidak ada data produksi di sini), jadi **tidak mendesak**. Apakah Finance FMS memang ingin melihat entri itu **tidak dapat diverifikasi dari sini** (isi keputusan FMS tidak dapat dibuka); keputusan CEO di bawah tidak menjawabnya, jadi hal itu tetap tidak terverifikasi.
 
-**Jawaban CEO: menunggu**
+### Keputusan CEO (24 Des 2026): Opsi 2, dan perilaku barunya
+
+**Keputusan.** `capture` dengan `fraud_status` `challenge` atau `deny` **ditahan di web**, tidak dikirim ke FMS (sesuai kontrak §7). Dikerjakan **di PR #67 ini**, di `FmsPayloadBuilder` dan tesnya; jalur uang (`MidtransPaymentService`, `PembayaranService`, webhook) tidak disentuh dan tidak ada migrasi.
+
+**Perilaku sesudah keputusan.** Status `NEEDS_ADMIN` pada setiap baris "ditahan" di bawah, tanpa payload, nol permintaan HTTP ke FMS:
+
+| Kasus | Hasil | Alasan lokal |
+|---|---|---|
+| `capture`, fraud status tidak diketahui | Ditahan (tidak berubah) | `FRAUD_STATUS_TIDAK_DIKETAHUI` |
+| `capture` + `challenge` | **Ditahan** (semula dikirim) | `FRAUD_BELUM_ACCEPT` (baru) |
+| `capture` + `deny` | **Ditahan** (semula dikirim) | `FRAUD_BELUM_ACCEPT` (baru) |
+| `capture` + `accept` | Dikirim (tidak berubah) | - |
+| `settlement`, fraud status apa pun | Dikirim; `fraudStatus` hanya informasi (tidak berubah) | - |
+
+- `FRAUD_BELUM_ACCEPT` masuk katalog kode lokal `FmsAlasan` dengan pola yang sama seperti `FRAUD_STATUS_TIDAK_DIKETAHUI` (termasuk "Perlu tindakan", badge sidebar, dan filter). Katalog 18 alasan FMS tidak berubah.
+- **Teks alasan yang berlaku** (menyebut fraud status-nya, tanpa data pribadi): *"Pembayaran kartu ini berstatus "capture" dengan fraud_status "{challenge|deny}" di Midtrans, sehingga belum sah untuk diterbitkan invoice (kontrak FMS hanya menerima "accept"). Web menahannya dan tidak mengirim ke FMS. Periksa transaksinya di dasbor Midtrans. Bila Midtrans sudah mengubahnya menjadi accept atau settlement, super-admin memilih "Bangun ulang & kirim". Bila tetap deny atau dibatalkan, pembayaran ini tidak sah: koreksi status pesanan di web dan tandai ditangani manual."*
+- **Untuk `deny`, status lunas di web perlu dikoreksi admin.** Web **tidak** mengoreksi status pesanan secara otomatis; itu keputusan admin. Kasus ini hanya bisa terjadi bila jalur uang lama membukukan `capture` tanpa `fraud_status` sebagai `accept` (`MidtransPaymentService::apply` membaca kunci yang tidak ada sebagai `accept`; lihat `docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md` bagian 7, perilaku bawaan butir 1), lalu Midtrans kini menjawab `deny` saat baris dibangun ulang atau dicocokkan.
+- **Tidak berubah:** `FmsKlasifikasi` tetap memetakan jawaban FMS `422 FRAUD_NOT_ACCEPTED` ke `NEEDS_ADMIN` permanen, kini sebagai **jaring pengaman** (web seharusnya tidak lagi mengirim kasus itu). "Bangun ulang & kirim" dan `fms:cocokkan-outbox` tetap mengambil `fraud_status` terbaru dari Midtrans untuk baris `capture`: bila hasilnya `accept` baris dikirim, selain itu tetap ditahan dengan alasan yang sesuai. Jalur webhook dan pencatatan uang tidak berubah.
+- **Akibat bagi Finance FMS:** baris yang ditahan tidak pernah sampai ke FMS, jadi tidak ada entri di kotak Pengecualian FMS; hanya admin web yang melihatnya (SOP admin di checklist bagian 8, butir 9).
 
 ---
 
@@ -440,16 +472,18 @@ Berkas: `app/Services/Fms/FmsPayloadBuilder.php` (`fraudStatus`, blok `midtrans`
 
 Disalin dari badan PR #68, bagian "B. Pertanyaan terbuka", **tanpa mengubah isinya**. Nilai bawaan yang ditulis tebal sudah berjalan di kode yang terpasang. Tidak diulang di sini: U-R1 (menjadi K4a), U-R3 (K4b), K-W6 (K5), dan D15 (sudah dijawab, lihat "Keadaan nyata").
 
-| Kode | Pertanyaan | Default yang dipakai | Jawaban CEO |
+**Keputusan CEO (24 Des 2026): nilai bawaan yang sudah dipakai diterima semua** (kesebelas baris di bawah). Tidak ada perubahan perilaku.
+
+| Kode | Pertanyaan | Default yang dipakai | Keputusan CEO (24 Des 2026) |
 |---|---|---|---|
-| U-R2 | Galat templat email juga dieskalasi 3x? | **Tidak**: tetap 8 percobaan (sekitar satu hari). Mengubahnya berarti memisahkan `try` penyusunan isi dari `Mail::send`; risiko: gangguan sesaat pembaca LMS ikut dihitung sebagai galat program | menunggu |
-| F2-U5 | Exit code `fms:kirim-outbox`, `fms:kirim-email`, `fms:periksa-status` saat putaran berhenti karena galat | **Tetap 0** (terlihat di keluaran dan log). Usul `FAILURE` agar callback F-1 mencatat peringatan otomatis | menunggu |
-| F2-U6 | Baris `GALAT_PROGRAM` tanpa status HTTP tidak ditanyakan ke FMS oleh pemeriksa status | **Tidak diubah**; admin cukup menekan Kirim ulang (aman: `externalId` sama) | menunggu |
-| F3-U1 | Sisa dibaca saat email **disusun**, bukan saat DP dibayar; angka di email DP bisa berbeda dari PDF invoice DP bila ada pelunasan atau refund di antaranya | **Sesuai spesifikasi** (angka resmi daftar pendaftar) | menunggu |
-| F3-U2 | Batas lewat saat kelas sudah mulai tetap berbunyi "sebelum kelas dimulai" | **Sesuai spesifikasi**; alternatif "secepatnya" | menunggu |
-| F3-U3 | "Langkah berikutnya" tampil untuk setiap dokumen KWITANSI (FMS yang menentukan lunas) | **Mengikuti FMS**; alternatif lebih ketat: hanya bila sisa di web 0 | menunggu |
-| F3-U4 | Batas panjang pesan WhatsApp (60, 80, 40) dan rentang 0 sampai 60 hari | Pilihan developer, mudah diubah | menunggu |
-| F4-U1 | Alasan Tandai ditangani manual: disamarkan di Log, teks asli di `catatan_penanganan` | **Seperti itu**; pilihan lain: samarkan juga `catatan_penanganan`, atau tolak alasan yang memuat email | menunggu |
-| F4-U2 | Nama properti `email_lama`/`email_baru` (isi tersamar) vs `*_samar` | **Sesuai spesifikasi** | menunggu |
-| K-W4 (per tahap) | Kalimat per tahap (butir A12) | **Satu kalimat** | menunggu |
-| F6-U1 | Pasang `FMS_ENABLED=false` dan `FMS_EMAIL_ENABLED=false` di blok `<php>` `phpunit.xml` agar tes kebal `.env` staging yang menyalakan FMS (dengan `.env` itu folder Fms menghasilkan 56 gagal dari 821 pada cabang uji F-4) | **Tidak dikerjakan** (menyentuh berkas bersama seluruh suite); kedua bentuk `.env` yang disyaratkan hijau | menunggu |
+| U-R2 | Galat templat email juga dieskalasi 3x? | **Tidak**: tetap 8 percobaan (sekitar satu hari). Mengubahnya berarti memisahkan `try` penyusunan isi dari `Mail::send`; risiko: gangguan sesaat pembaca LMS ikut dihitung sebagai galat program | **Diterima**: nilai bawaan yang sudah dipakai |
+| F2-U5 | Exit code `fms:kirim-outbox`, `fms:kirim-email`, `fms:periksa-status` saat putaran berhenti karena galat | **Tetap 0** (terlihat di keluaran dan log). Usul `FAILURE` agar callback F-1 mencatat peringatan otomatis | **Diterima**: nilai bawaan yang sudah dipakai |
+| F2-U6 | Baris `GALAT_PROGRAM` tanpa status HTTP tidak ditanyakan ke FMS oleh pemeriksa status | **Tidak diubah**; admin cukup menekan Kirim ulang (aman: `externalId` sama) | **Diterima**: nilai bawaan yang sudah dipakai |
+| F3-U1 | Sisa dibaca saat email **disusun**, bukan saat DP dibayar; angka di email DP bisa berbeda dari PDF invoice DP bila ada pelunasan atau refund di antaranya | **Sesuai spesifikasi** (angka resmi daftar pendaftar) | **Diterima**: nilai bawaan yang sudah dipakai |
+| F3-U2 | Batas lewat saat kelas sudah mulai tetap berbunyi "sebelum kelas dimulai" | **Sesuai spesifikasi**; alternatif "secepatnya" | **Diterima**: nilai bawaan yang sudah dipakai |
+| F3-U3 | "Langkah berikutnya" tampil untuk setiap dokumen KWITANSI (FMS yang menentukan lunas) | **Mengikuti FMS**; alternatif lebih ketat: hanya bila sisa di web 0 | **Diterima**: nilai bawaan yang sudah dipakai |
+| F3-U4 | Batas panjang pesan WhatsApp (60, 80, 40) dan rentang 0 sampai 60 hari | Pilihan developer, mudah diubah | **Diterima**: nilai bawaan yang sudah dipakai |
+| F4-U1 | Alasan Tandai ditangani manual: disamarkan di Log, teks asli di `catatan_penanganan` | **Seperti itu**; pilihan lain: samarkan juga `catatan_penanganan`, atau tolak alasan yang memuat email | **Diterima**: nilai bawaan yang sudah dipakai |
+| F4-U2 | Nama properti `email_lama`/`email_baru` (isi tersamar) vs `*_samar` | **Sesuai spesifikasi** | **Diterima**: nilai bawaan yang sudah dipakai |
+| K-W4 (per tahap) | Kalimat per tahap (butir A12) | **Satu kalimat** | **Diterima**: nilai bawaan yang sudah dipakai |
+| F6-U1 | Pasang `FMS_ENABLED=false` dan `FMS_EMAIL_ENABLED=false` di blok `<php>` `phpunit.xml` agar tes kebal `.env` staging yang menyalakan FMS (dengan `.env` itu folder Fms menghasilkan 56 gagal dari 821 pada cabang uji F-4) | **Tidak dikerjakan** (menyentuh berkas bersama seluruh suite); kedua bentuk `.env` yang disyaratkan hijau | **Diterima**: nilai bawaan yang sudah dipakai |
