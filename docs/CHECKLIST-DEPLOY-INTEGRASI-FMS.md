@@ -122,7 +122,7 @@ Satu hal **tidak boleh ditetapkan developer**: perlakuan pesanan web antara 1 Ja
 - [ ] **Isi email terisi di produksi** (bagian 6): `CONTACT_WHATSAPP` (tombol "Lunasi via WhatsApp" dan tautan WhatsApp admin), `LMS_LOGIN_URL` atau `LMS_API_URL` (baris "Akses kelas online Anda di ..." pada kwitansi program LMS), dan `FMS_EMAIL_PELUNASAN_HARI`. Bila kosong, bagian terkait hilang dan email tetap terkirim.
 - [ ] **Teks email disetujui pemilik** (bagian 6): sudah disetujui 22 Des 2026 dengan tambahan F-3. `FMS_EMAIL_ENABLED` tetap `false` sampai uji staging lulus.
 - [ ] **Jawaban pertanyaan hosting D15** (bagian 13): sudah masuk 23 Des 2026; sisa konfirmasi ke hosting bahwa IP keluar tetap.
-- [ ] **Bukti webhook server Midtrans di staging [resmi #105]**, disaksikan Administrator (Alfina Nur Atika), sebelum go-live: prosedurnya di bagian 4 ("Bukti webhook server"). Hasil periksa kode apa adanya: web **sudah memakai webhook server** (`POST /api/payments/midtrans/notification`, signature `signature_key` diperiksa, status diambil ulang dari API Midtrans), tetapi **belum ada bukti staging** dan dari kode tidak dapat diketahui apakah Notification URL di dasbor Midtrans sudah benar.
+- [ ] **Bukti webhook server Midtrans di staging [resmi #105]**, disaksikan Administrator (Alfina Nur Atika), sebelum go-live: prosedurnya di bagian 4 ("Bukti webhook server"; baca prasyarat `LOG_LEVEL` di sana lebih dulu, karena baris log buktinya tidak tercatat pada `LOG_LEVEL=warning`). Hasil periksa kode apa adanya: web **sudah memakai webhook server** (`POST /api/payments/midtrans/notification`, signature `signature_key` diperiksa, status diambil ulang dari API Midtrans), tetapi **belum ada bukti staging** dan dari kode tidak dapat diketahui apakah Notification URL di dasbor Midtrans sudah benar.
 - [ ] **Penanggung jawab sisi website [resmi #106]:** CEO (perbaikan, uji bersama, bukti #105).
 
 ---
@@ -191,7 +191,7 @@ Lulus bila `config:show` menjawab **90** (baris `.env` bernilai 90, atau barisny
 | Seleksi | Status `process_full` atau `process_dp`, `order_id` terisi, bukan `free` atau `manual`, belum punya baris buku Midtrans, belum dihapus-lunak | `SyncPendingPayments`, `MidtransPaymentService::PENDING_STATUSES` |
 | Mode uji | **Tidak ada `--dry-run`.** Opsinya hanya `--hours` dan `--limit`, dan keduanya tetap menulis | `SyncPendingPayments::$signature` |
 | Efek per pesanan | Menanyakan status ke API Midtrans lalu `MidtransPaymentService::apply`: selalu menulis `payment_synced_at` (serta `midtrans_status` dan `payment_type` bila Midtrans menjawab transaksinya). `settlement`, atau `capture` dengan `fraud_status` accept (atau kunci `fraud_status` tidak ada, bagian 7), membuat **baris pembayaran di buku**, mengubah status pesanan menjadi **lunas** (`paid_full` atau `paid_dp`), dan menghitung kuota kode promo atau referral. `deny`, `cancel`, `expire`, atau `failure` mengubah status pesanan menjadi **`canceled`**. Pesanan yang uangnya sudah dibukukan tidak berubah. Dengan `FMS_ENABLED=false` tidak ada baris outbox | `MidtransPaymentService::apply`, `markPaid`, `markFailed`; `PesanProgramObserver::saved` |
-| Jejak | Log Aktivitas: `pembayaran_dicatat` (lunas) dan `updated` pada pesanan (status), dengan **IP dan user agent kosong** karena dijalankan dari konsol. `laravel.log` **tidak** memuat ringkasan "Dicek: N pesanan" (keluaran command tidak dicatat), dan baris "Midtrans notification diproses" hanya milik webhook | `App\Support\AuditLog::ip()`, `App\Support\JadwalCron`, `MidtransNotificationController` |
+| Jejak | Log Aktivitas: `pembayaran_dicatat` (lunas) dan `updated` pada pesanan (status), dengan **IP dan user agent kosong** karena dijalankan dari konsol. `laravel.log` **tidak** memuat ringkasan "Dicek: N pesanan" (keluaran command tidak dicatat), dan baris "Midtrans notification diproses" hanya milik webhook (level `info`: tidak tercatat sama sekali pada `LOG_LEVEL=warning`, bawaan `.env.example`) | `App\Support\AuditLog::ip()`, `App\Support\JadwalCron`, `MidtransNotificationController` |
 
 Catatan: efek di atas hanya yang terbaca di `MidtransPaymentService` dan `PembayaranService`; efek lain di luar kedua berkas itu tidak ditelusuri.
 
@@ -452,14 +452,33 @@ Skenario 25 (jadwal sah menang atas penanda "diakui saat terbit") murni sisi FMS
 | (web) | `capture` tanpa `fraud_status` dari Midtrans | Tidak dipicu dari sandbox (Midtrans selalu mengirimnya untuk kartu); dikunci tes otomatis | Pembayaran tetap tercatat lunas di web, baris `Perlu tindakan` dengan `FRAUD_STATUS_TIDAK_DIKETAHUI`, **tidak dikirim**; **Bangun ulang & kirim** mengambil status dari Midtrans |
 | 18e | Pengaman PKP | Administrator FMS mencentang PKP di Pajak > Ubah profil pajak (hanya staging), lalu bayar pesanan **baru** | `TAX_PROFILE_MISMATCH`, `Perlu tindakan` (satu permintaan, tanpa coba lagi otomatis); hapus centang PKP, Finance menekan **Proses ulang**, baris otomatis `SENT` dalam sampai 30 menit atau **Kirim ulang** (kunci `:r2`) mendapat 200. **Kembalikan profil ke non-PKP setelah uji** |
 
-**Bukti webhook server Midtrans [resmi #105].** Prasyarat go-live: bukti di staging bahwa pembayaran tercatat oleh **webhook server Midtrans**, bukan hanya callback browser atau cron, disaksikan Administrator (Alfina Nur Atika). Hasil periksa kode apa adanya: endpoint webhook ada dan memeriksa tanda tangan; buku pembayaran **tidak** mencatat jalur pencatat, jadi buktinya diambil dari log dan dasbor Midtrans:
+**Bukti webhook server Midtrans [resmi #105].** Prasyarat go-live: bukti di staging bahwa pembayaran tercatat oleh **webhook server Midtrans**, bukan hanya callback browser atau cron, disaksikan Administrator (Alfina Nur Atika). Hasil periksa kode apa adanya: endpoint webhook ada dan memeriksa tanda tangan; buku pembayaran **tidak** mencatat jalur pencatat, jadi buktinya diambil dari log aplikasi, Log Aktivitas, dan dasbor Midtrans.
+
+**Prasyarat `LOG_LEVEL` (baca sebelum langkah 2).** Baris log `Midtrans notification diproses` ditulis dengan level `info` (`MidtransNotificationController`), sedangkan `.env.example` dan `docs/CHECKLIST-DEPLOY-FINAL.md` menetapkan `LOG_LEVEL=warning`, yang **tidak mencatat** baris level `info`. Pada staging yang `.env`-nya turunan `.env.example`, baris itu tidak akan pernah muncul walau webhook bekerja; tidak adanya baris itu **bukan** bukti webhook gagal. Cara yang disarankan: set `LOG_LEVEL=info` di `.env` staging dan jalankan `php artisan config:clear` (bila konfigurasi ter-cache, lanjutkan `php artisan config:cache`) **sebelum** langkah 2; sesudah bukti diambil, kembalikan ke `warning` dan ulangi perintah itu (jangan membiarkan `info` menyala, apalagi di produksi). Bila `LOG_LEVEL` tidak boleh diubah, bukti 3b dan 3c di bawah (tidak bergantung pada level log) menjadi bukti utama.
 
 1. Di dasbor Midtrans sandbox, Settings > Payment > Notification URL = `https://<domain-staging>/api/payments/midtrans/notification` (Administrator memotret layarnya).
 2. Buat pesanan di staging dan bayar lewat simulator sandbox, lalu **jangan kembali ke halaman situs** (tutup tab sebelum halaman sukses memanggil `POST /pay-success/...`, supaya callback browser tidak terjadi).
-3. Dalam beberapa detik, di `storage/logs/laravel-*.log` harus ada baris `Midtrans notification diproses` untuk order itu dengan `result` = `paid` (hasil `paid`, bukan `already_paid`, berarti notifikasi itu sendiri yang mencatat pembayaran; cron `payments:sync-pending` baru berjalan tiap 10 menit). Di dasbor Midtrans, riwayat **HTTP Notification** untuk transaksi itu menunjukkan pengiriman dengan jawaban 200.
+3. Dalam beberapa detik, kumpulkan tiga bukti untuk order itu:
+   - **3a. Log aplikasi (hanya bila `LOG_LEVEL=info`, lihat prasyarat di atas):** di `storage/logs/laravel-*.log` harus ada baris `Midtrans notification diproses` untuk order itu dengan `result` = `paid` (hasil `paid`, bukan `already_paid`, berarti notifikasi itu sendiri yang mencatat pembayaran; cron `payments:sync-pending` baru berjalan tiap 10 menit).
+   - **3b. Dasbor Midtrans (tidak bergantung pada level log):** riwayat **HTTP Notification** untuk transaksi itu menunjukkan pengiriman dengan jawaban 200. Administrator memotret layarnya.
+   - **3c. Log Aktivitas (tidak bergantung pada level log):** jalankan kueri hanya-baca di bawah (ganti `ORDER_ID_UJI` dengan `order_id` pesanan uji). Harus ada satu baris `pembayaran_dicatat` dengan `ip_address` **terisi** dan `causer_id` **kosong**, dengan `dicatat_at` hanya beberapa detik setelah `dibayar_at`, dan `payment_synced_at` pesanan terisi. `ip_address` terisi menandakan pencatatan lewat permintaan web, bukan konsol (cron mencatat IP kosong, lihat A-0.3 butir (d)); karena tab sudah ditutup di langkah 2, permintaan web itu bukan callback browser peserta. Ini indikator kuat, bukan bukti tunggal: cocokkan dengan 3b.
+
+   ```sql
+   -- Bukti #105 (hanya baca): pencatatan pembayaran Midtrans untuk satu order uji.
+   SELECT a.created_at AS dicatat_at, b.dibayar_at, a.ip_address, a.causer_id,
+          p.order_id, p.status AS status_pesanan, p.payment_synced_at
+   FROM activity_log a
+   JOIN pembayaran_pesanan b ON b.id = a.subject_id
+   JOIN pesan_programs p ON p.id = b.pesan_program_id
+   WHERE a.event = 'pembayaran_dicatat'
+     AND a.subject_type LIKE '%PembayaranPesanan'
+     AND b.sumber = 'midtrans'
+     AND p.order_id = 'ORDER_ID_UJI'
+   ORDER BY a.created_at;
+   ```
 4. Pesanan tampil lunas di admin dan (dengan FMS menyala di staging) baris FMS muncul tanpa ada tindakan di browser peserta.
 5. Ulangi dengan notifikasi yang tanda tangannya salah (curl ke endpoint dengan `signature_key` acak): harus dijawab 403 dan tidak mengubah pesanan.
-6. Administrator mencatat tanggal, order, dan potongan log sebagai bukti sebelum `FMS_ENABLED` dinyalakan di produksi.
+6. Administrator mencatat tanggal, order, tangkapan layar dasbor (3b), hasil kueri (3c), dan potongan log (3a, bila `LOG_LEVEL=info` dipakai) sebagai bukti sebelum `FMS_ENABLED` dinyalakan di produksi.
 
 Skenario khusus web (tidak ada di kontrak):
 
