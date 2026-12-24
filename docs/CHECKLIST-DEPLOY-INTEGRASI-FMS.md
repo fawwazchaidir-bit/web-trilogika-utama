@@ -907,6 +907,10 @@ beban (banyak pembayaran bersamaan).
 
     Catatan pembacaan kode (bukan bagian daftar PR #70): panggilan `fetchStatus` pada "Bangun ulang & kirim" masih berada di dalam transaksi berkunci (`FmsKirimUlang`), jadi kunci baris tertahan paling lama sekitar 10 detik, bukan lagi tanpa batas. Belum terverifikasi: nilai 5/10 detik belum diukur terhadap latensi nyata API status Midtrans dan tidak ada panggilan ke Midtrans sungguhan yang diuji (badan PR #70).
 
+15. **Batasan K6 yang diketahui (tidak diubah di kode PR #67).**
+    1. **Bangun ulang yang berakhir dengan penahanan tidak mengosongkan payload lama.** Bila baris sudah berpayload (mis. baris `NEEDS_ADMIN/FRAUD_NOT_ACCEPTED` dari sebelum K6, atau `BOOKS_CLOSED` berpayload `capture` + `accept`) lalu "Bangun ulang & kirim" menghasilkan `FRAUD_BELUM_ACCEPT` (Midtrans kini `challenge` atau `deny`), `FmsKirimUlang` hanya memperbarui alasan dan pesan; kolom `payload`, `payload_sha256`, dan `last_http_status` tetap. Akibatnya tombol "Kirim ulang" biasa (admin dan super-admin) masih tampil dan masih mengirim payload lama dengan kunci baru, dan FMS akan menolaknya lagi (`422 FRAUD_NOT_ACCEPTED`, jaring pengaman), sedangkan `fms:periksa-status` terus menanyakan baris itu. Baris seperti ini tidak ada di produksi selama `FMS_ENABLED=false`: baris berpayload `FRAUD_NOT_ACCEPTED` hanya lahir dari pengiriman nyata ke FMS. Penanganannya: jangan memakai "Kirim ulang" pada baris `FRAUD_BELUM_ACCEPT`; ikuti SOP butir 9. Perbaikan (mengosongkan ketiga kolom itu pada cabang penahanan) perlu perubahan kode terpisah.
+    2. **Daftar Sinkron FMS hanya menampilkan teks katalog umum** untuk `FRAUD_BELUM_ACCEPT`; pesan khusus baris (yang menyebut `challenge` atau `deny`, dan kalimat koreksi status lunas untuk `deny`) hanya tampil di panel detail pesanan (SOP butir 9). Batasan tampilan, bukan kesalahan data.
+
 ---
 
 ## 12. Keputusan pemilik (D1 sampai D15): D1 mengikuti syarat #104, #122, #132; D2 sampai D14 sudah diputuskan; D15 terjawab
