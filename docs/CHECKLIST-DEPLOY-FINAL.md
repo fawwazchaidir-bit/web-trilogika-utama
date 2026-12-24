@@ -300,7 +300,7 @@ Langkah produksi (bisa dikerjakan hari ini juga, tanpa menunggu deploy kode):
 Dampak yang perlu diketahui tim:
 
 - Nama file log berubah menjadi `storage/logs/laravel-YYYY-MM-DD.log`. Dokumen lama (`docs/CHECKLIST-TIM.md`, `docs/CHECKLIST-DEPLOY-PR-3-25.md`, `docs/LMS-WEBHOOK-HMAC.md`) yang menyebut `storage/logs/laravel.log` kini berarti file harian itu.
-- Dengan `LOG_LEVEL=warning`, baris level `info` seperti *Midtrans notification diproses* dan *LMS Enrollment Success* **tidak lagi tercatat**. Untuk memverifikasi satu transaksi riil, cukup lihat status pesanan dan kolom `payment_synced_at`. Bila perlu menelusuri sementara, set `LOG_LEVEL=info`, `php artisan config:clear`, lalu kembalikan ke `warning` setelah selesai.
+- Dengan `LOG_LEVEL=warning`, baris level `info` seperti *Midtrans notification diproses* dan *LMS Enrollment Success* **tidak lagi tercatat**. Untuk memverifikasi satu transaksi riil, cukup lihat status pesanan (`paid_*`) dan riwayat pembayarannya (kolom `payment_synced_at` hanya penanda percobaan sinkron terakhir, termasuk yang gagal). Bila perlu menelusuri sementara, set `LOG_LEVEL=info`, `php artisan config:clear`, lalu kembalikan ke `warning` setelah selesai.
 - Peringatan konfigurasi (mis. *PESERTA_API_KEY belum dikonfigurasi*, *LMS_WEBHOOK_SECRET belum dikonfigurasi*) dan error tetap tercatat karena levelnya warning ke atas.
 - Retensi 14 hari diatur di `config/logging.php` (`channels.daily.days`).
 
