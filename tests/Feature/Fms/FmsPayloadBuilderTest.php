@@ -499,7 +499,7 @@ it('id dan status transaksi dibaca dari buku; baris lama memakai objek transaksi
         ->and($tanpaSumber->alasan)->toBe(FmsPayloadHasil::DATA_TIDAK_LENGKAP)
         ->and($tanpaSumber->json)->toBeNull();
 
-    // Kontrak v1.2 (#113): capture hanya dapat dilaporkan bila fraud_status diketahui; objek tanpa fraud_status = NEEDS_ADMIN (lihat FmsFraudStatusTest).
+    // Kontrak v1.2 (#113) dan K6 Opsi 2: capture hanya dilaporkan bila fraud_status = accept; tidak diketahui, challenge, atau deny = NEEDS_ADMIN (lihat FmsFraudStatusTest).
     $denganObjek = fmsPbBangun($pesanan, $lama, (object) ['transaction_id' => 'trx-susulan-123', 'transaction_status' => 'capture', 'fraud_status' => 'accept'])->data();
     expect($denganObjek['payment']['midtrans']['transactionId'])->toBe('trx-susulan-123')
         ->and($denganObjek['payment']['midtrans']['transactionStatus'])->toBe('capture')

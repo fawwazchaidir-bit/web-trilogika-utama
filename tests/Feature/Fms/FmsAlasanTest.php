@@ -116,9 +116,16 @@ it('alasan lokal FRAUD_BELUM_ACCEPT (K6 Opsi 2): dikenal, bukan alasan kotak Pen
 });
 
 it('katalog kode lokal FmsPayloadHasil bertambah satu menjadi 8 (FRAUD_BELUM_ACCEPT) dan semuanya dikenal; katalog 18 alasan FMS tidak berubah', function () {
+    // Daftar eksplisit: selisihnya tampil dengan nama kode, bukan hanya angka (dan konstanta non-alasan yang kelak ditambahkan
+    // ke FmsPayloadHasil terlihat sebagai selisih yang jelas, bukan sekadar hitungan yang bergeser).
+    $diharapkan = [
+        'EMAIL_TIDAK_VALID', 'NAMA_TIDAK_VALID', 'DATA_TIDAK_LENGKAP', 'HARGA_TIDAK_VALID', 'ID_TIDAK_VALID', 'JENIS_TIDAK_DIDUKUNG',
+        'FRAUD_STATUS_TIDAK_DIKETAHUI', 'FRAUD_BELUM_ACCEPT',
+    ];
     $lokal = array_values((new ReflectionClass(FmsPayloadHasil::class))->getConstants());
 
-    expect($lokal)->toHaveCount(8)
+    expect($lokal)->toEqualCanonicalizing($diharapkan)
+        ->and($lokal)->toHaveCount(8)
         ->and($lokal)->toContain('FRAUD_STATUS_TIDAK_DIKETAHUI')->toContain('FRAUD_BELUM_ACCEPT')
         ->and(array_unique($lokal))->toHaveCount(8)
         ->and(array_intersect($lokal, FmsAlasan::PENGECUALIAN_FMS))->toBe([])
@@ -128,6 +135,15 @@ it('katalog kode lokal FmsPayloadHasil bertambah satu menjadi 8 (FRAUD_BELUM_ACC
     foreach ($lokal as $kode) {
         expect(FmsAlasan::dikenal($kode))->toBeTrue("Kode lokal {$kode} belum ada di katalog FmsAlasan.")
             ->and(FmsAlasan::pesan($kode))->not->toContain('belum dikenal web');
+    }
+});
+
+it('ditentukanMidtrans: hanya dua alasan lokal yang diputuskan Midtrans (FRAUD_BELUM_ACCEPT dan FRAUD_STATUS_TIDAK_DIKETAHUI), bukan alasan data maupun alasan FMS', function () {
+    expect(FmsAlasan::ditentukanMidtrans(FmsPayloadHasil::FRAUD_BELUM_ACCEPT))->toBeTrue()
+        ->and(FmsAlasan::ditentukanMidtrans(FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI))->toBeTrue();
+
+    foreach ([FmsPayloadHasil::EMAIL_TIDAK_VALID, FmsPayloadHasil::DATA_TIDAK_LENGKAP, 'FRAUD_NOT_ACCEPTED', FmsAlasan::PRICE_MISMATCH, 'GALAT_PROGRAM', '', null] as $alasan) {
+        expect(FmsAlasan::ditentukanMidtrans($alasan))->toBeFalse();
     }
 });
 

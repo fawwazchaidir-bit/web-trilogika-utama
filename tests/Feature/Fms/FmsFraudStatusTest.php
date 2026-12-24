@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Mockery\MockInterface;
+use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FmsFixtures as FX;
 use Tests\Support\PembayaranFixtures as F;
 
@@ -112,6 +113,45 @@ function fraudMidtransPayload(FmsOutbox $baris): array
     return json_decode((string) $baris->payload, true)['payment']['midtrans'];
 }
 
+/** Pesan penahanan yang dibangun FmsPayloadBuilder untuk capture berfraud_status $fraud: pembanding pesan yang tersimpan di baris. */
+function fraudPesanTahan(PesanProgram $pesanan, PembayaranPesanan $buku, string $fraud): string
+{
+    return (string) fraudBangun($pesanan, $buku, fraudObjek($pesanan, ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => $fraud]))->pesan;
+}
+
+/** Pesan penolakan aksi admin (FmsKirimUlangDitolak atau FmsPenangananDitolak); gagal bila aksinya justru berhasil. */
+function fraudPesanTolak(Closure $aksi): string
+{
+    try {
+        $aksi();
+    } catch (FmsKirimUlangDitolak|FmsPenangananDitolak $e) {
+        return $e->getMessage();
+    }
+
+    throw new RuntimeException('Aksi seharusnya ditolak, tetapi berhasil.');
+}
+
+/**
+ * Kontrol positif untuk asersi "nol permintaan HTTP": dipanggil SESUDAH asersi itu. Membuat satu pesanan lunas yang sah
+ * dikirim (capture + accept), menjalankan pengirim, lalu memastikan tepat satu permintaan keluar dan isinya pesanan kontrol
+ * itu, bukan baris yang ditahan. Dengan begitu "tidak ada permintaan" sebelumnya terbukti bukan karena pengirim tidak berjalan.
+ *
+ * @param  list<FmsOutbox>  $ditahan
+ */
+function fraudKontrolPositif(array $ditahan): void
+{
+    [$pesananKontrol] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept'], [], 'FULL', ['nama' => 'Kontrol Positif', 'email' => 'kontrol@example.com']);
+    $rekam = FX::palsukan([FX::sukses(201)]);
+
+    fraudKirim();
+
+    expect($rekam)->toHaveCount(1)->and($rekam[0]->body())->toContain((string) $pesananKontrol->uuid);
+
+    foreach ($ditahan as $baris) {
+        expect($rekam[0]->body())->not->toContain((string) $baris->order_uuid);
+    }
+}
+
 // ----------------------------------------------------------------------------------------------------------------------
 // Pembangun payload: fraudStatus dari objek transaksi
 // ----------------------------------------------------------------------------------------------------------------------
@@ -174,7 +214,7 @@ it('K6 Opsi 2: pesan untuk deny menyebut status lunas di web perlu dikoreksi adm
 it('K6 Opsi 2: capture + challenge atau deny yang (di luar dugaan) sudah tercatat lewat hook: baris NEEDS_ADMIN/FRAUD_BELUM_ACCEPT tanpa payload, nol permintaan HTTP ke FMS', function (string $fraud) {
     Http::fake();
 
-    [, $buku, $outbox] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => $fraud]);
+    [$pesanan, $buku, $outbox] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => $fraud]);
 
     expect($outbox->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN)
         ->and($outbox->alasan)->toBe(FmsPayloadHasil::FRAUD_BELUM_ACCEPT)
@@ -183,6 +223,8 @@ it('K6 Opsi 2: capture + challenge atau deny yang (di luar dugaan) sudah tercata
         ->and($outbox->next_attempt_at)->toBeNull()
         ->and($outbox->resend_seq)->toBe(1)
         ->and($outbox->pesan_terakhir)->toContain('fraud_status "'.$fraud.'"')
+        // Yang tersimpan (dan dibaca admin) adalah pesan pembangun utuh, bukan potongan awalnya.
+        ->and($outbox->pesan_terakhir)->toBe(fraudPesanTahan($pesanan, $buku, $fraud))
         ->and($outbox->pesan_terakhir)->not->toContain('Budi')->not->toContain('budi@example.com')->not->toContain((string) $buku->midtrans_transaction_id)
         // Pembayaran di buku tetap tercatat (perilaku uang tidak berubah).
         ->and($buku->midtrans_transaction_status)->toBe('capture')
@@ -195,6 +237,13 @@ it('K6 Opsi 2: capture + challenge atau deny yang (di luar dugaan) sudah tercata
 
     Http::assertNothingSent();
     expect(fraudSegar($outbox)->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN)->and(fraudSegar($outbox)->alasan)->toBe(FmsPayloadHasil::FRAUD_BELUM_ACCEPT);
+
+    if ($fraud === 'deny') {
+        expect($outbox->pesan_terakhir)->toContain('Status lunas di web perlu dikoreksi admin');
+    }
+
+    // Kontrol positif: pengirim yang sama memang mengirim pesanan lunas (capture + accept), tetapi tidak baris yang ditahan.
+    fraudKontrolPositif([$outbox]);
 })->with(['challenge', 'deny']);
 
 it('capture TANPA fraud_status (tidak dikirim Midtrans, kosong, null, bukan teks, atau nilai asing): NEEDS_ADMIN lokal, tidak menebak accept, tanpa data pribadi', function (array $ubah, array $hapus) {
@@ -243,13 +292,19 @@ it('settlement tanpa informasi fraud (atau nilai asing): kunci fraudStatus dihil
     'array' => [['fraud_status' => ['x']], []],
 ]);
 
-it('settlement dengan fraud_status challenge atau deny dikirim apa adanya (hanya informasi di FMS; hasil settlement tidak berubah)', function (string $fraud) {
-    [, , $outbox] = fraudCatat(['fraud_status' => $fraud]);
+it('settlement dengan fraud_status challenge atau deny dikirim apa adanya (hanya informasi di FMS; hasil settlement tidak berubah), untuk QRIS maupun kartu kredit', function (string $fraud, string $metode) {
+    [, , $outbox] = fraudCatat(['fraud_status' => $fraud, 'payment_type' => $metode]);
 
     expect($outbox->status_sinkron)->toBe(FmsOutbox::PENDING)
+        ->and($outbox->alasan)->toBeNull()
         ->and(fraudMidtransPayload($outbox)['transactionStatus'])->toBe('settlement')
         ->and(fraudMidtransPayload($outbox)['fraudStatus'])->toBe($fraud);
-})->with(['challenge', 'deny']);
+})->with([
+    'challenge, QRIS' => ['challenge', 'qris'],
+    'deny, QRIS' => ['deny', 'qris'],
+    'challenge, kartu kredit' => ['challenge', 'credit_card'],
+    'deny, kartu kredit' => ['deny', 'credit_card'],
+]);
 
 it('baris buku tanpa objek transaksi: settlement dibangun tanpa fraudStatus; capture dan tebakan kartu kredit TIDAK menebak accept', function () {
     // settlement: bentuk v1.1 persis (tanpa kunci baru).
@@ -415,9 +470,10 @@ it('bangun ulang yang masih tidak mendapat fraud status (Midtrans tidak mengirim
 
 it('K6 Opsi 2: bangun ulang atas capture yang kini challenge atau deny di Midtrans tetap ditahan (FRAUD_BELUM_ACCEPT): nol HTTP ke FMS, kunci idempotensi tidak terbuang', function (string $fraud) {
     Http::fake();
-    [$pesanan, , $baris] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card'], ['fraud_status']);
+    [$pesanan, $buku, $baris] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card'], ['fraud_status']);
     expect($baris->alasan)->toBe(FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI);
     $kunciAwal = $baris->idempotency_key;
+    $pesanDiharapkan = fraudPesanTahan($pesanan, $buku, $fraud);
     fraudPalsukanMidtrans(fraudObjek($pesanan, ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => $fraud]), 2);
 
     // Pertama dari FRAUD_STATUS_TIDAK_DIKETAHUI: alasan pindah ke FRAUD_BELUM_ACCEPT; lalu diulang atas baris FRAUD_BELUM_ACCEPT itu sendiri.
@@ -434,6 +490,8 @@ it('K6 Opsi 2: bangun ulang atas capture yang kini challenge atau deny di Midtra
             ->and($segar->resend_seq)->toBe(1)
             ->and($segar->idempotency_key)->toBe($kunciAwal)
             ->and($segar->pesan_terakhir)->toContain('fraud_status "'.$fraud.'"')
+            // Yang tersimpan adalah pesan pembangun utuh (untuk deny termasuk kalimat koreksi status lunas), bukan potongannya.
+            ->and($segar->pesan_terakhir)->toBe($pesanDiharapkan)
             ->and($segar->riwayat()->count())->toBe(0);
     }
 
@@ -442,18 +500,116 @@ it('K6 Opsi 2: bangun ulang atas capture yang kini challenge atau deny di Midtra
 
     expect(fn () => app(FmsPenanganan::class)->bangunUlangDanKirim(fraudSegar($baris), F::superAdmin()))->toThrow(FmsPenangananDitolak::class, 'fraud_status "'.$fraud.'"');
 
+    // Jejak "dibangun ulang" tidak ada: tidak ada entri Log Aktivitas, tidak ada riwayat percobaan, tidak ada penanda pembuat ulang.
+    expect(Activity::query()->where('event', FmsPenanganan::EVENT_PAYLOAD_DIBANGUN_ULANG)->count())->toBe(0)
+        ->and(fraudSegar($baris)->riwayat()->count())->toBe(0)
+        ->and(fraudSegar($baris)->dibuat_ulang_oleh)->toBeNull();
+
     // Sesudah itu pun tidak ada yang dikirim ke FMS.
     fraudKirim();
     Http::assertNothingSent();
     expect(fraudSegar($baris)->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN)->and(fraudSegar($baris)->resend_seq)->toBe(1);
+
+    // Kontrol positif: pengirim yang sama memang mengirim pesanan lunas, tetapi tidak baris yang ditahan.
+    fraudKontrolPositif([$baris]);
 })->with(['challenge', 'deny']);
 
-it('K6 Opsi 2: bangun ulang atas baris FRAUD_BELUM_ACCEPT yang kini accept di Midtrans terkirim dengan kunci :r2 dan fraudStatus accept', function (string $semula) {
+it('K6 Opsi 2: bentuk nyata Midtrans untuk kartu yang ditolak (transaction_status "deny" + fraud_status "deny") pada buku capture tetap ditahan (FRAUD_BELUM_ACCEPT): nol HTTP ke FMS', function () {
+    Http::fake();
+    [$pesanan, $buku, $baris] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card'], ['fraud_status']);
+    $ditolak = fraudObjek($pesanan, ['transaction_status' => 'deny', 'payment_type' => 'credit_card', 'fraud_status' => 'deny']);
+
+    // Pembangun: status di buku (capture) menang atas status Midtrans (deny); fraud_status deny menahannya.
+    $hasil = fraudBangun($pesanan, $buku, $ditolak);
+
+    expect($hasil->siapKirim())->toBeFalse()
+        ->and($hasil->alasan)->toBe(FmsPayloadHasil::FRAUD_BELUM_ACCEPT)
+        ->and($hasil->json)->toBeNull()
+        ->and($hasil->pesan)->toContain('fraud_status "deny"')->toContain('Status lunas di web perlu dikoreksi admin');
+
+    // Bangun ulang dengan jawaban Midtrans berbentuk sama: tetap ditahan, kunci tidak dinaikkan, tidak ada yang dikirim.
+    fraudPalsukanMidtrans($ditolak);
+
+    expect(fn () => app(FmsKirimUlang::class)->kirimUlang($baris, F::superAdmin(), bangunUlang: true))->toThrow(FmsKirimUlangDitolak::class, 'fraud_status "deny"');
+
+    $segar = fraudSegar($baris);
+    expect($segar->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN)
+        ->and($segar->alasan)->toBe(FmsPayloadHasil::FRAUD_BELUM_ACCEPT)
+        ->and($segar->payload)->toBeNull()
+        ->and($segar->resend_seq)->toBe(1);
+
+    fraudKirim();
+    Http::assertNothingSent();
+
+    fraudKontrolPositif([$baris]);
+});
+
+it('pesan penolakan "Bangun ulang & kirim" untuk alasan yang diputuskan Midtrans mengarah ke dasbor Midtrans, bukan "Perbaiki datanya" (hanya di pesan penolakan, tidak disimpan di baris)', function (?string $fraud) {
+    $ubah = ['transaction_status' => 'capture', 'payment_type' => 'credit_card'] + ($fraud !== null ? ['fraud_status' => $fraud] : []);
+    $hapus = $fraud === null ? ['fraud_status'] : [];
+    [$pesanan, , $baris] = fraudCatat($ubah, $hapus);
+    fraudPalsukanMidtrans(fraudObjek($pesanan, $ubah, $hapus), 2);
+
+    // Lewat layanan dan lewat FmsPenanganan (yang dipakai controller dan tampil sebagai pesan galat di halaman admin).
+    $pesanLayanan = fraudPesanTolak(fn () => app(FmsKirimUlang::class)->kirimUlang($baris, F::superAdmin(), bangunUlang: true));
+    $pesanAdmin = fraudPesanTolak(fn () => app(FmsPenanganan::class)->bangunUlangDanKirim(fraudSegar($baris), F::superAdmin()));
+
+    foreach ([$pesanLayanan, $pesanAdmin] as $pesan) {
+        expect($pesan)->toEndWith(' Keputusan ada di Midtrans, bukan pada data web: periksa transaksinya di dasbor Midtrans, lalu coba lagi setelah statusnya berubah.')
+            ->not->toContain('Perbaiki datanya');
+    }
+
+    // Akhiran hanya untuk pesan penolakan: yang tersimpan di baris tetap pesan pembangun.
+    expect(fraudSegar($baris)->pesan_terakhir)->not->toContain('Keputusan ada di Midtrans')->not->toContain('Perbaiki datanya')
+        ->and(fraudSegar($baris)->alasan)->toBe($fraud === null ? FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI : FmsPayloadHasil::FRAUD_BELUM_ACCEPT);
+})->with([
+    'FRAUD_BELUM_ACCEPT (challenge)' => ['challenge'],
+    'FRAUD_BELUM_ACCEPT (deny)' => ['deny'],
+    'FRAUD_STATUS_TIDAK_DIKETAHUI (Midtrans tidak mengirim fraud_status)' => [null],
+]);
+
+it('pesan penolakan "Bangun ulang & kirim" untuk alasan data (email tidak sah) tetap berakhiran lama "Perbaiki datanya lalu coba lagi."', function () {
+    [, , $baris] = fraudCatat([], [], 'FULL', ['email' => 'bukan-email']);
+    expect($baris->alasan)->toBe(FmsPayloadHasil::EMAIL_TIDAK_VALID);
+    fraudTidakAdaPanggilanMidtrans();
+
+    $pesan = fraudPesanTolak(fn () => app(FmsKirimUlang::class)->kirimUlang($baris, F::superAdmin(), bangunUlang: true));
+
+    expect($pesan)->toEndWith(' Perbaiki datanya lalu coba lagi.')->not->toContain('Keputusan ada di Midtrans');
+});
+
+it('"Kirim ulang" biasa atas baris tanpa payload: alasan yang diputuskan Midtrans diarahkan ke Midtrans (bukan memperbaiki data); alasan data tetap diarahkan memperbaiki data', function () {
+    [, , $fraud] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'challenge']);
+    [, , $data] = fraudCatat([], [], 'FULL', ['nama' => 'Siti Aminah', 'email' => 'bukan-email']);
+    fraudTidakAdaPanggilanMidtrans();
+
+    $pesanFraud = fraudPesanTolak(fn () => app(FmsPenanganan::class)->kirimUlang($fraud, F::admin()));
+    $pesanData = fraudPesanTolak(fn () => app(FmsPenanganan::class)->kirimUlang($data, F::admin()));
+
+    expect($pesanFraud)->toContain('belum "accept"')->toContain('Keputusan ada di Midtrans, bukan pada data web')->toContain('Bangun ulang & kirim')
+        ->not->toContain('memperbaiki datanya')
+        ->and($pesanData)->toContain('memperbaiki datanya')->toContain('Bangun ulang & kirim')->not->toContain('Keputusan ada di Midtrans');
+});
+
+it('langkah setelah perbaiki email: baris yang ditahan karena status Midtrans (FRAUD_*) tidak disarankan "Bangun ulang & kirim ... dengan email yang benar"; baris beremail tidak sah tetap disarankan', function () {
+    [, , $belumAccept] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'deny']);
+    [, , $tidakDiketahui] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card'], ['fraud_status'], 'FULL', ['nama' => 'Siti Aminah', 'email' => 'siti@example.com']);
+    [, , $emailSalah] = fraudCatat([], [], 'FULL', ['nama' => 'Andi Wijaya', 'email' => 'bukan-email']);
+
+    expect($belumAccept->alasan)->toBe(FmsPayloadHasil::FRAUD_BELUM_ACCEPT)
+        ->and($tidakDiketahui->alasan)->toBe(FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI)
+        ->and(FmsPenanganan::langkahSetelahPerbaikiEmail($belumAccept))->toBeNull()
+        ->and(FmsPenanganan::langkahSetelahPerbaikiEmail($tidakDiketahui))->toBeNull()
+        ->and(FmsPenanganan::langkahSetelahPerbaikiEmail($emailSalah))->toContain('Bangun ulang & kirim');
+});
+
+it('K6 Opsi 2: bangun ulang atas baris FRAUD_BELUM_ACCEPT yang kini accept di Midtrans (capture atau settlement) terkirim dengan kunci :r2 dan fraudStatus accept', function (string $semula, string $kini) {
     [$pesanan, $buku, $baris] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => $semula]);
     expect($baris->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN)->and($baris->alasan)->toBe(FmsPayloadHasil::FRAUD_BELUM_ACCEPT)->and($baris->payload)->toBeNull();
 
-    // Midtrans kemudian menyetujui kartunya: super-admin memilih "Bangun ulang & kirim".
-    fraudPalsukanMidtrans(fraudObjek($pesanan, ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']));
+    // Midtrans kemudian menyetujui kartunya (accept, atau settlement seperti yang dijanjikan teks pesan): super-admin memilih
+    // "Bangun ulang & kirim". Status di buku (capture) menang atas status Midtrans saat ini, jadi yang dikirim tetap capture + accept.
+    fraudPalsukanMidtrans(fraudObjek($pesanan, ['transaction_status' => $kini, 'payment_type' => 'credit_card', 'fraud_status' => 'accept']));
     $hasil = app(FmsPenanganan::class)->bangunUlangDanKirim($baris, F::superAdmin());
 
     expect($hasil->status_sinkron)->toBe(FmsOutbox::PENDING)
@@ -474,8 +630,15 @@ it('K6 Opsi 2: bangun ulang atas baris FRAUD_BELUM_ACCEPT yang kini accept di Mi
     expect($rekam)->toHaveCount(1)
         ->and($rekam[0]->header('Idempotency-Key'))->toBe(['wp:midtrans:'.$pesanan->uuid.':r2'])
         ->and($rekam[0]->body())->toContain('"transactionStatus":"capture","fraudStatus":"accept"')
-        ->and(fraudSegar($baris)->status_sinkron)->toBe(FmsOutbox::SENT);
-})->with(['semula challenge' => 'challenge', 'semula deny' => 'deny']);
+        ->and(fraudSegar($baris)->status_sinkron)->toBe(FmsOutbox::SENT)
+        // Pemulihan yang berhasil tercatat sekali di Log Aktivitas (kebalikan dari penolakan, yang tidak meninggalkan jejak).
+        ->and(Activity::query()->where('event', FmsPenanganan::EVENT_PAYLOAD_DIBANGUN_ULANG)->count())->toBe(1);
+})->with([
+    'semula challenge, kini capture' => ['challenge', 'capture'],
+    'semula challenge, kini settlement' => ['challenge', 'settlement'],
+    'semula deny, kini capture' => ['deny', 'capture'],
+    'semula deny, kini settlement' => ['deny', 'settlement'],
+]);
 
 it('FMS tetap menolak 422 FRAUD_NOT_ACCEPTED (jaring pengaman: payload capture + challenge yang sudah ada di antrean): NEEDS_ADMIN dengan alasan FMS, tanpa coba lagi', function () {
     [, , $baris] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']);
@@ -571,6 +734,7 @@ it('K6 Opsi 2: pencocokan celah untuk capture + challenge atau deny: NEEDS_ADMIN
     $this->travelTo(now()->addMinutes(10));
     Http::fake();
     Mail::fake();
+    $pesanDiharapkan = fraudPesanTahan($pesanan, $buku, $fraud);
     fraudPalsukanMidtrans(fraudObjek($pesanan, ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => $fraud]));
 
     expect(Artisan::call('fms:cocokkan-outbox'))->toBe(0);
@@ -586,6 +750,8 @@ it('K6 Opsi 2: pencocokan celah untuk capture + challenge atau deny: NEEDS_ADMIN
         ->and($baris->status_email)->toBe(FmsOutbox::EMAIL_DILEWATI)
         ->and($baris->email_sent_at)->toBeNull()
         ->and($baris->pesan_terakhir)->toContain('fraud_status "'.$fraud.'"')
+        // Yang tersimpan (dan dibaca admin) adalah pesan pembangun utuh, bukan potongan awalnya.
+        ->and($baris->pesan_terakhir)->toBe($pesanDiharapkan)
         ->and($baris->pesan_terakhir)->not->toContain('Budi')->not->toContain('budi@example.com')
         ->and($keluaran)->not->toContain('budi@example.com')->not->toContain('Budi');
 
@@ -599,6 +765,9 @@ it('K6 Opsi 2: pencocokan celah untuk capture + challenge atau deny: NEEDS_ADMIN
     Mail::assertNothingSent();
     Mail::assertNothingQueued();
     expect(FmsOutbox::query()->count())->toBe(1)->and(fraudSegar($baris)->alasan)->toBe(FmsPayloadHasil::FRAUD_BELUM_ACCEPT);
+
+    // Kontrol positif: pengirim yang sama memang mengirim pesanan lunas, tetapi tidak baris yang ditahan.
+    fraudKontrolPositif([$baris]);
 })->with(['challenge', 'deny']);
 
 it('pencocokan celah: baris settlement tidak memanggil Midtrans (id transaksi tersimpan di buku)', function () {
@@ -742,8 +911,8 @@ it('K6 Opsi 2: panel detail pesanan menampilkan FRAUD_BELUM_ACCEPT sebagai perlu
     expect($super)->toContain('<code>FRAUD_BELUM_ACCEPT</code>')->toContain('Perlu tindakan')
         ->toContain('dasbor Midtrans')->toContain('Web menahannya dan tidak mengirim ke FMS')->toContain('status lunas di web perlu dikoreksi admin')
         ->toContain('admin web (data pesanan atau buku pembayaran)')
-        // pesan khusus baris (menyebut fraud_status-nya) tampil di samping penjelasan katalog
-        ->toContain('fraud_status &quot;'.$fraud.'&quot;')
+        // pesan khusus baris tampil di samping penjelasan katalog: pakai kalimat yang hanya ada di pesan baris (tidak ada di katalog)
+        ->toContain($fraud === 'deny' ? 'tidak mengoreksinya otomatis' : 'Bila Midtrans sudah mengubahnya menjadi accept atau settlement')
         ->toContain('data-aksi-fms="bangun-ulang"')->toContain('data-aksi-fms="tandai-selesai"')->toContain('Tandai ditangani manual')
         // tidak ada payload, jadi "Kirim ulang" biasa tidak ditawarkan
         ->not->toContain('data-aksi-fms="kirim-ulang"');
@@ -752,7 +921,7 @@ it('K6 Opsi 2: panel detail pesanan menampilkan FRAUD_BELUM_ACCEPT sebagai perlu
         ->not->toContain('data-aksi-fms="bangun-ulang"')->not->toContain('data-aksi-fms="tandai-selesai"')->not->toContain('data-aksi-fms="kirim-ulang"');
 })->with(['challenge', 'deny']);
 
-it('K6 Opsi 2: halaman "Sinkron FMS" mencantumkan FRAUD_BELUM_ACCEPT sebagai perlu tindakan (daftar dan badge sidebar memakai satu definisi scope perluTindakan, yang juga dipakai filter pendaftar) dengan tombol yang benar', function () {
+it('K6 Opsi 2: halaman "Sinkron FMS" mencantumkan FRAUD_BELUM_ACCEPT sebagai perlu tindakan (daftar dan badge sidebar memakai satu definisi scope perluTindakan) dengan tombol yang benar', function () {
     [, , $challenge] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'challenge']);
     [, , $deny] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'deny'], [], 'FULL', ['nama' => 'Siti Aminah', 'email' => 'siti@example.com']);
     [, , $lunas] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept'], [], 'FULL', ['nama' => 'Andi Wijaya', 'email' => 'andi@example.com']);
@@ -769,6 +938,7 @@ it('K6 Opsi 2: halaman "Sinkron FMS" mencantumkan FRAUD_BELUM_ACCEPT sebagai per
         ->and(substr_count($super, 'data-aksi-fms="bangun-ulang"'))->toBe(2)
         ->and(substr_count($super, 'data-aksi-fms="tandai-selesai"'))->toBe(2)
         ->and($super)->not->toContain('data-aksi-fms="kirim-ulang"')
+        ->and($super)->toContain('data-total-fms="2"')
         ->and($super)->toMatch('/data-badge-fms="menu"[^>]*>\s*2\s*</')
         ->and($admin)->toContain('FRAUD_BELUM_ACCEPT')->not->toContain('data-aksi-fms="bangun-ulang"')->not->toContain('data-aksi-fms="tandai-selesai"');
 });
