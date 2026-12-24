@@ -136,6 +136,8 @@ Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul)
 
 **Opsi 2, dengan syarat:** kelima hal di (ii) dikonfirmasi tertulis oleh sesi audit FMS, dan `fms:cocokkan-outbox --dry-run` dibaca dulu pada hari integrasi dinyalakan (langkah itu sudah ada di checklist go-live). **Bila ada satu saja yang belum terkonfirmasi saat itu, pakai Opsi 1**: tidak ada yang berubah dan tidak ada pembayaran yang bisa hilang diam-diam. Sampai dijawab, `FMS_GO_LIVE_DATE` kosong dan tidak ada nilai `--sejak` yang ditulis di dokumen mana pun.
 
+**Teks yang sudah ada dan terkait K2 (akan diganti sesuai jawaban).** `docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md` bagian 3 butir 9 dan keputusan D11 (disetujui 22 Des 2026, sebelum K-U1 dicabut) merekomendasikan menyamakan `FMS_GO_LIVE_DATE` dengan **hari** `FMS_ENABLED=true` diisi. Itu persis definisi **Opsi 1** di tabel (i): pembayaran sebelum hari menyala tidak dikirim dan dicatat Finance manual. Teks itu sekarang diberi catatan bahwa K2 belum diputuskan. **Bila CEO memilih Opsi 2, butir 9 dan D11 diganti** (tanggal = awal bulan terbuka paling awal; pembayaran lama ikut disusulkan pencocok per jam), dan checklist bagian 3 butir 8 dan 11 disesuaikan.
+
 **Jawaban CEO: menunggu**
 
 ---
