@@ -31,6 +31,15 @@ final class FmsPayloadHasil
      */
     public const FRAUD_STATUS_TIDAK_DIKETAHUI = 'FRAUD_STATUS_TIDAK_DIKETAHUI';
 
+    /**
+     * Pembayaran kartu berstatus capture dengan fraud_status Midtrans challenge atau deny (keputusan CEO 24 Des 2026, K6
+     * Opsi 2; kontrak v1.2 §7: FMS hanya menerima capture bila fraudStatus = accept). Web menahannya: tanpa payload, status
+     * NEEDS_ADMIN, nol permintaan ke FMS. Pemulihan lewat "Bangun ulang & kirim" setelah Midtrans memutuskan (accept
+     * atau settlement); bila tetap deny atau dibatalkan, admin mengoreksi status lunas pesanan di web (tidak otomatis)
+     * lalu menandai ditangani manual. Berbeda dengan FRAUD_STATUS_TIDAK_DIKETAHUI: di sini nilainya DIKETAHUI.
+     */
+    public const FRAUD_BELUM_ACCEPT = 'FRAUD_BELUM_ACCEPT';
+
     private function __construct(
         public readonly string $eventId,
         public readonly string $orderUuid,

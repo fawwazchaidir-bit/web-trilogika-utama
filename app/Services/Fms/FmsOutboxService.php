@@ -189,7 +189,9 @@ final class FmsOutboxService
      *    capture bila fraudStatus = accept (kontrak v1.2, keputusan #113) dan web tidak boleh menebaknya.
      * Baris settlement tidak memanggil Midtrans (fraudStatus opsional dan hanya informasi untuk settlement). Jalur
      * webhook tidak pernah mengizinkannya (objek transaksinya sudah dibawa hook). Bila panggilan gagal, pembangun
-     * menjawab "tidak diketahui" (NEEDS_ADMIN) dan tidak mengarang nilainya.
+     * menjawab "tidak diketahui" (NEEDS_ADMIN) dan tidak mengarang nilainya. Bila Midtrans menjawab challenge atau deny,
+     * capture ditahan (NEEDS_ADMIN, FRAUD_BELUM_ACCEPT; keputusan CEO 24 Des 2026, K6 Opsi 2): tanpa payload dan tanpa
+     * permintaan ke FMS.
      */
     public function bangunHasil(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null, bool $bolehAmbilDariMidtrans = false): FmsPayloadHasil
     {

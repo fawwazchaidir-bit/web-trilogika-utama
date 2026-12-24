@@ -52,15 +52,20 @@ use JsonException;
  *                                  kecil) dari OBJEK TRANSAKSI (hook webhook, hasil fetchStatus pada pencocokan celah dan
  *                                  "Bangun ulang"); buku pembayaran tidak menyimpannya. Dikirim untuk SEMUA pembayaran bila
  *                                  diketahui; bila tidak diketahui untuk settlement, kuncinya dihilangkan (opsional di FMS,
- *                                  hanya informasi). FMS hanya menerima transactionStatus capture bila fraudStatus = accept
- *                                  dan tidak menganggap "tanpa kabar" sebagai accept, jadi untuk capture yang fraud
- *                                  status-nya TIDAK diketahui web TIDAK menebak "accept": baris menjadi NEEDS_ADMIN dengan
- *                                  alasan lokal FRAUD_STATUS_TIDAK_DIKETAHUI dan tidak dikirim ("Bangun ulang & kirim"
- *                                  mengambil statusnya dari Midtrans). Nilai di luar accept|challenge|deny dianggap tidak
- *                                  diketahui (FMS menjawab 422 bentuk bila dikirim). Capture dengan challenge atau deny
- *                                  seharusnya tidak pernah tercatat sebagai lunas (MidtransPaymentService::apply hanya
- *                                  membukukan capture berstatus accept), tetapi bila ternyata tercatat nilainya dikirim
- *                                  apa adanya supaya FMS menolaknya (FRAUD_NOT_ACCEPTED) dan Finance melihatnya.
+ *                                  hanya informasi), dan settlement dengan challenge atau deny tetap dikirim apa adanya.
+ *                                  FMS hanya menerima transactionStatus capture bila fraudStatus = accept dan tidak
+ *                                  menganggap "tanpa kabar" sebagai accept, jadi untuk capture yang fraud status-nya BUKAN
+ *                                  accept web TIDAK mengirim dan TIDAK menebak: baris menjadi NEEDS_ADMIN tanpa payload
+ *                                  (keputusan CEO 24 Des 2026, K6 Opsi 2; kontrak §7):
+ *                                    - tidak diketahui (kosong, bukan teks, atau di luar accept|challenge|deny): alasan lokal
+ *                                      FRAUD_STATUS_TIDAK_DIKETAHUI ("Bangun ulang & kirim" mengambil statusnya dari Midtrans);
+ *                                    - challenge atau deny: alasan lokal FRAUD_BELUM_ACCEPT, pesannya menyebut fraud_status-nya
+ *                                      (untuk deny juga bahwa status lunas di web perlu dikoreksi admin, tidak otomatis).
+ *                                  Capture + accept dikirim. Capture dengan challenge atau deny seharusnya tidak pernah
+ *                                  tercatat sebagai lunas (MidtransPaymentService::apply hanya membukukan capture berstatus
+ *                                  accept), tetapi pembayaran lama yang membukukan capture tanpa fraud_status sebagai accept
+ *                                  dapat tertangkap di sini bila Midtrans kemudian menjawab challenge atau deny. Penolakan
+ *                                  FMS 422 FRAUD_NOT_ACCEPTED kini hanya jaring pengaman (FmsKlasifikasi tetap memetakannya).
  *
  * Kelas ini membaca relasi lewat loadMissing (eksplisit; lazy loading dilarang di non-produksi) dan tidak menulis apa pun.
  */
@@ -179,8 +184,14 @@ final class FmsPayloadBuilder
         $statusTransaksi = $this->statusTransaksi($pembayaran, $transaksi);
         $fraudStatus = $this->fraudStatus($transaksi);
 
-        if ($statusTransaksi === 'capture' && $fraudStatus === null) {
-            return $gagal(FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI, 'Pembayaran kartu berstatus capture, tetapi fraud_status dari Midtrans tidak diketahui. FMS hanya menerima capture bila fraud_status = accept, jadi web tidak mengarangnya dan tidak mengirim pembayaran ini. Bangun ulang akan mengambil statusnya dari Midtrans.');
+        // K6 Opsi 2: capture hanya sah dilaporkan bila fraud_status = accept. Selain itu ditahan (tanpa payload, tidak pernah
+        // dikirim); settlement tidak tersentuh aturan ini.
+        if ($statusTransaksi === 'capture' && $fraudStatus !== 'accept') {
+            if ($fraudStatus === null) {
+                return $gagal(FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI, 'Pembayaran kartu berstatus capture, tetapi fraud_status dari Midtrans tidak diketahui. FMS hanya menerima capture bila fraud_status = accept, jadi web tidak mengarangnya dan tidak mengirim pembayaran ini. Bangun ulang akan mengambil statusnya dari Midtrans.');
+            }
+
+            return $gagal(FmsPayloadHasil::FRAUD_BELUM_ACCEPT, self::pesanFraudBelumAccept($fraudStatus));
         }
 
         $midtrans = [
@@ -245,6 +256,22 @@ final class FmsPayloadBuilder
         }
 
         return FmsPayloadHasil::siap($eventId, $orderUuid, $json);
+    }
+
+    /**
+     * Pesan untuk capture yang fraud_status-nya challenge atau deny (disimpan di fms_outbox.pesan_terakhir, varchar 500).
+     * Hanya menyebut fraud_status-nya: tanpa id transaksi, nama, email, atau data pribadi lain. Untuk deny, pesannya juga
+     * menegaskan bahwa status lunas pesanan di web perlu dikoreksi admin dan web tidak mengoreksinya otomatis.
+     */
+    private static function pesanFraudBelumAccept(string $fraudStatus): string
+    {
+        $awal = 'Pembayaran kartu ini berstatus "capture" dengan fraud_status "'.$fraudStatus.'" di Midtrans, sehingga belum sah untuk diterbitkan invoice (kontrak FMS hanya menerima "accept"). Web menahannya dan tidak mengirim ke FMS.';
+
+        if ($fraudStatus === 'deny') {
+            return $awal.' Status lunas di web perlu dikoreksi admin; web tidak mengoreksinya otomatis. Periksa transaksinya di dasbor Midtrans. Bila sudah accept atau settlement, super-admin memilih "Bangun ulang & kirim"; bila tetap deny atau dibatalkan, koreksi status pesanan lalu tandai ditangani manual.';
+        }
+
+        return $awal.' Periksa transaksinya di dasbor Midtrans. Bila Midtrans sudah mengubahnya menjadi accept atau settlement, super-admin memilih "Bangun ulang & kirim". Bila tetap deny atau dibatalkan, pembayaran ini tidak sah: koreksi status pesanan di web dan tandai ditangani manual.';
     }
 
     /**
