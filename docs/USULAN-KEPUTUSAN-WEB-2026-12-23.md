@@ -28,7 +28,7 @@ Audit 23 Des menulis sebelum deploy. `docs/LOG-DEPLOY-PRODUKSI.md` mencatat kead
 | Butir | Pertanyaan | Rekomendasi developer |
 |---|---|---|
 | **K2** | Pembayaran web yang terjadi antara 1 Januari 2027 dan hari integrasi dinyalakan: dicatat **manual** oleh Finance, atau dikirim **otomatis** untuk bulan yang belum ditutup? | Otomatis untuk bulan yang belum ditutup, **bersyarat** (lima hal dikonfirmasi sesi audit FMS). Bila syarat belum terkonfirmasi saat dinyalakan, pakai manual (tanpa perubahan perilaku kode; pembayaran jeda dicatat Finance dan bisa terlewat bila tidak dikerjakan, karena web tidak memberi pengingat) |
-| **K3** | Pesanan pertama tiap program tanpa jadwal tertahan di kotak Pengecualian FMS sampai Finance menandai produknya. Diterima? | **Opsi A: terima**, tanpa kode, dengan daftar program dari kueri di bawah supaya Finance siap |
+| **K3** | Pesanan pertama tiap program tanpa jadwal tertahan di kotak Pengecualian FMS sampai Finance menandai produknya. Opsi A, B, C, atau D (rincian di bagian K3)? | **Opsi A: terima**, tanpa kode, dengan daftar program dari kueri di bawah supaya Finance siap |
 | **K4a** | Data pribadi pada salinan beku pesanan dikosongkan 90 hari sejak dibuat, atau 90 hari sesudah selesai? | Setujui "sejak dibuat" (yang sudah berjalan) |
 | **K4b** | Galat fatal pada tugas terjadwal menahan kunci pengaman sampai 10 sampai 30 menit; pemulihannya perintah manual. Diterima? | Setujui |
 | **K5** | Rapikan "jejak kecil saat fitur mati" (K-W6)? | Biarkan |
@@ -85,7 +85,7 @@ Berkas: `app/Services/Fms/FmsOutboxService.php` (`layak`), `app/Services/Fms/Fms
 | Pembayaran sebelum tanggal itu | Tidak pernah dikirim | Tidak pernah dikirim (bulan yang sudah ditutup tetap manual) |
 | Pembayaran dari tanggal itu sampai integrasi menyala | Tidak ada selang (pembayaran pada hari yang sama sebelum menyala tetap disusulkan pencocok) | Disusulkan pencocok per jam, urut tanggal bayar, maksimal 200 per putaran; email ke peserta tidak dikirim otomatis |
 | Pembayaran sesudah menyala | Dikirim otomatis | Dikirim otomatis |
-| Contoh bila saat dinyalakan buku bulan M sudah ditutup dan bulan M+1 masih terbuka | Semua pembayaran sebelum hari menyala (termasuk bulan M dan M+1) dicatat Finance | Pembayaran bulan M dicatat Finance; pembayaran sejak hari pertama bulan M+1 masuk otomatis. Ini hanya contoh cara membaca, bukan tanggal |
+| Contoh bila saat dinyalakan buku bulan M sudah ditutup dan bulan M+1 masih terbuka | Semua pembayaran sebelum hari menyala (termasuk bulan M dan M+1) dicatat Finance | Pembayaran bulan M dan bulan-bulan sebelumnya (sejak 1 Jan 2027) dicatat Finance; pembayaran sejak hari pertama bulan M+1 masuk otomatis. Ini hanya contoh cara membaca, bukan tanggal |
 
 Opsi lain, **mengirim juga bulan yang sudah ditutup**, tidak disarankan: FMS menjawab `BOOKS_CLOSED` untuk tiap pembayaran di periode tertutup, sehingga kotak Pengecualian penuh sampai Finance membuka kembali buku yang sudah ditutup.
 
@@ -191,7 +191,7 @@ Berkas: `app/Services/Fms/FmsPayloadBuilder.php` (`jadwal`), `app/Models/Program
 | Cara kerja | Tidak ada kode. Pesanan pertama tiap program tertahan; Finance menandai produknya lalu memproses ulang | Web mengisi tanggal mulai dan selesai sendiri, mis. masa akses | `layak()` tidak melaporkan pesanan yang jadwalnya tanpa periode | Penjualan e-learning murni pindah ke LMS; web tidak lagi menerima pesanannya |
 | Kode | Nol | Ya, di pembangun payload | Ya, satu syarat di `layak()` | Ya (paket W-2; 3 sampai 5 hari-developer menurut usulan W-2 21 Des), sudah ditunda pemilik |
 | Beban Finance | Satu tindakan per program baru yang terjual; berulang tiap ada program baru | Nol di FMS | Mencatat tiap pesanan manual, tanpa daftar tunggu | Berkurang untuk e-learning murni; program sertifikasi bertaut LMS dengan jadwal Self-Paced tetap terkena |
-| Risiko | Peserta menunggu invoice sampai Finance bertindak; kotak Pengecualian wajib dibersihkan harian (#107) | Periode menentukan kapan pendapatan diakui, jadi aturannya perlu ditetapkan tertulis oleh Finance atau akuntan; tanpa aturan itu web tidak boleh menetapkannya. Rentang di atas 366 hari tidak dianggap jadwal oleh FMS (menurut komentar kode, kontrak §5.1), jadi 10 tahun tidak bisa dipakai. Itu keputusan akuntansi, bukan keputusan developer | Pesanan itu tidak masuk antrean FMS, jadi tidak ada daftar tunggu maupun pengingat di web; Finance mencatatnya manual dan settlement menampilkannya sebagai `TAK_DIKENAL` sampai dicatat. Invoice otomatis tidak terbit untuk pesanan tersebut | Bergantung pada kesiapan checkout LMS dan SEO; keputusan terpisah yang sudah ditunda |
+| Risiko | Peserta menunggu invoice sampai Finance bertindak; kotak Pengecualian harus bersih sebelum tutup buku dan ditinjau harian (ringkasan #107 di repo; isi aslinya tidak terverifikasi) | Periode menentukan kapan pendapatan diakui, jadi aturannya perlu ditetapkan tertulis oleh Finance atau akuntan; tanpa aturan itu web tidak boleh menetapkannya. Rentang di atas 366 hari tidak dianggap jadwal oleh FMS (menurut komentar kode, kontrak §5.1), jadi 10 tahun tidak bisa dipakai. Itu keputusan akuntansi, bukan keputusan developer | Pesanan itu tidak masuk antrean FMS, jadi tidak ada daftar tunggu maupun pengingat di web; Finance mencatatnya manual dan settlement menampilkannya sebagai `TAK_DIKENAL` sampai dicatat. Invoice otomatis tidak terbit untuk pesanan tersebut | Bergantung pada kesiapan checkout LMS dan SEO; keputusan terpisah yang sudah ditunda |
 | Pendapat developer | **Dianjurkan** | Tidak dianjurkan kecuali Finance menetapkan aturan periode tertulis | Tidak dianjurkan | Bukan alternatif jangka dekat |
 
 Satu cara yang **tidak tersedia**: Finance menyiapkan produk `WEB-<id>` lebih dulu. Menurut jawaban sesi audit FMS (dikutip audit 23 Des; berkasnya tidak dapat dibuka dari sini), produk baru ada setelah pesanan pertama ditolak. Bila ada kalimat di dokumen web yang menyuruh Finance menyiapkan produk lebih dulu, itu dikoreksi pada paket dokumen (W-B), bukan di sini.
@@ -322,7 +322,7 @@ Contoh bentuk keluaran pada **data uji buatan** (bukan angka produksi):
 
 ### Rekomendasi developer
 
-**Opsi A.** Syaratnya: Finance menerima hasil kueri sebelum go-live dan menunjuk siapa yang menandai produk (kotak Pengecualian sudah wajib dibersihkan harian menurut #107); sesi audit FMS menjawab tiga hal tidak terverifikasi di atas, terutama soal program campuran. Opsi B hanya bila Finance menetapkan aturan periode secara tertulis.
+**Opsi A.** Syaratnya: Finance menerima hasil kueri sebelum go-live dan menunjuk siapa yang menandai produk (kotak Pengecualian harus bersih sebelum tutup buku dan ditinjau harian, menurut ringkasan #107 di repo; isi aslinya tidak terverifikasi); sesi audit FMS menjawab tiga hal tidak terverifikasi di atas, terutama soal program campuran. Opsi B hanya bila Finance menetapkan aturan periode secara tertulis.
 
 **Jawaban CEO: menunggu**
 
@@ -334,7 +334,7 @@ Keduanya sudah **berjalan di kode yang terpasang di produksi** sejak deploy 24 D
 
 ### K4a. Jam retensi payload: 90 hari sejak dibuat, atau sejak status akhir
 
-**Intinya untuk CEO.** Setiap pembayaran yang dikirim ke FMS lebih dulu disimpan di web sebagai salinan beku yang memuat nama, email, dan telepon peserta. Salinan itu dikosongkan otomatis setelah 90 hari; yang belum ditetapkan adalah 90 hari itu dihitung sejak salinan dibuat (yang berjalan sekarang) atau sejak barisnya mencapai status akhir (Invoice terbit, Ditangani manual, atau Diabaikan). Pilihannya menimbang lama data pribadi tersimpan terhadap lama dua fungsi admin yang membaca salinan itu (peringatan perubahan tagihan dan tombol "Kirim ulang" biasa) masih tersedia.
+**Intinya untuk CEO.** Setiap pembayaran yang dikirim ke FMS lebih dulu disimpan di web sebagai salinan beku yang memuat nama, email, dan telepon peserta. Salinan itu dikosongkan otomatis setelah 90 hari (untuk baris yang sudah selesai; baris yang belum selesai tidak pernah dikosongkan); yang belum ditetapkan adalah 90 hari itu dihitung sejak salinan dibuat (yang berjalan sekarang) atau sejak barisnya mencapai status akhir (Invoice terbit, Ditangani manual, atau Diabaikan). Pilihannya menimbang lama data pribadi tersimpan terhadap lama dua fungsi admin yang membaca salinan itu (peringatan perubahan tagihan dan tombol "Kirim ulang" biasa) masih tersedia.
 
 **Pertanyaan.** Salinan beku data peserta dikosongkan 90 hari sejak baris dibuat (yang berjalan sekarang), atau 90 hari sesudah baris mencapai status akhir?
 
