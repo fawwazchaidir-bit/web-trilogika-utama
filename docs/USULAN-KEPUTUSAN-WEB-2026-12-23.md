@@ -450,7 +450,7 @@ Berkas: `app/Services/Fms/FmsPayloadBuilder.php` (`fraudStatus`, blok `midtrans`
 
 ### Keputusan CEO (24 Des 2026): Opsi 2, dan perilaku barunya
 
-**Keputusan.** `capture` dengan `fraud_status` `challenge` atau `deny` **ditahan di web**, tidak dikirim ke FMS (sesuai kontrak §7). Dikerjakan **di PR #67 ini**, di `FmsPayloadBuilder` dan tesnya; jalur uang (`MidtransPaymentService`, `PembayaranService`, webhook) tidak disentuh dan tidak ada migrasi.
+**Keputusan.** `capture` dengan `fraud_status` `challenge` atau `deny` **ditahan di web**, tidak dikirim ke FMS (sesuai kontrak §7). Dikerjakan **di PR #67 ini**, di `FmsPayloadBuilder` dan tesnya, ditambah teks pesan penolakan "Bangun ulang & kirim" (`FmsKirimUlang`, `FmsPenanganan`, `FmsAlasan`; hanya teks, supaya tidak menyuruh "memperbaiki data" untuk keputusan yang ada di Midtrans); jalur uang (`MidtransPaymentService`, `PembayaranService`, webhook) tidak disentuh dan tidak ada migrasi.
 
 **Perilaku sesudah keputusan.** Status `NEEDS_ADMIN` pada setiap baris "ditahan" di bawah, tanpa payload, nol permintaan HTTP ke FMS:
 

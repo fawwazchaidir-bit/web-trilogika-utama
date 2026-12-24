@@ -192,7 +192,7 @@ it('K6 Opsi 2: capture + challenge atau deny ditahan oleh pembangun (FRAUD_BELUM
         ->and($hasil->alasan)->toBe(FmsPayloadHasil::FRAUD_BELUM_ACCEPT)
         ->and(FmsPayloadHasil::FRAUD_BELUM_ACCEPT)->toBe('FRAUD_BELUM_ACCEPT')
         ->and($hasil->pesan)->toContain('capture')->toContain('fraud_status "'.$fraud.'"')->toContain('Midtrans')->toContain('"accept"')
-        ->and($hasil->pesan)->toContain('Web menahannya dan tidak mengirim ke FMS')->toContain('Bangun ulang & kirim')->toContain('tandai ditangani manual')
+        ->and($hasil->pesan)->toContain('Web menahannya dan tidak mengirim ke FMS')->toContain('dasbor Midtrans')->toContain('Bangun ulang & kirim')->toContain('tandai ditangani manual')
         // Pesan disimpan di outbox (varchar 500) dan tampil di halaman admin: tidak boleh memuat nama, email, telepon, instansi, atau id.
         ->and(mb_strlen($hasil->pesan))->toBeLessThanOrEqual(500)
         ->and($hasil->pesan)->not->toContain('Budi')->not->toContain('budi@example.com')->not->toContain('081234567890')->not->toContain('PT Maju Jaya')
