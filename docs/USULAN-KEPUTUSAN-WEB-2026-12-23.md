@@ -1,4 +1,4 @@
-# Usulan keputusan web untuk CEO: K2 sampai K5 dan pertanyaan terbuka PR #68
+# Usulan keputusan web untuk CEO: K2 sampai K6 dan pertanyaan terbuka PR #68
 
 | | |
 |---|---|
