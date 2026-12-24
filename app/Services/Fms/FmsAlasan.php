@@ -293,6 +293,16 @@ final class FmsAlasan
     }
 
     /**
+     * Apakah alasan lokal ini diputuskan oleh Midtrans, bukan oleh data di web (FRAUD_BELUM_ACCEPT, FRAUD_STATUS_TIDAK_DIKETAHUI)?
+     * Tidak ada isian pesanan yang dapat diperbaiki admin; yang menentukan adalah fraud_status di Midtrans. Dipakai untuk
+     * memilih kalimat saran pada pesan penolakan "Bangun ulang & kirim" dan "Kirim ulang".
+     */
+    public static function ditentukanMidtrans(?string $alasan): bool
+    {
+        return in_array($alasan, [FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI, FmsPayloadHasil::FRAUD_BELUM_ACCEPT], true);
+    }
+
+    /**
      * Alasan baris yang akan dicoba lagi setelah galat program ke-$ke berturut-turut (1 sampai MAKS_GALAT_PROGRAM - 1).
      * Hitungan galat beruntun sengaja disimpan DI kode alasan ini (kolom yang sudah ada, tanpa migrasi): setiap hasil lain
      * yang ditulis pengirim (balasan sukses, gangguan sementara FMS, kirim ulang manual, bangun ulang) menimpa kolom

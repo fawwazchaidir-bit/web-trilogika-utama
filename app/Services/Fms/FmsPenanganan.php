@@ -116,6 +116,10 @@ final class FmsPenanganan
         }
 
         if ($baris->payload === null) {
+            if (FmsAlasan::ditentukanMidtrans($baris->alasan)) {
+                throw new FmsPenangananDitolak('Data pengiriman untuk baris ini tidak dibentuk karena status kartu di Midtrans belum "accept".'.FmsKirimUlang::AKHIRAN_KEPUTUSAN_MIDTRANS.' Pemulihannya lewat "Bangun ulang & kirim" (super-admin).');
+            }
+
             throw new FmsPenangananDitolak('Data pengiriman untuk baris ini belum terbentuk karena data pesanan belum lolos pemeriksaan. Super-admin perlu memperbaiki datanya lalu memakai "Bangun ulang & kirim".');
         }
 
@@ -365,7 +369,8 @@ final class FmsPenanganan
      */
     public static function langkahSetelahPerbaikiEmail(FmsOutbox $baris): ?string
     {
-        if ($baris->status_sinkron === FmsOutbox::NEEDS_ADMIN && ($baris->payload === null || $baris->alasan === FmsPayloadHasil::EMAIL_TIDAK_VALID)) {
+        // Baris yang ditahan karena status Midtrans (FRAUD_*) tidak tertahan oleh email: tidak ada langkah email yang disarankan.
+        if ($baris->status_sinkron === FmsOutbox::NEEDS_ADMIN && ! FmsAlasan::ditentukanMidtrans($baris->alasan) && ($baris->payload === null || $baris->alasan === FmsPayloadHasil::EMAIL_TIDAK_VALID)) {
             return 'Langkah berikutnya: pilih "Bangun ulang & kirim" agar pembayaran ini dilaporkan ke FMS dengan email yang benar.';
         }
 
