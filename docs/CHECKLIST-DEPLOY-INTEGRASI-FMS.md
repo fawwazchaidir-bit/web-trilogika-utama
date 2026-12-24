@@ -181,7 +181,7 @@ Lulus bila `config:show` menjawab **90** (baris `.env` bernilai 90, atau barisny
 
 #### A-0.3 Pertama kali cron berjalan di produksi (F-1): `payments:sync-pending`
 
-`proc_open` mati untuk PHP CLI di hosting, jadi sebelum 24 Des 2026 **tidak ada** command terjadwal web utama yang pernah berjalan (cron web utama belum terpasang; log deploy). Command lama `payments:sync-pending` (jaring pengaman webhook Midtrans) berjalan **untuk pertama kalinya** lewat `schedule:run`, dan perilakunya berikut sudah diverifikasi dari kode:
+Sebelum 24 Des 2026 **tidak ada** command terjadwal web utama yang pernah berjalan, karena cron `schedule:run` web utama **belum pernah terpasang** (log deploy: hanya antrean LMS). Penyebabnya ketiadaan cron, bukan `proc_open`; `proc_open` mati untuk PHP CLI adalah hal terpisah yang baru relevan sesudah cron dipasang: dengan kode sebelum F-1, cron yang terpasang pun tidak dapat menjalankan satu command pun (A-0.4 dan catatan `proc_open` di bawah). Command lama `payments:sync-pending` (jaring pengaman webhook Midtrans) berjalan **untuk pertama kalinya** lewat `schedule:run`, dan perilakunya berikut sudah diverifikasi dari kode:
 
 | Hal | Nilai | Sumber |
 |---|---|---|
@@ -190,7 +190,7 @@ Lulus bila `config:show` menjawab **90** (baris `.env` bernilai 90, atau barisny
 | Batas | `--limit=200` pesanan per eksekusi; yang paling lama belum disinkronkan didahulukan, sisanya diambil putaran 10 menit berikutnya | `SyncPendingPayments` |
 | Seleksi | Status `process_full` atau `process_dp`, `order_id` terisi, bukan `free` atau `manual`, belum punya baris buku Midtrans, belum dihapus-lunak | `SyncPendingPayments`, `MidtransPaymentService::PENDING_STATUSES` |
 | Mode uji | **Tidak ada `--dry-run`.** Opsinya hanya `--hours` dan `--limit`, dan keduanya tetap menulis | `SyncPendingPayments::$signature` |
-| Efek per pesanan | Menanyakan status ke API Midtrans lalu `MidtransPaymentService::apply`: selalu menulis `payment_synced_at` (serta `midtrans_status` dan `payment_type` bila Midtrans menjawab transaksinya). `settlement`, atau `capture` dengan `fraud_status` accept (atau kunci `fraud_status` tidak ada, bagian 7), membuat **baris pembayaran di buku**, mengubah status pesanan menjadi **lunas** (`paid_full` atau `paid_dp`), dan menghitung kuota kode promo atau referral. `deny`, `cancel`, `expire`, atau `failure` mengubah status pesanan menjadi **`canceled`**. Pesanan yang uangnya sudah dibukukan tidak berubah. Dengan `FMS_ENABLED=false` tidak ada baris outbox | `MidtransPaymentService::apply`, `markPaid`, `markFailed`; `PesanProgramObserver::saved` |
+| Efek per pesanan | Menanyakan status ke API Midtrans lalu, **bila Midtrans menjawab** (termasuk 404 "belum ada transaksi"), `MidtransPaymentService::apply`: menulis `payment_synced_at` (serta `midtrans_status` dan `payment_type` bila Midtrans menjawab transaksinya). **Bila panggilan API gagal** (jaringan putus, kunci server salah, IP ditolak: kegagalan yang paling mungkin pada cron pertama; `Log::warning` "Midtrans sync gagal menghubungi API"), pesanan itu **tidak ditulis sama sekali**: `payment_synced_at` tetap kosong, jadi ia tetap paling depan antrean dan dicoba lagi tiap 10 menit (kasus ekstrem: bila 200 pesanan atau lebih terus-menerus galat satu per satu, bukan gangguan total, pesanan di belakang antrean tidak terjangkau sampai galatnya hilang). `settlement`, atau `capture` dengan `fraud_status` accept (atau kunci `fraud_status` tidak ada, bagian 7), membuat **baris pembayaran di buku**, mengubah status pesanan menjadi **lunas** (`paid_full` atau `paid_dp`), dan menghitung kuota kode promo atau referral. `deny`, `cancel`, `expire`, atau `failure` mengubah status pesanan menjadi **`canceled`**. Pesanan yang uangnya sudah dibukukan tidak berubah. Dengan `FMS_ENABLED=false` tidak ada baris outbox | `MidtransPaymentService::apply`, `markPaid`, `markFailed`; `PesanProgramObserver::saved` |
 | Jejak | Log Aktivitas: `pembayaran_dicatat` (lunas) dan `updated` pada pesanan (status), dengan **IP dan user agent kosong** karena dijalankan dari konsol. `laravel.log` **tidak** memuat ringkasan "Dicek: N pesanan" (keluaran command tidak dicatat), dan baris "Midtrans notification diproses" hanya milik webhook (level `info`: tidak tercatat sama sekali pada `LOG_LEVEL=warning`, bawaan `.env.example`) | `App\Support\AuditLog::ip()`, `App\Support\JadwalCron`, `MidtransNotificationController` |
 
 Catatan: efek di atas hanya yang terbaca di `MidtransPaymentService` dan `PembayaranService`; efek lain di luar kedua berkas itu tidak ditelusuri.
@@ -229,13 +229,15 @@ Catatan: efek di atas hanya yang terbaca di `MidtransPaymentService` dan `Pembay
    ORDER BY p.payment_synced_at IS NOT NULL, p.payment_synced_at, p.created_at;
    ```
 
-   Kueri ini divalidasi di MariaDB 10.11.14 lokal terhadap `SyncPendingPayments` yang sebenarnya (data uji lewat kode asli, `fetchStatus` dipalsukan): daftar kueri sama persis dengan pesanan yang ditanyakan command (6 dari 13 pesanan uji; pesanan gratis, manual, di luar jendela, terhapus-lunak, tanpa `order_id`, dan yang sudah punya baris buku Midtrans tidak ikut).
+   **Bila tidak ada pesanan yang menunggu dalam jendela, kueri ringkasan tidak mengeluarkan baris sama sekali** (bukan satu baris berisi 0: `GROUP BY ... WITH ROLLUP` pada himpunan kosong menghasilkan nol baris). Itu artinya 0 pesanan menunggu: catat "0" di catatan deploy, itu bukan kueri yang gagal. Kueri rinci di bawahnya juga kosong dalam kasus itu.
+
+   Kueri ini divalidasi di MariaDB 10.11.14 lokal terhadap `SyncPendingPayments` yang sebenarnya (data uji lewat kode asli, `fetchStatus` dipalsukan): daftar kueri sama persis dengan pesanan yang ditanyakan command (14 pesanan terdaftar sebelum cron dan 12 ditanyakan command: 2 dari 14 dilunasi webhook di antara kueri dan cron, sehingga sudah punya baris buku; dari 21 pesanan uji, pesanan gratis, manual, di luar jendela, terhapus-lunak, tanpa `order_id`, berstatus bukan menunggu, dan yang sudah punya baris buku Midtrans tidak ikut). Pada skema tanpa pesanan menunggu, kedua kueri mengeluarkan nol baris.
 2. **(b) Pasang cron di jam sepi**, bukan saat penjualan puncak atau segera sesudah promosi atau pengumuman kelas. Putaran pertama dapat memproses sampai 200 pesanan sekaligus; bila lebih banyak, sisanya diselesaikan putaran 10 menit berikutnya (yang paling lama belum disinkronkan lebih dulu).
 3. **(c) Sesudah putaran pertama** (menit kelipatan 10 berikutnya, tambah satu menit): jalankan `php artisan app:cek-jadwal` (`payments:sync-pending berjalan X menit lalu` dengan X <= 10), lalu baca `storage/logs/laravel-*.log` untuk baris: `Midtrans sync gagal menghubungi API` (jaringan atau kunci server Midtrans), `Midtrans: nominal pembayaran tidak sesuai tagihan`, `Midtrans: uang masuk tidak bisa dibukukan otomatis, perlu ditinjau admin`, dan `Perintah terjadwal`. `app:cek-jadwal` hanya membuktikan command **berhasil berjalan**, bukan apa yang diubahnya, dan log tidak merangkum hasilnya; karena itu langkah (d) wajib.
 4. **(d) Bandingkan dengan dasbor Midtrans.** Jalankan kueri di bawah (atur `@mulai` ke waktu cron dipasang, WIB) dan cocokkan dengan dasbor Midtrans (Transactions, rentang tanggal jendela):
-   - Tiap baris **(d1)** harus punya transaksi `settlement` atau `capture` (fraud status `accept`) di dasbor dengan nominal dan waktu yang sama; tiap baris **(d2)** harus berstatus `expire`, `cancel`, `deny`, atau `failure` di dasbor.
-   - Hitung transaksi lunas di dasbor untuk pesanan dalam jendela, bandingkan dengan jumlah pesanan lunas di web ditambah (d1). Selisihnya harus dapat dijelaskan; **(d3)** menunjuk pesanan yang di Midtrans sudah lunas tetapi di web belum tercatat (selisih nominal atau perlu ditinjau).
-   - Bila ada selisih yang tidak terjelaskan, beri tanda komentar pada baris crontab `schedule:run` web utama (cron antrean LMS tidak diubah) dan selidiki dulu. **Perintah ini tidak punya `--dry-run`, jadi langkah (a) dan (d) adalah satu-satunya pengaman.**
+   - Tiap baris **(d1)** harus punya transaksi `settlement` atau `capture` (fraud status `accept`) di dasbor dengan nominal dan waktu yang sama; tiap baris **(d2)** harus berstatus `expire`, `cancel`, `deny`, atau `failure` di dasbor; tiap baris **(d4)** (jalur lama harga 0, hanya biaya layanan dibayar) harus berstatus `settlement` di dasbor dengan nominal sama dengan `admin_fee` pesanan itu.
+   - Hitung transaksi lunas di dasbor untuk pesanan dalam jendela, bandingkan dengan jumlah pesanan lunas di web ditambah (d1) dan (d4). Selisihnya harus dapat dijelaskan. **(d3)** menunjuk pesanan yang **masih menunggu di web** padahal Midtrans terakhir menjawab `settlement` atau `capture`, dan dua jawaban itu berbeda artinya: `settlement` berarti lunas di Midtrans tetapi belum tercatat di web (selisih nominal atau perlu ditinjau); `capture` **belum tentu lunas**: `MidtransPaymentService::apply` hanya menganggap `capture` lunas bila `fraud_status` = `accept` (atau kuncinya tidak ada), sedangkan `capture` dengan `challenge` atau string kosong sengaja tetap menunggu dan menyimpan `midtrans_status = 'capture'`. Untuk baris `capture`, lihat kolom Fraud status di dasbor Midtrans sebelum menyimpulkan apa pun: kartu `challenge` masih dalam tinjauan fraud dan **bukan** uang sah yang gagal dibukukan, jadi jangan mencatatnya manual.
+   - Bila ada selisih yang tidak terjelaskan, beri tanda komentar pada baris crontab `schedule:run` web utama (cron antrean LMS tidak diubah) dan selidiki dulu. **Konsekuensinya:** cron itu satu-satunya penggerak seluruh jadwal web utama (`payments:sync-pending`, `audit:prune-auth`, `activitylog:clean`, `auth:clear-resets`, `fms:prune`, dan semua command FMS), jadi mengomentarinya mematikan semuanya, termasuk jaring pengaman webhook ini sendiri: pembayaran yang webhooknya terlewat tidak disusul selama cron mati. Matikan hanya sampai selisih dijelaskan, catat waktunya, lalu pasang kembali dan jalankan `php artisan app:cek-jadwal`. **Perintah ini tidak punya `--dry-run`, jadi langkah (a) dan (d) adalah satu-satunya pengaman.**
 
    ```sql
    SET @mulai = '2026-12-24 05:30:00';   -- WIB; untuk deploy lain, isi waktu cron dipasang
@@ -271,17 +273,37 @@ Catatan: efek di atas hanya yang terbaca di `MidtransPaymentService` dan `Pembay
      AND JSON_UNQUOTE(JSON_EXTRACT(a.properties, '$.attributes.status')) = 'canceled'
    ORDER BY a.created_at;
 
-   -- (d3) Midtrans menjawab LUNAS (settlement atau capture) tetapi pesanan di web masih menunggu.
-   SELECT p.id AS pesanan_id, p.order_id, p.status, p.midtrans_status, p.payment_synced_at, p.harga, p.admin_fee,
+   -- (d3) Pesanan masih menunggu di web, tetapi jawaban Midtrans terakhir settlement atau capture.
+   -- settlement = lunas di Midtrans yang belum tercatat. capture = BELUM tentu lunas (fraud_status challenge atau
+   -- kosong tetap menunggu secara sengaja): periksa Fraud status di dasbor Midtrans sebelum mencatat apa pun.
+   SELECT p.id AS pesanan_id, p.order_id, p.status, p.midtrans_status,
+          CASE WHEN p.midtrans_status = 'settlement'
+               THEN 'settlement: lunas di Midtrans, belum tercatat (selisih nominal atau perlu ditinjau)'
+               ELSE 'capture: periksa Fraud status di dasbor; challenge atau kosong BUKAN lunas'
+          END AS makna,
+          p.payment_synced_at, p.harga, p.admin_fee,
           (p.harga + COALESCE(p.admin_fee, 0)) AS tagihan_midtrans_menurut_web
    FROM pesan_programs p
    WHERE p.deleted_at IS NULL
      AND p.status IN ('process_full', 'process_dp')
      AND p.midtrans_status IN ('settlement', 'capture')
    ORDER BY p.payment_synced_at;
+
+   -- (d4) Pesanan yang menjadi lunas dari KONSOL lewat jalur lama harga 0 (hanya biaya layanan dibayar) sejak @mulai.
+   -- Jalur ini tidak membuat baris pembayaran_pesanan dan mencatat event pada PesanProgram, jadi tidak muncul di (d1).
+   SELECT a.created_at AS dicatat_at,
+          p.id AS pesanan_id, p.order_id, p.status AS status_sekarang, p.harga, p.admin_fee, p.paid_at
+   FROM activity_log a
+   JOIN pesan_programs p ON p.id = a.subject_id
+   WHERE a.event = 'pembayaran_dicatat'
+     AND a.subject_type LIKE '%PesanProgram'
+     AND a.ip_address IS NULL
+     AND a.causer_id IS NULL
+     AND a.created_at >= @mulai
+   ORDER BY a.created_at;
    ```
 
-   **Batas kueri ini (jujur).** Penanda "dari konsol" adalah `activity_log.ip_address IS NULL` dan `causer_id IS NULL`: `AuditLog::ip()` mengembalikan null untuk proses konsol (bukan permintaan web), sedangkan webhook dan halaman sukses selalu membawa IP. Itu **indikator kuat, bukan bukti**: command artisan lain yang dijalankan lewat SSH (mis. admin menjalankan `payments:sync-pending` sendiri) juga tampil sama, dan penanda ini mensyaratkan `APP_ENV` bukan `testing` (di produksi `production`, benar). Tidak ada kolom di buku yang menyimpan jalur pencatatan. Divalidasi di MariaDB 10.11.14 lokal dengan data uji lewat kode asli: 3 pembayaran lewat cron (1 DP, 1 penuh, 1 kartu `capture` tanpa kunci `fraud_status`) muncul di (d1) dan 2 pembayaran lewat konteks HTTP tidak muncul; 1 pesanan kedaluwarsa muncul di (d2); 1 pesanan selisih nominal muncul di (d3).
+   **Batas kueri ini (jujur).** Penanda "dari konsol" adalah `activity_log.ip_address IS NULL` dan `causer_id IS NULL`: `AuditLog::ip()` mengembalikan null untuk proses konsol (bukan permintaan web), sedangkan webhook dan halaman sukses selalu membawa IP. Itu **indikator kuat, bukan bukti**: command artisan lain yang dijalankan lewat SSH (mis. admin menjalankan `payments:sync-pending` sendiri) juga tampil sama, dan penanda ini mensyaratkan `APP_ENV` bukan `testing` (di produksi `production`, benar). Tidak ada kolom di buku yang menyimpan jalur pencatatan. **Celah yang diketahui:** pembayaran lunas dengan harga pesanan 0 (hanya biaya layanan; `PembayaranService::tandaiLunasTanpaNominal`, jalur lama) tidak membuat baris `pembayaran_pesanan` dan mencatat `pembayaran_dicatat` pada `PesanProgram`, bukan `PembayaranPesanan`, sehingga luput dari (d1), (d2), dan (d3); itu sebabnya ada (d4) dan perbandingan dasbor di atas memakai "lunas di web + (d1) + (d4)". (d3) memuat `capture` yang bukan lunas (lihat penjelasannya di atas). Kasus harga 0 langka dan tidak ada tes yang mengunci event itu; jangan menganggap (d1) sampai (d4) menangkap semua kemungkinan. Divalidasi (24 Des 2026) di MariaDB 10.11.14 lokal dengan data uji lewat kode asli (`payments:sync-pending` dan `MidtransNotificationController` asli, `fetchStatus` dipalsukan; SQL diambil langsung dari berkas ini): 3 pembayaran lewat cron (1 DP, 1 penuh, 1 kartu `capture` tanpa kunci `fraud_status`) muncul di (d1) dan 1 pembayaran lewat webhook (konteks HTTP) tidak muncul; 1 pesanan kedaluwarsa muncul di (d2); 3 pesanan muncul di (d3): 1 `settlement` selisih nominal (`makna` = settlement) serta 1 kartu `capture` + `challenge` dan 1 kartu `capture` dengan `fraud_status` string kosong (keduanya `makna` = capture, bukan lunas); 1 pesanan harga 0 yang dilunasi cron muncul di (d4) saja, sedangkan pesanan harga 0 yang dilunasi webhook tidak muncul di (d1) maupun (d4).
 
 **Verifikasi sesudah kejadian: deploy 24 Des 2026 (PR #66 dan #68).** Cron web utama dipasang sekitar 05:30 WIB; `app:cek-jadwal` pukul 05:41 WIB menunjukkan mode `in-process` dan `payments:sync-pending` berhasil terakhir 05:40:04 WIB (log deploy). Putaran pertama bisa saja 05:30 atau 05:40; log tidak mencatatnya.
 
@@ -290,7 +312,7 @@ Catatan: efek di atas hanya yang terbaca di `MidtransPaymentService` dan `Pembay
 | (a) Jumlah pesanan menunggu sebelum cron dipasang | **Tidak tercatat di log: lakukan sekarang secara retrospektif.** Potret status pesanan pada saat itu tidak tersimpan (Log Aktivitas hanya mencatat perubahan status), jadi yang mungkin hanya perkiraan batas atas (kueri di bawah) ditambah (d1), (d2), dan pesanan yang masih menunggu | Jalankan kueri batas atas di bawah dan kueri (a) di atas, catat hasilnya |
 | (b) Jam sepi | Cron dipasang sekitar 05:30 WIB (dini hari). Tingkat penjualan saat itu tidak tercatat | Catat bila Administrator tahu |
 | (c) `app:cek-jadwal` dan `laravel.log` sesudah putaran pertama | `app:cek-jadwal` dibaca 05:41 WIB (hasil di atas). **Pembacaan `laravel.log` tidak tercatat.** Cek ulang sesudah 02:40 WIB masih terbuka (tindak lanjut di log) | Baca `laravel.log` 24 Des dengan pola di langkah (c). Log harian hanya disimpan 14 hari (bagian 8), sekitar sampai 7 Jan 2027 |
-| (d) Banding dengan dasbor Midtrans | **Tidak tercatat di log: lakukan sekarang secara retrospektif** | Jalankan (d1), (d2), (d3) dengan `@mulai = '2026-12-24 05:30:00'` dan cocokkan dengan dasbor. Catat juga bila hasilnya nol baris |
+| (d) Banding dengan dasbor Midtrans | **Tidak tercatat di log: lakukan sekarang secara retrospektif** | Jalankan (d1) sampai (d4) dengan `@mulai = '2026-12-24 05:30:00'` dan cocokkan dengan dasbor. Catat juga bila hasilnya nol baris |
 
 ```sql
 -- (a, retrospektif) BATAS ATAS jumlah pesanan yang berada dalam jendela pada putaran pertama (24 Des 2026).
@@ -314,7 +336,7 @@ Dokumen ini **tidak menyatakan bahwa putaran pertama 24 Des aman**: hasilnya bel
 #### A-0.4 Cron wajib, mode dalam-proses, dan cara deploy
 
 - **Baris crontab baku** (tiap menit, bukan 5 atau 15 menit): `* * * * * cd ~/public_html && php artisan schedule:run >> /dev/null 2>&1`.
-- **Baris crontab produksi nyata** (log deploy 24 Des 2026; cron LMS tidak diubah). Jalur absolut dan biner PHP eksplisit dipakai supaya yang menjalankan cron pasti PHP 8.2 yang diperiksa, bukan `php` bawaan PATH cron:
+- **Baris crontab produksi nyata** (log deploy 24 Des 2026; cron LMS tidak diubah). Jalur absolut dan biner PHP eksplisit (`ea-php82`) dipakai di baris itu; **alasannya tidak tercatat di log deploy**. Dugaan yang wajar (belum terverifikasi): supaya yang menjalankan cron pasti PHP 8.2, bukan `php` bawaan PATH cron. Log juga tidak menyatakan bahwa "PHP CLI 8.2.37" hasil D15 adalah biner yang sama dengan `ea-php82`; cocokkan dengan `/usr/local/bin/ea-php82 -v` bila perlu:
 
   ```
   * * * * * cd /home/trij1168/public_html && /usr/local/bin/ea-php82 artisan schedule:run >> /dev/null 2>&1
@@ -390,7 +412,7 @@ Baris `proc_open` dan `mode jadwal` mencerminkan PHP yang menjalankan perintah i
 1. `crontab -l`: baris persis seperti butir 2, tiap menit (bukan 5 atau 15 menit), folder aplikasi benar, PHP versi 8.1 atau lebih baru.
 2. `php artisan config:show cache.default` harus `file`, `database`, atau `redis` (bukan `array`), dan `storage/framework/cache` dapat ditulis oleh pengguna cron.
 3. Baca `storage/logs/laravel-*.log` hari ini: `Perintah terjadwal melempar galat; putaran schedule:run dilanjutkan.` (konteks: nama command dan kelas galat), `Perintah terjadwal selesai dengan exit code bukan 0.` (nama command dan kode; keluaran command sengaja tidak dicatat), atau `The Process class relies on proc_open` (kode lama masih aktif: deploy belum selesai atau cache config lama).
-4. Jalankan `php artisan schedule:run` sendiri pada menit kelipatan 10 (mis. pukul 10:20 WIB), lalu `php artisan app:cek-jadwal` lagi. Bila waktu kini tercatat, penyebabnya cron yang belum jalan (kembali ke langkah 1); bila tidak, lihat log (langkah 3).
+4. Jalankan `php artisan schedule:run` sendiri pada menit kelipatan 10 (mis. pukul 10:20 WIB), lalu `php artisan app:cek-jadwal` lagi. **Awas:** itu menjalankan `payments:sync-pending` **sungguhan** (menulis status pesanan; tidak ada `--dry-run`), dan di lingkungan yang cronnya memang belum pernah bekerja, putaran manual ini adalah "putaran pertama". Sebelum menjalankannya lakukan pengaman A-0.3 (catat jumlah pesanan menunggu dengan kueri (a)) dan sesudahnya bandingkan hasilnya dengan dasbor Midtrans (kueri (d1) sampai (d4)). Bila waktu kini tercatat, penyebabnya cron yang belum jalan (kembali ke langkah 1); bila tidak, lihat log (langkah 3).
 5. `php artisan app:cek-jadwal --periksa` keluar dengan kode 1 untuk keadaan yang sama (belum pernah atau lebih dari 15 menit) dan 0 bila sehat; aman dipakai skrip pemantau. Tanpa `--periksa` kodenya selalu 0.
 
 ### Catatan `proc_open` (F-1): kenapa jadwal berjalan di dalam proses, dampaknya, dan cara memeriksa
@@ -407,7 +429,7 @@ Baris `proc_open` dan `mode jadwal` mencerminkan PHP yang menjalankan perintah i
 
 ### Efek yang diharapkan sesudah deploy
 
-Bila sebelumnya `proc_open` mati menahan semuanya (sesuai temuan 15 Des; di produksi inilah yang terjadi pada deploy 24 Des 2026, lihat A-0.3 untuk prosedur dan verifikasi sesudah kejadiannya), command terjadwal lama ikut **benar-benar berjalan untuk pertama kalinya**: `payments:sync-pending` (jaring pengaman webhook Midtrans, tiap 10 menit), `audit:prune-auth --days=180` dan `activitylog:clean --days=365 --force` (menghapus log lama; putaran pertama bisa menghapus banyak baris sekaligus, jadi pastikan backup butir 1), `auth:clear-resets invites` (token undangan kedaluwarsa), dan `fms:prune` (retensi FMS). Command FMS lain tetap tidak berjalan selama `FMS_ENABLED=false`.
+Di produksi tidak ada command terjadwal web utama yang pernah berjalan: cron `schedule:run` web utama belum pernah terpasang sebelum deploy 24 Des 2026 (log deploy), dan `proc_open` mati untuk PHP CLI (temuan 15 Des) akan menahan semuanya juga seandainya cron terpasang dengan kode lama. Cron dipasang bersamaan dengan kode F-1 (mode dalam-proses), jadi command terjadwal lama ikut **benar-benar berjalan untuk pertama kalinya** sejak 24 Des 2026 (lihat A-0.3 untuk prosedur dan verifikasi sesudah kejadiannya): `payments:sync-pending` (jaring pengaman webhook Midtrans, tiap 10 menit), `audit:prune-auth --days=180` dan `activitylog:clean --days=365 --force` (menghapus log lama; putaran pertama bisa menghapus banyak baris sekaligus, jadi pastikan backup butir 1), `auth:clear-resets invites` (token undangan kedaluwarsa), dan `fms:prune` (retensi FMS). Command FMS lain tetap tidak berjalan selama `FMS_ENABLED=false`.
 
 ---
 
