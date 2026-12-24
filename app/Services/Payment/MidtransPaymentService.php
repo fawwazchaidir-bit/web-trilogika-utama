@@ -57,6 +57,15 @@ class MidtransPaymentService
     /** Status Midtrans yang berarti transaksi gagal/berakhir tanpa pembayaran. */
     private const MIDTRANS_FAILED = ['deny', 'cancel', 'expire', 'failure'];
 
+    /**
+     * Batas waktu (detik) fetchStatus bila config/midtrans.php tidak menyebutnya: membuka koneksi, dan seluruh panggilan.
+     * Status transaksi Midtrans normalnya dijawab dalam hitungan detik; yang melewati batas dianggap gagal dan dicoba lagi
+     * oleh webhook (retry Midtrans), cron sinkron (10 menit), atau admin.
+     */
+    public const CONNECT_TIMEOUT_STATUS_BAWAAN = 5;
+
+    public const TIMEOUT_STATUS_BAWAAN = 10;
+
     // Hasil sinkronisasi (untuk log, response, dan test)
     public const RESULT_PAID = 'paid';
 
@@ -114,6 +123,17 @@ class MidtransPaymentService
     }
 
     /**
+     * Detik dari config('midtrans.'.$kunci). Nilai kosong, nol, atau negatif memakai $bawaan, karena curl memaknai 0
+     * sebagai "tanpa batas" dan itu persis yang mau dicegah.
+     */
+    private static function batasWaktuStatus(string $kunci, int $bawaan): int
+    {
+        $nilai = (int) config('midtrans.'.$kunci, $bawaan);
+
+        return $nilai >= 1 ? $nilai : $bawaan;
+    }
+
+    /**
      * Verifikasi signature_key notifikasi Midtrans.
      * signature = SHA512(order_id + status_code + gross_amount + server_key)
      */
@@ -153,10 +173,30 @@ class MidtransPaymentService
      * transaksi", padahal Midtrans sama sekali tidak menjawab soal transaksi (bisa jadi sudah dibayar).
      * Prinsipnya: tidak tahu = jangan batalkan. Null hanya boleh berasal dari 404 asli di blok catch.
      *
+     * Panggilan dibatasi waktu: SDK Midtrans 2.6.1 tidak memasang timeout curl sama sekali, jadi koneksi yang macet
+     * (half-open, server tak menjawab) menahan pemanggil tanpa batas: webhook, callback browser, payments:sync-pending
+     * (CLI tanpa max_execution_time, sampai 200 pesanan per putaran), dan aksi Kirim ulang FMS yang memanggilnya di
+     * dalam transaksi database berkunci (FmsKirimUlang). Batas waktu dilempar sebagai exception (kode curl 28, bukan
+     * 404), sama seperti jaringan gagal lain, sehingga tetap berarti "tidak tahu" dan bukan "belum ada transaksi".
+     * Batas ini per panggilan, bukan per putaran: putaran yang memanggil banyak pesanan tetap bisa lama bila Midtrans
+     * macet (setiap panggilan habis waktu).
+     *
+     * Opsi curl dipasang hanya selama panggilan ini lalu dikembalikan di finally, jadi panggilan SDK lain (mis. token
+     * Snap) tidak terpengaruh. Opsi yang sudah dipasang pemanggil dipertahankan, apa pun nilainya: DashboardMetrics
+     * 3/8 detik lebih ketat dari bawaan, AuditPaidOrders 5/15 detik sengaja lebih longgar untuk run CLI yang panjang.
+     * SDK mensyaratkan kunci CURLOPT_HTTPHEADER ada begitu opsi curl diisi.
+     *
      * @throws \Throwable untuk error jaringan/otentikasi/respons tak terbaca (agar bisa di-retry)
      */
     public function fetchStatus(string $orderId): ?object
     {
+        $opsiAsli = MidtransConfig::$curlOptions;
+        MidtransConfig::$curlOptions = array_replace([
+            CURLOPT_HTTPHEADER => [],
+            CURLOPT_CONNECTTIMEOUT => self::batasWaktuStatus('status_connect_timeout', self::CONNECT_TIMEOUT_STATUS_BAWAAN),
+            CURLOPT_TIMEOUT => self::batasWaktuStatus('status_timeout', self::TIMEOUT_STATUS_BAWAAN),
+        ], $opsiAsli);
+
         try {
             $response = MidtransTransaction::status($orderId);
         } catch (\Throwable $e) {
@@ -164,6 +204,8 @@ class MidtransPaymentService
                 return null;
             }
             throw $e;
+        } finally {
+            MidtransConfig::$curlOptions = $opsiAsli;
         }
 
         if (! is_array($response) && ! is_object($response)) {
