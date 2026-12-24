@@ -99,7 +99,10 @@ Untuk **setiap** pembayaran Midtrans di jeda itu (DP dan pembayaran lunas masing
 
 ```sql
 -- Q-K2: gambaran beban Finance: pembayaran Midtrans (DP atau penuh) per bulan, 6 bulan terakhir.
--- Hanya SELECT. Aturan sama dengan FmsOutboxService::layak (kecuali tanggal go-live).
+-- Hanya SELECT. Aturan mengikuti FmsOutboxService::layak dengan dua perbedaan: (1) tanggal go-live tidak dipakai;
+-- (2) pesanan terhapus-lunak TIDAK dihitung (layak() tidak memeriksa deleted_at, dan pencocok tetap membuatkan baris
+-- untuk pembayaran dari pesanan terhapus-lunak, jadi angka ini bisa sedikit lebih kecil dari yang akan dikirim).
+-- "Hari ini" dihitung dalam WIB (Laravel menyimpan waktu dalam WIB), bukan zona sesi database.
 SELECT
     DATE_FORMAT(pp.dibayar_at, '%Y-%m')                  AS bulan,
     SUM(CASE WHEN pp.jenis = 'dp' THEN 1 ELSE 0 END)     AS pembayaran_dp,
@@ -114,12 +117,12 @@ WHERE pp.sumber = 'midtrans'
   AND o.deleted_at IS NULL
   AND (o.payment_type IS NULL OR o.payment_type NOT IN ('free', 'manual'))
   AND o.dibuat_oleh IS NULL
-  AND pp.dibayar_at >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
+  AND pp.dibayar_at >= DATE_SUB(DATE_FORMAT(DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR)), '%Y-%m-01'), INTERVAL 5 MONTH)
 GROUP BY DATE_FORMAT(pp.dibayar_at, '%Y-%m')
 ORDER BY bulan;
 ```
 
-Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul). `total_nominal_rupiah` adalah nominal tanpa biaya layanan. Kueri ini dijalankan di produksi oleh Administrator atau hosting; developer tidak punya akses data produksi dan tidak mengaku punya angkanya. Divalidasi di MariaDB lokal (lihat "Validasi kueri" di bawah K3).
+Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul). `total_nominal_rupiah` adalah nominal tanpa biaya layanan. Pembayaran dari pesanan yang sudah dihapus-lunak tidak ikut terhitung (lihat komentar kueri), dan jendela enam bulan dimulai dari tanggal 1 bulan ini menurut WIB, sama dengan kueri (a) di checklist. Kueri ini dijalankan di produksi oleh Administrator atau hosting; developer tidak punya akses data produksi dan tidak mengaku punya angkanya. Divalidasi di MariaDB lokal (lihat "Validasi kueri" di bawah K3).
 
 ### Opsi dan akibat
 
@@ -288,6 +291,7 @@ Contoh bentuk keluaran pada **data uji buatan** (bukan angka produksi):
 - **Pembanding ("oracle") adalah kode produksi sungguhan, bukan logika yang ditulis ulang:** payload JSON dari `FmsPayloadBuilder::bangun` (ada atau tidaknya `scheduleStart` dan `scheduleEnd`), `FmsPayloadBuilder::jadwal` lewat refleksi, `Program::registrationSchedules`, dan `FmsOutboxService::layak`.
 - **Hasil:** kueri K3 menghasilkan **12 program, semua kolom sama** dengan pembanding (kelas, jadwal terbuka berperiode dan tanpa periode, pesanan berbayar, pesanan tanpa periode). Kueri K2 menghasilkan lima bulan yang sama persis (DP, penuh, total, nominal) dengan `FmsOutboxService::layak`.
 - **Uji ketajaman:** 12 versi kueri K3 yang sengaja dirusak (mis. batas 366 menjadi 365, penyaring catatan, status, `dibuat_oleh`, `deleted_at`, `paid_at`, status jadwal, akhir jadwal) dan 6 versi kueri K2 yang dirusak **semuanya terdeteksi**. Awalnya tiga perusakan lolos (batas selisih mutlak pada jadwal terbalik jauh, jendela enam bulan, dan sumber buku), dan data uji ditambah (jadwal terbalik jauh; pembayaran di batas jendela enam bulan dan buku manual pada pesanan online) sampai semuanya terdeteksi.
+- **Validasi ulang kueri K2 (24 Des 2026, MariaDB 10.11.14, PHP 8.1.2):** setelah jendela enam bulan diganti dari `CURDATE()` ke tanggal WIB (`UTC_TIMESTAMP()` ditambah 7 jam) dan pesanan terhapus-lunak diterangkan, kueri dijalankan lagi terhadap `FmsOutboxService::layak` sungguhan: empat bulan, jumlah DP, penuh, total, dan nominal sama persis; satu pembayaran dari pesanan terhapus-lunak (yang `layak()` meloloskan, karena tidak memeriksa `deleted_at`) memang tidak terhitung. Uji zona waktu dengan sesi database UTC pada 31 Jan 2027 20:00 UTC (= 1 Feb 2027 03:00 WIB): kueri baru mulai 1 Sep 2026 (benar menurut WIB), kueri lama dengan `CURDATE()` mulai 1 Agu 2026 (jendela tujuh bulan).
 - **Yang tidak divalidasi:** kueri ini belum dijalankan di database produksi dan di phpMyAdmin hosting; hanya lewat klien MariaDB dan PHP. Skrip uji berada di luar repo dan tidak ikut di-commit.
 
 ### Teks `PROGRAM_PERIOD_REQUIRED` di `FmsAlasan`
