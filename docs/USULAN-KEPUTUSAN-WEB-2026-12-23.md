@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Tanggal** | 23 Desember 2026 |
+| **Tanggal** | Disusun 23 Des 2026; direvisi 24 Des 2026 (K6 ditambahkan, kueri K2 diperbarui, rujukan sumber dirapikan) |
 | **Disusun oleh** | Developer web utama (`web-trilogika-utama`) |
 | **Status** | **Menunggu jawaban CEO.** Developer berhenti di sini sampai ada jawaban tertulis; tidak ada kode yang ditulis atau diubah untuk butir di bawah, dan tidak ada keputusan yang dicatat oleh developer. |
 | **Dasar** | Instruksi perbaikan 05 bagian 6 dan audit PR #67 dan #68 (keduanya 23 Des 2026, disusun sesi audit atas permintaan CEO; **kedua berkas itu tidak ada di repositori**); kode `main` (`43ec8f2`) digabung dengan PR #67, dibaca langsung; badan PR #68; `docs/LOG-DEPLOY-PRODUKSI.md` (di `main`) |
-| **Cara menjawab** | Cukup tulis nomor butir dan pilihan, misalnya "K2: Opsi 2", "K3: Opsi A", "K4a: setujui". Tulis juga bila memilih hal lain atau ingin menunda. |
+| **Cara menjawab** | Cukup tulis nomor butir dan pilihan, dengan bentuk `K2: Opsi <nomor>`, `K3: Opsi <huruf>`, dan `K4a: <(a) atau (b)>`. Tulis juga bila memilih hal lain atau ingin menunda. |
 
 **Aturan yang tetap berlaku sampai ada jawaban:** `FMS_ENABLED` dan `FMS_EMAIL_ENABLED` tetap `false`, `FMS_GO_LIVE_DATE` tetap kosong di semua berkas repo, dan dokumen ini tidak menuliskan tanggal go-live sebagai kepastian maupun nilai `--sejak`. Go-live web mengikuti keputusan FMS #104, #122, dan #132: sesudah tutup buku akrual Januari 2027 selesai dan PR #6 FMS terpasang di produksi, hanya bila syarat #105, #107, dan #113 terpenuhi. Itu syarat, bukan tanggal.
 
@@ -27,7 +27,7 @@ Audit 23 Des menulis sebelum deploy. `docs/LOG-DEPLOY-PRODUKSI.md` mencatat kead
 
 | Butir | Pertanyaan | Rekomendasi developer |
 |---|---|---|
-| **K2** | Pembayaran web yang terjadi antara 1 Januari 2027 dan hari integrasi dinyalakan: dicatat **manual** oleh Finance, atau dikirim **otomatis** untuk bulan yang belum ditutup? | Otomatis untuk bulan yang belum ditutup, **bersyarat** (lima hal dikonfirmasi sesi audit FMS). Bila syarat belum terkonfirmasi saat dinyalakan, pakai manual (perilaku paling aman, tanpa perubahan apa pun) |
+| **K2** | Pembayaran web yang terjadi antara 1 Januari 2027 dan hari integrasi dinyalakan: dicatat **manual** oleh Finance, atau dikirim **otomatis** untuk bulan yang belum ditutup? | Otomatis untuk bulan yang belum ditutup, **bersyarat** (lima hal dikonfirmasi sesi audit FMS). Bila syarat belum terkonfirmasi saat dinyalakan, pakai manual (tanpa perubahan perilaku kode; pembayaran jeda dicatat Finance dan bisa terlewat bila tidak dikerjakan, karena web tidak memberi pengingat) |
 | **K3** | Pesanan pertama tiap program tanpa jadwal tertahan di kotak Pengecualian FMS sampai Finance menandai produknya. Diterima? | **Opsi A: terima**, tanpa kode, dengan daftar program dari kueri di bawah supaya Finance siap |
 | **K4a** | Data pribadi pada salinan beku pesanan dikosongkan 90 hari sejak dibuat, atau 90 hari sesudah selesai? | Setujui "sejak dibuat" (yang sudah berjalan) |
 | **K4b** | Galat fatal pada tugas terjadwal menahan kunci pengaman sampai 10 sampai 30 menit; pemulihannya perintah manual. Diterima? | Setujui |
@@ -64,7 +64,7 @@ Berkas: `app/Services/Fms/FmsOutboxService.php` (`layak`), `app/Services/Fms/Fms
 | Pembayaran sebelum tanggal itu | Tidak pernah dikirim | Tidak pernah dikirim (bulan yang sudah ditutup tetap manual) |
 | Pembayaran dari tanggal itu sampai integrasi menyala | Tidak ada selang (pembayaran pada hari yang sama sebelum menyala tetap disusulkan pencocok) | Disusulkan pencocok per jam, urut tanggal bayar, maksimal 200 per putaran; email ke peserta tidak dikirim otomatis |
 | Pembayaran sesudah menyala | Dikirim otomatis | Dikirim otomatis |
-| Contoh bila saat dinyalakan buku Januari sudah ditutup dan Februari masih terbuka | Pembayaran Januari dan Februari dicatat Finance | Pembayaran Januari dicatat Finance; pembayaran sejak hari pertama Februari masuk otomatis. Ini hanya contoh cara membaca, bukan tanggal |
+| Contoh bila saat dinyalakan buku bulan M sudah ditutup dan bulan M+1 masih terbuka | Semua pembayaran sebelum hari menyala (termasuk bulan M dan M+1) dicatat Finance | Pembayaran bulan M dicatat Finance; pembayaran sejak hari pertama bulan M+1 masuk otomatis. Ini hanya contoh cara membaca, bukan tanggal |
 
 Opsi lain, **mengirim juga bulan yang sudah ditutup**, tidak disarankan: FMS menjawab `BOOKS_CLOSED` untuk tiap pembayaran di periode tertutup, sehingga kotak Pengecualian penuh sampai Finance membuka kembali buku yang sudah ditutup.
 
@@ -132,13 +132,13 @@ Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul)
 | Perubahan kode | Tidak ada | Tidak ada; hanya isi tanggal saat go-live |
 | Beban Finance | Mencatat tiap pembayaran jeda satu per satu | Hanya bulan yang sudah ditutup yang manual |
 | Settlement harian (#113) | Tunggakan `TAK_DIKENAL` sebanyak transaksi jeda | Tunggakan hanya bulan tertutup; sisanya disusulkan bertahap, kira-kira jumlah pembayaran dibagi 200, dalam jam |
-| Risiko | Pekerjaan manual banyak dan mudah terlewat; tidak ada pengingat di web | Bergantung pada lima kesepakatan di (ii). Bila tanggal tidak sama dengan FMS, pembayaran hilang diam-diam (tabel di (ii)) |
+| Risiko | Pekerjaan manual banyak dan mudah terlewat; tidak ada pengingat di web. Tanggal web wajib sama dengan tanggal kredensial FMS juga pada opsi ini (tabel di (ii)) | Bergantung pada lima kesepakatan di (ii). Bila tanggal tidak sama dengan FMS, pembayaran hilang diam-diam (tabel di (ii)) |
 | Email ke peserta | Tidak ada email otomatis untuk pembayaran jeda | Tidak ada email otomatis untuk baris susulan; admin dapat mengirim ulang per baris |
 | Mudah diubah kemudian? | Ya: tanggal dapat diganti ke tanggal yang lebih awal bila FMS sudah siap, dan pencocok menyusulkan pembayaran yang terlewat | Tanggal dapat diganti, tetapi baris yang sudah dibuat atau terkirim tidak ditarik kembali; baris yang sudah ditolak `BEFORE_GO_LIVE` ("Diabaikan") perlu dikirim ulang per baris setelah tanggal di FMS diperbaiki |
 
 ### Rekomendasi developer
 
-**Opsi 2, dengan syarat:** kelima hal di (ii) dikonfirmasi tertulis oleh sesi audit FMS, dan `fms:cocokkan-outbox --dry-run` dibaca dulu pada hari integrasi dinyalakan (langkah itu sudah ada di checklist go-live). **Bila ada satu saja yang belum terkonfirmasi saat itu, pakai Opsi 1**: tidak ada yang berubah dan tidak ada pembayaran yang bisa hilang diam-diam. Sampai dijawab, `FMS_GO_LIVE_DATE` kosong dan tidak ada nilai `--sejak` yang ditulis di dokumen mana pun.
+**Opsi 2, dengan syarat:** kelima hal di (ii) dikonfirmasi tertulis oleh sesi audit FMS, dan `fms:cocokkan-outbox --dry-run` dibaca dulu pada hari integrasi dinyalakan (langkah itu sudah ada di checklist go-live). **Bila ada satu saja yang belum terkonfirmasi saat itu, pakai Opsi 1**: perilaku kode tidak berubah, tetapi pembayaran jeda dicatat Finance satu per satu (tampil `TAK_DIKENAL` di settlement sampai dicatat) dan bisa terlewat bila tidak dikerjakan, karena web tidak memberi pengingat. Kesamaan tanggal web dengan tanggal kredensial FMS tetap dibutuhkan pada kedua opsi (tabel di (ii)). Sampai dijawab, `FMS_GO_LIVE_DATE` kosong dan tidak ada nilai `--sejak` yang ditulis di dokumen mana pun.
 
 **Teks yang sudah ada dan terkait K2 (akan diganti sesuai jawaban).** `docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md` bagian 3 butir 9 dan keputusan D11 (disetujui 22 Des 2026, sebelum K-U1 dicabut) merekomendasikan menyamakan `FMS_GO_LIVE_DATE` dengan **hari** `FMS_ENABLED=true` diisi. Itu persis definisi **Opsi 1** di tabel (i): pembayaran sebelum hari menyala tidak dikirim dan dicatat Finance manual. Teks itu sekarang diberi catatan bahwa K2 belum diputuskan. **Bila CEO memilih Opsi 2, butir 9 dan D11 diganti** (tanggal = awal bulan terbuka paling awal; pembayaran lama ikut disusulkan pencocok per jam), dan checklist bagian 3 butir 8 dan 11 disesuaikan.
 
@@ -150,7 +150,7 @@ Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul)
 
 **Intinya untuk CEO.** Sejak buku akrual berlaku (1 Januari 2027), FMS mewajibkan setiap invoice punya periode pelaksanaan program. Program belajar mandiri (e-learning) tidak punya tanggal mulai dan selesai yang bisa dipakai, sehingga **pesanan pertama tiap program seperti itu tertahan** di kotak Pengecualian FMS sampai Finance menandai produk program itu "diakui saat terbit". Produk baru ada di FMS **setelah** pesanan pertama ditolak, jadi tidak bisa disiapkan sebelumnya. Peserta sudah membayar; yang tertunda hanya terbitnya invoice dan email. Setelah ditandai, pesanan berikutnya program itu lolos otomatis.
 
-**Pertanyaan.** Setujukah kebijakan ini diterima apa adanya (Opsi A, rekomendasi FMS, tanpa kode), atau memilih alternatif?
+**Pertanyaan.** Untuk program belajar mandiri yang pesanan pertamanya tertahan di FMS, mana yang dipilih: Opsi A (diterima apa adanya, tanpa kode), Opsi B (web mengirim periode buatan), Opsi C (web menahan pesanan tanpa periode, Finance mencatat manual), atau Opsi D (pengalihan e-learning ke checkout LMS)? Rekomendasi developer ada di bagian Rekomendasi.
 
 ### Fakta dari kode
 
@@ -165,12 +165,12 @@ Berkas: `app/Services/Fms/FmsPayloadBuilder.php` (`jadwal`), `app/Models/Program
 
 ### Opsi dan akibat
 
-| | A: terima (rekomendasi FMS) | B: web mengirim periode buatan untuk program belajar mandiri | C: web menahan pesanan tanpa periode, Finance mencatat manual | D: hidupkan kembali pengalihan e-learning ke checkout LMS (W-2) |
+| | A: terima (menurut audit: usulan FMS W-12) | B: web mengirim periode buatan untuk program belajar mandiri | C: web menahan pesanan tanpa periode, Finance mencatat manual | D: hidupkan kembali pengalihan e-learning ke checkout LMS (W-2) |
 |---|---|---|---|---|
 | Cara kerja | Tidak ada kode. Pesanan pertama tiap program tertahan; Finance menandai produknya lalu memproses ulang | Web mengisi tanggal mulai dan selesai sendiri, mis. masa akses | `layak()` tidak melaporkan pesanan yang jadwalnya tanpa periode | Penjualan e-learning murni pindah ke LMS; web tidak lagi menerima pesanannya |
 | Kode | Nol | Ya, di pembangun payload | Ya, satu syarat di `layak()` | Ya (paket W-2; 3 sampai 5 hari-developer menurut usulan W-2 21 Des), sudah ditunda pemilik |
 | Beban Finance | Satu tindakan per program baru yang terjual; berulang tiap ada program baru | Nol di FMS | Mencatat tiap pesanan manual, tanpa daftar tunggu | Berkurang untuk e-learning murni; program sertifikasi bertaut LMS dengan jadwal Self-Paced tetap terkena |
-| Risiko | Peserta menunggu invoice sampai Finance bertindak; kotak Pengecualian wajib dibersihkan harian (#107) | **Mengarang data pembukuan**: periode menentukan kapan pendapatan diakui. Rentang di atas 366 hari tidak dianggap jadwal oleh FMS (menurut komentar kode, kontrak §5.1), jadi 10 tahun tidak bisa dipakai. Itu keputusan akuntansi, bukan hak developer | Pekerjaan manual tersembunyi, settlement menampilkan `TAK_DIKENAL`, menyalahi tujuan integrasi | Bergantung pada kesiapan checkout LMS dan SEO; keputusan terpisah yang sudah ditunda |
+| Risiko | Peserta menunggu invoice sampai Finance bertindak; kotak Pengecualian wajib dibersihkan harian (#107) | Periode menentukan kapan pendapatan diakui, jadi aturannya perlu ditetapkan tertulis oleh Finance atau akuntan; tanpa aturan itu web tidak boleh menetapkannya. Rentang di atas 366 hari tidak dianggap jadwal oleh FMS (menurut komentar kode, kontrak §5.1), jadi 10 tahun tidak bisa dipakai. Itu keputusan akuntansi, bukan keputusan developer | Pesanan itu tidak masuk antrean FMS, jadi tidak ada daftar tunggu maupun pengingat di web; Finance mencatatnya manual dan settlement menampilkannya sebagai `TAK_DIKENAL` sampai dicatat. Invoice otomatis tidak terbit untuk pesanan tersebut | Bergantung pada kesiapan checkout LMS dan SEO; keputusan terpisah yang sudah ditunda |
 | Pendapat developer | **Dianjurkan** | Tidak dianjurkan kecuali Finance menetapkan aturan periode tertulis | Tidak dianjurkan | Bukan alternatif jangka dekat |
 
 Satu cara yang **tidak tersedia**: Finance menyiapkan produk `WEB-<id>` lebih dulu. Menurut jawaban sesi audit FMS (dikutip audit 23 Des; berkasnya tidak dapat dibuka dari sini), produk baru ada setelah pesanan pertama ditolak. Bila ada kalimat di dokumen web yang menyuruh Finance menyiapkan produk lebih dulu, itu dikoreksi pada paket dokumen (W-B), bukan di sini.
