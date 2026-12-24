@@ -21,7 +21,7 @@ Audit 23 Des menulis sebelum deploy. `docs/LOG-DEPLOY-PRODUKSI.md` mencatat kead
 | D15 (versi database dan format baris) | Belum dijawab (K4 di audit) | **Sudah dijawab 23 Des:** MariaDB 10.11.20, `innodb_default_row_format` = dynamic. Karena itu tidak ada butir D15 di dokumen ini |
 | Nomor butir | Audit memakai K1 sampai K5 | Dokumen ini memakai nomor instruksi perbaikan 05 bagian 6 (berkasnya di luar repositori): K2 (pesanan sebelum go-live), K3 (program tanpa jadwal), K4 (dua penyimpangan PR #68), K5 (K-W6). **K6** ditambahkan 24 Des 2026 dari review PR #67 (penyimpangan sadar dari kontrak §7, bagian K6). K1 (billing GitHub) bukan keputusan developer dan tidak dibahas di sini |
 
-**Yang tidak dapat dibuka dari sesi ini:** isi keputusan FMS #104 sampai #141, kontrak FMS v1.2, dan data produksi. Setiap hal yang bergantung pada itu ditandai "tidak terverifikasi". Dokumen ini tidak memuat angka produksi.
+**Yang tidak dapat dibuka dari sesi ini:** isi keputusan FMS #104 sampai #141, kontrak FMS v1.2 secara utuh (repositori ini hanya memuat kutipan bagian 7 di `tests/Fixtures/fms/kontrak-v1.2-katalog-error.md`), perilaku nyata FMS, dan data produksi. Setiap hal yang bergantung pada itu ditandai "tidak terverifikasi". Dokumen ini tidak memuat angka produksi.
 
 ## Ringkasan
 
@@ -32,7 +32,7 @@ Audit 23 Des menulis sebelum deploy. `docs/LOG-DEPLOY-PRODUKSI.md` mencatat kead
 | **K4a** | Data pribadi pada salinan beku pesanan dikosongkan 90 hari sejak dibuat, atau 90 hari sesudah selesai? | Setujui "sejak dibuat" (yang sudah berjalan) |
 | **K4b** | Galat fatal pada tugas terjadwal menahan kunci pengaman sampai 10 sampai 30 menit; pemulihannya perintah manual. Diterima? | Setujui |
 | **K5** | Rapikan "jejak kecil saat fitur mati" (K-W6)? | Biarkan |
-| **K6** | Kartu `capture` dengan fraud status `challenge` atau `deny` yang sampai ke pembangun payload (lewat Bangun ulang atau pencocok) dikirim apa adanya agar FMS menolak, padahal kontrak §7 meminta web tidak mengirimnya. Dipertahankan atau ditahan? | Tahan (sesuai kontrak §7), tetapi **bukan tanpa kode**: perlu PR kecil terpisah. Sampai dijawab, perilaku sekarang berjalan (aman, hanya satu penolakan di FMS) |
+| **K6** | Kartu `capture` dengan fraud status `challenge` atau `deny` yang sampai ke pembangun payload (lewat Bangun ulang atau pencocok) dikirim apa adanya agar FMS menolak, padahal kontrak §7 meminta web tidak mengirimnya. Dipertahankan atau ditahan? | Tahan (sesuai kontrak §7), tetapi **bukan tanpa kode**: perlu PR kecil terpisah. Sampai dijawab, yang berlaku adalah perilaku kode PR #67 (belum di `main` dan belum di produksi; fitur FMS juga mati): paling buruk satu penolakan di FMS per kejadian |
 | **Lampiran** | 11 pertanyaan kecil PR #68 yang sudah memakai nilai bawaan | Tidak perlu dijawab satu per satu bila bawaan diterima |
 
 ---
@@ -80,7 +80,7 @@ Tanggal web dan tanggal kredensial FMS harus **sama**. Bila berbeda, akibatnya b
 **Yang perlu disepakati dengan sesi audit FMS (semua tidak terverifikasi dari sisi web):**
 
 1. Tanggal go-live kredensial HMAC web di FMS, dan bahwa tanggal itu sama persis dengan `FMS_GO_LIVE_DATE` yang nanti diisi pemilik.
-2. Apakah `BEFORE_GO_LIVE` di FMS diukur dari tanggal **bayar** (`paidAt`, seperti yang diperiksa web) atau tanggal **daftar** (`registeredAt`). Teks galat di web menyebut tanggal pembayaran, tetapi kontrak tidak dapat dibuka dari sini.
+2. Apakah `BEFORE_GO_LIVE` di FMS benar-benar diukur dari tanggal **bayar** (`paidAt`, seperti yang diperiksa web) dan bukan tanggal **daftar** (`registeredAt`). Kutipan kontrak bagian 7 di repositori menyebutnya "`paidAt` sebelum go-live", dan teks galat di web juga menyebut tanggal pembayaran; yang belum terverifikasi hanya apakah perilaku FMS sungguhan sama dengan kutipan itu.
 3. Pesanan yang **didaftarkan di bulan yang sudah ditutup tetapi dibayar di bulan terbuka**: apakah FMS menanggalkan invoice-nya menurut tanggal daftar (bisa kena `BOOKS_CLOSED`) atau tanggal bayar.
 4. Bahwa FMS menerima pembayaran bertanggal mundur ke bulan yang belum ditutup (inti #125 untuk LMS), dan tanggal saldo awal akun "Midtrans (dalam penyelesaian)" tidak lebih lambat daripada pembayaran paling awal yang akan dikirim (jika tidak: `ACCOUNT_OPENING_DATE`).
 5. Bagaimana laporan settlement harian (#113) memperlakukan transaksi sebelum tanggal go-live: apakah ada status khusus selain `TAK_DIKENAL`, supaya kotak tidak dibanjiri.
@@ -90,7 +90,7 @@ Tanggal web dan tanggal kredensial FMS harus **sama**. Bila berbeda, akibatnya b
 Keputusan #113 mengharuskan pembayaran web dicocokkan **setiap hari** dengan laporan settlement Midtrans (pelaksana Alfina Nur Atika, cadangan Elva Aditya, #117). Laporan itu memuat **semua** transaksi akun Midtrans. Transaksi yang tidak ada di FMS tampil `TAK_DIKENAL` sampai dicatat (menurut audit; sisi FMS tidak dapat dibuka dari sini).
 
 - **Opsi 1 (manual):** semua transaksi dari 1 Januari sampai hari integrasi menyala tampil `TAK_DIKENAL` sampai Finance mencatat satu per satu. Pencocokan harian dimulai dengan antrean tunggakan sebesar jumlah transaksi di jeda itu.
-- **Opsi 2 (otomatis untuk bulan terbuka):** hanya transaksi bulan yang sudah ditutup yang tampil `TAK_DIKENAL`. Transaksi bulan terbuka tercatat dalam hitungan jam sejak menyala (pencocok per jam, maksimal 200 per putaran).
+- **Opsi 2 (otomatis untuk bulan terbuka):** hanya transaksi bulan yang sudah ditutup yang tampil `TAK_DIKENAL`. Transaksi bulan terbuka disusulkan bertahap oleh pencocok per jam, maksimal 200 per putaran, jadi lama penyusulan kira-kira jumlah pembayaran jeda dibagi 200, dalam jam. Dokumen ini tidak punya angka volume; kueri Q-K2 di bawah memberi gambaran laju bulanan.
 
 ### (iv) Pekerjaan Finance bila manual (perkiraan dari kode web; prosedur pasti milik Finance dan FMS)
 
@@ -123,7 +123,7 @@ GROUP BY DATE_FORMAT(pp.dibayar_at, '%Y-%m')
 ORDER BY bulan;
 ```
 
-Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul). `total_nominal_rupiah` adalah nominal tanpa biaya layanan. Pembayaran dari pesanan yang sudah dihapus-lunak tidak ikut terhitung (lihat komentar kueri), dan jendela enam bulan dimulai dari tanggal 1 bulan ini menurut WIB, sama dengan kueri (a) di checklist. Kueri ini dijalankan di produksi oleh Administrator atau hosting; developer tidak punya akses data produksi dan tidak mengaku punya angkanya. Divalidasi di MariaDB lokal (lihat "Validasi kueri" di bawah K3).
+Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul). `total_nominal_rupiah` adalah nominal tanpa biaya layanan. Pembayaran dari pesanan yang sudah dihapus-lunak tidak ikut terhitung (lihat komentar kueri), dan jendela enam bulan dimulai dari tanggal 1 bulan ini menurut WIB. Tanggal "sekarang" dihitung dalam WIB dengan cara yang sama seperti kueri (a) di checklist A-0.3 (`UTC_TIMESTAMP()` ditambah 7 jam); jendelanya sendiri berbeda (kueri (a) memakai jendela 72 jam). Kueri ini dijalankan di produksi oleh Administrator atau hosting; developer tidak punya akses data produksi dan tidak mengaku punya angkanya. Divalidasi di MariaDB lokal (lihat "Validasi kueri" di bawah K3).
 
 ### Opsi dan akibat
 
@@ -131,7 +131,7 @@ Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul)
 |---|---|---|
 | Perubahan kode | Tidak ada | Tidak ada; hanya isi tanggal saat go-live |
 | Beban Finance | Mencatat tiap pembayaran jeda satu per satu | Hanya bulan yang sudah ditutup yang manual |
-| Settlement harian (#113) | Tunggakan `TAK_DIKENAL` sebanyak transaksi jeda | Tunggakan hanya bulan tertutup; sisanya tercatat dalam jam |
+| Settlement harian (#113) | Tunggakan `TAK_DIKENAL` sebanyak transaksi jeda | Tunggakan hanya bulan tertutup; sisanya disusulkan bertahap, kira-kira jumlah pembayaran dibagi 200, dalam jam |
 | Risiko | Pekerjaan manual banyak dan mudah terlewat; tidak ada pengingat di web | Bergantung pada lima kesepakatan di (ii). Bila tanggal tidak sama dengan FMS, pembayaran hilang diam-diam (tabel di (ii)) |
 | Email ke peserta | Tidak ada email otomatis untuk pembayaran jeda | Tidak ada email otomatis untuk baris susulan; admin dapat mengirim ulang per baris |
 | Mudah diubah kemudian? | Ya: tanggal dapat diganti ke tanggal yang lebih awal bila FMS sudah siap, dan pencocok menyusulkan pembayaran yang terlewat | Tanggal dapat diganti, tetapi baris yang sudah dibuat atau terkirim tidak ditarik kembali; baris yang sudah ditolak `BEFORE_GO_LIVE` ("Diabaikan") perlu dikirim ulang per baris setelah tanggal di FMS diperbaiki |
@@ -156,7 +156,7 @@ Satu baris per bulan yang punya pembayaran (bulan tanpa pembayaran tidak muncul)
 
 Berkas: `app/Services/Fms/FmsPayloadBuilder.php` (`jadwal`), `app/Models/ProgramSchedule.php` (`isSelfPaced`), `app/Actions/Program/CreateDefaultSchedule.php`, `app/Http/Controllers/ProgramController.php`, `app/Actions/Checkout/CreateRegistration.php`, `app/Models/Program.php` (`registrationSchedules`), `app/Services/Fms/FmsAlasan.php`, `app/Services/Fms/FmsPemeriksaStatus.php`.
 
-1. **Kapan periode (`scheduleStart` dan `scheduleEnd`) tidak dikirim.** Web membaca jadwal yang **dipilih pesanan itu** dan membuang periodenya bila salah satu terpenuhi: pesanan tidak punya jadwal; tanggal mulai atau selesai kosong (satu sisi saja pun); jadwal berstatus self-paced, yaitu catatannya memuat "self-paced" (huruf besar atau kecil) atau selisih mulai dan selesai lebih dari 366 hari; atau rentang lebih dari 366 hari kalender inklusif menurut tanggal WIB. Jadwal yang terbalik (selesai sebelum mulai) **tetap dikirim** dan ditolak FMS dengan alasan lain, `PROGRAM_PERIOD_INVALID`, yang diperbaiki admin di web.
+1. **Kapan periode (`scheduleStart` dan `scheduleEnd`) tidak dikirim.** Web membaca jadwal yang **dipilih pesanan itu** dan membuang periodenya bila salah satu terpenuhi: pesanan tidak punya jadwal; tanggal mulai atau selesai kosong (satu sisi saja pun); jadwal berstatus self-paced, yaitu catatannya memuat "self-paced" (huruf besar atau kecil) atau selisih mulai dan selesai lebih dari 366 hari (selisih dihitung mutlak, tanpa melihat urutan tanggal); atau rentang lebih dari 366 hari kalender inklusif menurut tanggal WIB. Jadwal yang terbalik (selesai sebelum mulai) dengan selisih sampai 366 hari **tetap dikirim** dan ditolak FMS dengan alasan lain, `PROGRAM_PERIOD_INVALID`, yang diperbaiki admin di web. Jadwal terbalik dengan selisih lebih dari 366 hari dianggap self-paced, sehingga periodenya dibuang seperti jadwal tanpa periode lain.
 2. **Jadwal Self-Paced dibuat otomatis** untuk program yang punya `lms_course_id` (program dari webhook LMS dan program yang diberi ID kursus LMS di form admin): mulai sekarang, selesai 10 tahun lagi, catatan "Online Self-Paced Learning - Belajar Mandiri". Jadwal itu hanya dibuat bila program belum punya jadwal sama sekali.
 3. **Pendaftar wajib memilih satu jadwal terbuka** (status `open` dan belum lewat). Jadi "program tanpa jadwal" di praktik berarti **jadwal yang bisa dipilih tidak punya periode yang dipakai FMS**, bukan program tanpa baris jadwal. Satu program bisa **campuran**: punya kelas bertanggal dan jadwal Self-Paced (mis. program sertifikasi yang ditautkan ke LMS). Pesanan yang memilih jadwal Self-Paced-nya tertahan; pesanan yang memilih kelas bertanggal lolos.
 4. **Alasan penolakan `PROGRAM_PERIOD_REQUIRED`** menjadi "Perlu tindakan" permanen sampai diperbaiki; web tidak mencoba ulang. Teks di `FmsAlasan` sekarang: *"... Program berjadwal: perbaiki jadwalnya di web, bangun ulang, lalu kirim ulang. Program tanpa jadwal: Finance menandai produknya "diakui saat terbit" di FMS lalu menekan "Proses ulang"."* Teks itu **sudah mengandaikan Opsi A**.
@@ -275,7 +275,7 @@ ORDER BY
 | `pesanan_berbayar_90h` | Pesanan berbayar 90 hari terakhir yang akan dilaporkan ke FMS (bukan manual, bukan gratis, bukan input admin) |
 | `pesanan_90h_tanpa_periode` | Dari angka di atas, yang jadwalnya tanpa periode: perkiraan jumlah baris yang tertahan di Pengecualian bila integrasi menyala hari ini dan produknya belum ditandai |
 
-**Catatan keterbatasan:** (1) angka mengikuti status pesanan hari ini; pesanan yang dibayar lalu dibatalkan tidak terhitung, padahal FMS sudah menerima pembayarannya, jadi angka bisa sedikit di bawah kenyataan. (2) Jadwal terbalik (selesai sebelum mulai) tidak dihitung "tanpa periode", karena tanggalnya tetap dikirim dan masalahnya lain (`PROGRAM_PERIOD_INVALID`). (3) `NOW()` memakai jam server database; selisih beberapa jam hanya memengaruhi jadwal yang berakhir hari ini. (4) Hanya program berstatus `active`; hapus baris `AND p.status = 'active'` untuk menyertakan program nonaktif. (5) Jalankan ulang menjelang go-live; hasilnya berubah mengikuti penjualan dan jadwal.
+**Catatan keterbatasan:** (1) angka mengikuti status pesanan hari ini; pesanan yang dibayar lalu dibatalkan tidak terhitung, padahal FMS sudah menerima pembayarannya, jadi angka bisa sedikit di bawah kenyataan. (2) Jadwal terbalik (selesai sebelum mulai) dengan selisih sampai 366 hari tidak dihitung "tanpa periode", karena tanggalnya tetap dikirim dan masalahnya lain (`PROGRAM_PERIOD_INVALID`); jadwal terbalik dengan selisih lebih dari 366 hari dihitung "tanpa periode", sama dengan perilaku kode. (3) `NOW()` memakai jam server database; selisih beberapa jam hanya memengaruhi jadwal yang berakhir hari ini. (4) Hanya program berstatus `active`; hapus baris `AND p.status = 'active'` untuk menyertakan program nonaktif. (5) Jalankan ulang menjelang go-live; hasilnya berubah mengikuti penjualan dan jadwal.
 
 Contoh bentuk keluaran pada **data uji buatan** (bukan angka produksi):
 
@@ -322,7 +322,7 @@ Keduanya sudah **berjalan di kode yang terpasang di produksi** sejak deploy 24 D
 | Baris macet 200 hari lalu ditandai ditangani manual hari ini | Salinan dikosongkan pada pemangkasan berikutnya | Salinan tertahan 90 hari lagi, sampai hari ke-290 sejak dibuat |
 | Baris dibuat 100 hari lalu, terkirim kemarin | Dikosongkan hari ini | Tertahan 89 hari lagi |
 | Data pribadi paling lama tertahan | 90 hari sejak dibuat, kecuali selama barisnya belum selesai | Tak terbatas selama macet, lalu 90 hari setelahnya |
-| Kebutuhan operasional setelah status akhir | Tidak ada: baris terkirim tidak dikirim ulang, "ditangani manual" final, "Diabaikan" dibangun ulang dari data pesanan, email tidak membaca salinan | Sama |
+| Kebutuhan operasional setelah status akhir | Hanya dua fungsi yang hilang: peringatan "Total tagihan pesanan berubah dari ..." dan tombol "Kirim ulang" biasa pada baris "Diabaikan" (lihat paragraf di bawah tabel). Selebihnya tidak ada: baris terkirim tidak dikirim ulang, "ditangani manual" final, "Diabaikan" dibangun ulang dari data pesanan, email tidak membaca salinan | Sama, hanya hilangnya lebih lambat |
 | Sesuai kalimat spesifikasi "perilaku `fms:prune` tidak berubah" | Ya (hanya angka dan pengecualian baris belum selesai) | Tidak (mengubah kapan jam mulai) |
 | Kode | Berjalan | Ada di riwayat git (`3cd3763`), dapat dikembalikan lengkap dengan tesnya |
 
@@ -346,7 +346,7 @@ Pemulihan manual: `php artisan schedule:clear-cache`. Gejalanya terlihat di `php
 | | (a) Dokumentasi dan `schedule:clear-cache`: dipakai sekarang | (b) Tambah `register_shutdown_function` yang melepas kunci saat galat fatal |
 |---|---|---|
 | Kunci sesudah galat fatal | Tertahan 10 sampai 30 menit atau sampai dilepas manual | Dilepas saat proses mati |
-| Risiko | Tugas dilewati diam-diam sampai kunci kedaluwarsa. Terburuk: jaring pengaman Midtrans berhenti paling lama 30 menit | Perilaku baru di kode jadwal yang belum teruji di produksi; kunci dilepas padahal tugas mungkin setengah jalan; tugas yang fatal berulang akan dicoba **tiap menit** (badai galat) |
+| Risiko | Tugas dilewati diam-diam sampai kunci kedaluwarsa. Terburuk: jaring pengaman Midtrans berhenti paling lama 30 menit | Perilaku baru di kode jadwal yang belum teruji di produksi; kunci dilepas padahal tugas mungkin setengah jalan; tugas yang fatal berulang akan dicoba lagi pada jadwalnya masing-masing: **tiap menit** untuk `fms:kirim-outbox` dan `fms:kirim-email` (badai galat), tiap 10 menit untuk `payments:sync-pending`, tiap 30 menit untuk `fms:periksa-status`, dan tiap jam untuk `fms:cocokkan-outbox` |
 | Cakupan perubahan | Dokumen dan satu tes (sudah ada) | Kode di `JadwalCron::jalankanDalamProses` dan tes subproses dengan galat fatal sungguhan |
 
 **Rekomendasi developer: setujui (a).** Tugas yang fatal berulang adalah cacat tersendiri yang harus diperbaiki, bukan ditutupi dengan melepas kunci. Risiko ini baru direproduksi lewat skrip pemeriksa dan tidak ada catatan kejadiannya di log deploy; prosedur pemulihannya satu perintah.
@@ -388,13 +388,13 @@ Pemulihan manual: `php artisan schedule:clear-cache`. Gejalanya terlihat di `php
 
 Berkas: `app/Services/Fms/FmsPayloadBuilder.php` (`fraudStatus`, blok `midtrans`), `tests/Feature/Fms/FmsFraudStatusTest.php` (kasus "dikirim apa adanya agar FMS menolak"), `tests/Fixtures/fms/kontrak-v1.2-katalog-error.md` (kutipan §7).
 
-1. **Jalur webhook tidak pernah membukukan `capture` yang belum `accept`**: `MidtransPaymentService::apply` hanya menganggap `capture` lunas bila `fraud_status` = `accept` (atau kuncinya tidak ada), jadi hook outbox tidak pernah menerimanya.
+1. **Jalur webhook tidak pernah membukukan `capture` dengan `fraud_status` `challenge` atau `deny`**: `MidtransPaymentService::apply` hanya menganggap `capture` lunas bila `fraud_status` = `accept` atau kuncinya tidak ada, jadi hook outbox tidak pernah menerima dua nilai itu dari webhook. `capture` yang kunci `fraud_status`-nya tidak ada tetap dibukukan lunas; baris outbox-nya ditahan pembangun sebagai `FRAUD_STATUS_TIDAK_DIKETAHUI` dan tidak dikirim.
 2. **Yang bisa sampai ke pembangun** hanya baris yang dibangun lewat **Bangun ulang & kirim** (super-admin) atau `fms:cocokkan-outbox`, yang mengambil status terbaru dari API Midtrans, bila Midtrans kini menjawab `challenge` atau `deny` untuk pembayaran yang sudah terbukukan lunas di web.
 3. **Akibatnya:** FMS menjawab `422 FRAUD_NOT_ACCEPTED` (permanen, tanpa coba lagi otomatis), baris web menjadi `NEEDS_ADMIN`, dan satu entri muncul di kotak Pengecualian FMS. Tidak ada uang yang terkirim atau tercatat salah; biayanya satu permintaan yang pasti ditolak dan satu entri untuk Finance.
 
 ### Opsi dan akibat
 
-| | Opsi 1: tetap dikirim apa adanya (sekarang) | Opsi 2: ditahan seperti fraud status tidak diketahui |
+| | Opsi 1: tetap dikirim apa adanya (perilaku kode PR #67; belum di `main` atau produksi) | Opsi 2: ditahan seperti fraud status tidak diketahui |
 |---|---|---|
 | Sesuai kontrak §7 | Tidak (penyimpangan sadar) | Ya |
 | Visibilitas di FMS | Finance melihat entri `FRAUD_NOT_ACCEPTED` di kotak Pengecualian | Tidak ada entri; hanya admin web yang melihat baris `Perlu tindakan` |
