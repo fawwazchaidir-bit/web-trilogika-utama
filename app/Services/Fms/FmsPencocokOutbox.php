@@ -35,17 +35,20 @@ final class FmsPencocokOutbox
      * Jumlah baris berturut-turut yang gagal karena Midtrans tidak menjawab (FmsTransaksiMidtransTertunda) yang menghentikan
      * putaran lebih awal. "Berturut-turut" dihitung hanya di antara baris yang benar-benar bertanya ke Midtrans (kartu capture
      * atau id transaksi kosong): baris yang dibangun dari buku saja tidak membuktikan Midtrans sehat, jadi tidak mengulang
-     * hitungan. Tanpa batas ini Midtrans yang macet membuat tiap baris yang perlu ditanyakan menunggu habis batas waktu curl
-     * (10 detik) sampai --limit baris. Batas ini membatasi biaya per putaran (sekitar 5 x batas waktu curl); tidak mengubah
-     * urutan antrean. Baris yang tertunda TIDAK dibuat; pencocok mencobanya lagi pada putaran berikutnya.
+     * hitungan; baris yang dijawab Midtrans (objek atau 404 asli) mengulangnya. Tanpa batas ini Midtrans yang macet total
+     * membuat tiap baris yang perlu ditanyakan menunggu habis batas waktu curl (10 detik) sampai --limit baris; dengan batas
+     * ini biayanya sekitar 5 x batas waktu curl. Gangguan SELANG-SELING (sesekali dijawab) tetap dapat memakan sampai
+     * --limit x batas waktu curl: pencocok tidak punya anggaran waktu. Batas ini tidak mengubah urutan antrean. Baris yang
+     * tertunda TIDAK dibuat; pencocok mencobanya lagi pada putaran berikutnya.
      */
     public const BATAS_TERTUNDA_BERUNTUN = 5;
 
     public function __construct(private FmsKonfigurasi $konfigurasi, private FmsOutboxService $outbox) {}
 
     /**
-     * `semuaTertunda`: ada baris yang bertanya ke Midtrans dan TIDAK satu pun dijawab (semuanya tertunda), walau kurang dari
-     * BATAS_TERTUNDA_BERUNTUN; command mengubahnya menjadi exit code 1 (seperti payments:sync-pending bila semua yang dicek gagal).
+     * `semuaTertunda`: ada baris yang tertunda (Midtrans tidak menjawab) dan TIDAK satu pun baris yang bertanya ke Midtrans
+     * dijawab, walau kurang dari BATAS_TERTUNDA_BERUNTUN; command mengubahnya menjadi exit code 1 (seperti payments:sync-pending
+     * bila semua yang dicek gagal).
      *
      * @return array{ringkasan: FmsRingkasan, kandidat: list<array{uuid: string, jenis: string, nominal: int, dibayar_at: string}>, semuaTertunda: bool}
      */
@@ -80,7 +83,6 @@ final class FmsPencocokOutbox
 
         $tertundaBeruntun = 0;
         $diproses = 0;
-        $bertanya = 0;
         $dijawab = 0;
 
         foreach ($buku as $baris) {
@@ -107,15 +109,12 @@ final class FmsPencocokOutbox
 
             $menghubungiMidtrans = $this->outbox->akanMenghubungiMidtrans($baris);
 
-            if ($menghubungiMidtrans) {
-                $bertanya++;
-            }
-
             try {
                 $dibuat = $this->outbox->buatBaris($pesanan, $baris, null, true);
 
-                if ($menghubungiMidtrans) {
+                if ($menghubungiMidtrans && $dibuat->wasRecentlyCreated) {
                     // Hanya baris yang benar-benar bertanya dan DIJAWAB (objek atau 404 asli) membuktikan Midtrans menjawab.
+                    // Baris yang sudah ada (balapan dengan putaran lain) dikembalikan sebelum Midtrans ditanya: bukan bukti.
                     $dijawab++;
                     $tertundaBeruntun = 0;
                 }
@@ -143,6 +142,13 @@ final class FmsPencocokOutbox
                 }
             } catch (QueryException $e) {
                 // Kalah balapan dengan hook/command lain (UNIQUE) atau galat basis data: laporkan tanpa nilai bind.
+                if ($menghubungiMidtrans) {
+                    // Galat basis data muncul SESUDAH Midtrans menjawab (pembangunan payload mendahului INSERT): bukan galat Midtrans,
+                    // jadi tidak boleh dihitung sebagai "Midtrans diam".
+                    $dijawab++;
+                    $tertundaBeruntun = 0;
+                }
+
                 $ringkasan->tambah('gagal');
                 Log::warning('FMS: pencocokan celah gagal membuat satu baris outbox.', [
                     'pembayaran_id' => $baris->getKey(),
@@ -151,6 +157,6 @@ final class FmsPencocokOutbox
             }
         }
 
-        return ['ringkasan' => $ringkasan, 'kandidat' => $daftar, 'semuaTertunda' => $bertanya > 0 && $dijawab === 0 && $ringkasan->dapat('tertunda') > 0];
+        return ['ringkasan' => $ringkasan, 'kandidat' => $daftar, 'semuaTertunda' => $ringkasan->dapat('tertunda') > 0 && $dijawab === 0];
     }
 }

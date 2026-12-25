@@ -203,7 +203,7 @@ final class FmsOutboxService
      */
     public function bangunHasil(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null, bool $bolehAmbilDariMidtrans = false): FmsPayloadHasil
     {
-        if ($bolehAmbilDariMidtrans && $transaksi === null && $this->perluObjekTransaksi($pembayaran)) {
+        if ($bolehAmbilDariMidtrans && $transaksi === null && $this->akanMenghubungiMidtrans($pembayaran)) {
             $transaksi = $this->ambilTransaksiMidtrans($pembayaran);
         }
 
@@ -219,8 +219,9 @@ final class FmsOutboxService
 
     /**
      * Apakah membangun baris untuk pembayaran ini (dengan izin ambil dari Midtrans) benar-benar menanyakan Midtrans: statusnya
-     * perlu diambil DAN ada order id untuk ditanyakan. Pencocok memakainya agar hanya baris yang bertanya yang menghitung bukti
-     * "Midtrans menjawab" atau "Midtrans tidak menjawab"; baris yang dibangun dari buku saja tidak membuktikan apa-apa.
+     * perlu diambil DAN ada order id untuk ditanyakan. Satu-satunya predikat: bangunHasil memakainya untuk memutuskan memanggil
+     * API, dan pencocok memakainya agar hanya baris yang bertanya yang menghitung bukti "Midtrans menjawab" atau "tidak
+     * menjawab"; baris yang dibangun dari buku saja tidak membuktikan apa-apa.
      */
     public function akanMenghubungiMidtrans(PembayaranPesanan $pembayaran): bool
     {

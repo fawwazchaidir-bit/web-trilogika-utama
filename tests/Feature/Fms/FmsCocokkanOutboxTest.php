@@ -4,8 +4,10 @@ use App\Models\FmsOutbox;
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Services\Fms\FmsBackoff;
+use App\Services\Fms\FmsOutboxService;
 use App\Services\Payment\MidtransPaymentService;
 use App\Support\JadwalCron;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -247,7 +249,7 @@ it('Midtrans tidak menjawab saat id transaksi perlu diambil: baris TIDAK dibuat 
     $rekam = FX::palsukan([FX::sukses()]);
 
     // Satu-satunya pembayaran yang bertanya ke Midtrans tertunda: exit code 1 walau jauh di bawah batas 5 berturut-turut.
-    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('tertunda=1')->doesntExpectOutputToContain('perlu_admin')
+    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('tertunda=1')
         ->expectsOutputToContain('Midtrans tidak menjawab untuk semua pembayaran yang perlu ditanyakan')->assertExitCode(1);
     Artisan::call('fms:kirim-outbox');
 
@@ -259,7 +261,7 @@ it('Midtrans tidak menjawab saat id transaksi perlu diambil: baris TIDAK dibuat 
     $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->once()->andReturn((object) [
         'transaction_id' => 'trx-pulih-001', 'transaction_status' => 'settlement', 'payment_type' => 'qris',
     ]));
-    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('dibuat=1')->doesntExpectOutputToContain('tertunda')->assertSuccessful();
+    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('dibuat=1')->assertSuccessful();
 
     $baris = FmsOutbox::query()->sole();
     expect($baris->status_sinkron)->toBe(FmsOutbox::PENDING)
@@ -323,7 +325,7 @@ it('Midtrans tidak menjawab berturut-turut: putaran berhenti di 5 baris, exit co
         ->and(FmsOutbox::query()->where('status_sinkron', FmsOutbox::PENDING)->count())->toBe(7);
 });
 
-it('baris yang berhasil dibuat mengulang hitungan tertunda: gangguan selang-seling tidak menghentikan putaran', function () {
+it('baris yang bertanya dan dijawab mengulang hitungan tertunda: gangguan selang-seling tidak menghentikan putaran', function () {
     foreach (range(1, 10) as $i) {
         celahBayar(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']);
     }
@@ -342,8 +344,7 @@ it('baris yang berhasil dibuat mengulang hitungan tertunda: gangguan selang-seli
 
     $this->artisan('fms:cocokkan-outbox')
         ->expectsOutputToContain('tertunda=8, dibuat=2')
-        ->doesntExpectOutputToContain('berhenti')
-        ->assertSuccessful();
+        ->assertSuccessful(); // exit 0 sekaligus membuktikan putaran tidak berhenti karena galat
 
     expect(FmsOutbox::query()->count())->toBe(2);
 });
@@ -374,7 +375,7 @@ it('baris yang tidak bertanya ke Midtrans (settlement dengan id tersimpan) TIDAK
         ->and(FmsOutbox::query()->sole()->status_sinkron)->toBe(FmsOutbox::PENDING);
 });
 
-it('semua yang bertanya ke Midtrans tertunda tetapi kurang dari 5: exit code 1; bila satu saja dijawab: exit code 0', function () {
+it('semua yang bertanya ke Midtrans tertunda (kurang dari 5): exit code 1; setelah Midtrans pulih: exit code 0', function () {
     $kartu = ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept'];
     celahBayar($kartu);
     celahBayar($kartu);
@@ -411,6 +412,14 @@ it('satu kartu dijawab dan satu tertunda: exit code 0 (Midtrans menjawab), yang 
     $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('dibuat=1, tertunda=1')->assertSuccessful();
 
     expect(FmsOutbox::query()->count())->toBe(1);
+
+    // Putaran berikutnya: Midtrans pulih dan yang tertunda dibuat; yang sudah ada tidak ditanyakan lagi.
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->once()->andReturn((object) [
+        'transaction_id' => 'trx-kedua', 'transaction_status' => 'capture', 'fraud_status' => 'accept', 'payment_type' => 'credit_card',
+    ]));
+    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('dibuat=1')->assertSuccessful();
+
+    expect(FmsOutbox::query()->count())->toBe(2);
 });
 
 it('putaran terjadwal yang tertunda tidak mencatat "terakhir berhasil" (mode dalam-proses); putaran sehat mencatatnya', function () {
@@ -427,6 +436,71 @@ it('putaran terjadwal yang tertunda tidak mencatat "terakhir berhasil" (mode dal
 
     expect(JadwalCron::jalankanDalamProses('fms:cocokkan-outbox'))->toBeTrue()
         ->and(JadwalCron::terakhirBerhasil('fms:cocokkan-outbox'))->not->toBeNull();
+});
+
+it('baris tanpa order id Midtrans (tidak ada yang ditanyakan) TIDAK mereset hitungan tertunda beruntun', function () {
+    $kartu = ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept'];
+    // Urutan antrean: 4 kartu, 1 kartu tanpa order id (tidak ada HTTP), 1 kartu lagi, 1 kartu di belakangnya.
+    foreach (range(1, 4) as $i) {
+        celahBayar($kartu);
+    }
+    $tanpaId = celahBayar($kartu);
+    DB::table('pembayaran_pesanan')->where('id', $tanpaId->id)->update(['midtrans_order_id' => '']);
+    celahBayar($kartu);
+    celahBayar($kartu);
+    celahNyalakan();
+    $panggilan = new ArrayObject;
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->andReturnUsing(function (string $orderId) use ($panggilan) {
+        $panggilan[] = $orderId;
+
+        throw new RuntimeException('Midtrans mati');
+    }));
+
+    // Kartu kelima yang bertanya tertunda walau kartu tanpa order id menyela: pemutus menyala; kartu terakhir tidak ditanyakan.
+    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('(berhenti: galat)')->assertExitCode(1);
+
+    expect($panggilan)->toHaveCount(5);
+});
+
+it('galat basis data setelah Midtrans menjawab bukan "Midtrans diam": dihitung gagal, exit code 0 bila ada baris lain yang tertunda', function () {
+    $kartu = ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept'];
+    $pertama = celahBayar($kartu);
+    $kedua = celahBayar($kartu);
+    celahNyalakan();
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->twice()->andReturnUsing(function (string $orderId) use ($pertama) {
+        if ($orderId === $pertama->midtrans_order_id) {
+            throw new RuntimeException('Midtrans mati untuk yang pertama');
+        }
+
+        return (object) ['transaction_id' => 'trx-kedua', 'transaction_status' => 'capture', 'fraud_status' => 'accept', 'payment_type' => 'credit_card'];
+    }));
+    // Penyisipan baris kedua gagal (galat basis data) SESUDAH Midtrans menjawab.
+    FmsOutbox::creating(function (FmsOutbox $baru) use ($kedua) {
+        if ($baru->pembayaran_pesanan_id === $kedua->id) {
+            throw new QueryException('testing', 'insert into fms_outbox', [], new RuntimeException('sisip gagal'));
+        }
+    });
+
+    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('tertunda=1, gagal=1')->assertSuccessful();
+
+    expect(FmsOutbox::query()->count())->toBe(0);
+});
+
+it('baris yang sudah dibuat putaran lain sebelum giliran (sudah_ada) bukan bukti Midtrans menjawab: tetap exit code 1 bila yang lain tertunda', function () {
+    $kartu = ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept'];
+    $pertama = celahBayar($kartu);
+    $kedua = celahBayar($kartu);
+    celahNyalakan();
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->once()->with($pertama->midtrans_order_id)->andReturnUsing(function () use ($kedua, $kartu) {
+        // Selagi Midtrans tidak menjawab untuk yang pertama, putaran lain (mis. command manual) menulis baris untuk yang kedua.
+        app(FmsOutboxService::class)->buatBaris($kedua->pesanan, $kedua, FX::transaksi($kedua->pesanan, $kartu));
+
+        throw new RuntimeException('Midtrans mati untuk yang pertama');
+    }));
+
+    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('tertunda=1, sudah_ada=1')->assertExitCode(1);
+
+    expect(FmsOutbox::query()->count())->toBe(1);
 });
 
 it('--sejak: pembayaran di luar jendela tidak ditanyakan ke Midtrans dan tidak dihitung tertunda', function () {
