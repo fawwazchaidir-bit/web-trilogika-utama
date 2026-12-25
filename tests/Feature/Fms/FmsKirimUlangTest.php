@@ -212,13 +212,15 @@ it('PROGRAM_PERIOD_REQUIRED: jadwal diperbaiki di web, bangun ulang membawa sche
         ->and($hasil->idempotency_key)->toBe('wp:midtrans:'.$baris->order_uuid.':r2');
 });
 
-it('bangun ulang mengambil id transaksi dari Midtrans bila buku lama tidak menyimpannya; gagal ambil = ditolak', function () {
+it('bangun ulang mengambil id transaksi dari Midtrans bila buku lama tidak menyimpannya; 404 asli = ditolak (data tidak lengkap)', function () {
     $baris = FX::outboxSiap();
     DB::table('pembayaran_pesanan')->where('id', $baris->pembayaran_pesanan_id)->update(['midtrans_transaction_id' => null, 'midtrans_transaction_status' => null]);
     DB::table('fms_outbox')->where('id', $baris->id)->update(['status_sinkron' => FmsOutbox::NEEDS_ADMIN, 'payload' => null, 'payload_sha256' => null, 'alasan' => 'DATA_TIDAK_LENGKAP']);
 
+    // Midtrans MENJAWAB 404 (fetchStatus mengembalikan null): jawaban pasti. (Dulu tes ini memakai pengecualian jaringan; gangguan
+    // sesaat kini ditolak tanpa mengubah baris, lihat tes berikutnya.)
     $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) {
-        $mock->shouldReceive('fetchStatus')->once()->andThrow(new RuntimeException('jaringan putus'));
+        $mock->shouldReceive('fetchStatus')->once()->andReturn(null);
     });
 
     expect(fn () => ulangLayanan()->kirimUlang(ulangSegar($baris), F::superAdmin()))->toThrow(FmsKirimUlangDitolak::class, 'ID transaksi');
@@ -231,6 +233,88 @@ it('bangun ulang mengambil id transaksi dari Midtrans bila buku lama tidak menyi
     $hasil = ulangLayanan()->kirimUlang(ulangSegar($baris), F::superAdmin());
 
     expect(json_decode($hasil->payload, true)['payment']['midtrans']['transactionId'])->toBe('trx-dari-midtrans-001');
+});
+
+it('Midtrans tidak menjawab saat bangun ulang: ditolak dengan pesan "Midtrans tidak menjawab", baris TIDAK diubah sama sekali', function () {
+    $baris = FX::outboxSiap();
+    DB::table('pembayaran_pesanan')->where('id', $baris->pembayaran_pesanan_id)->update(['midtrans_transaction_id' => null, 'midtrans_transaction_status' => null]);
+    DB::table('fms_outbox')->where('id', $baris->id)->update([
+        'status_sinkron' => FmsOutbox::NEEDS_ADMIN, 'payload' => null, 'payload_sha256' => null,
+        'alasan' => 'DATA_TIDAK_LENGKAP', 'pesan_terakhir' => 'Pesan lama yang harus tetap',
+    ]);
+    $sebelum = ulangSegar($baris)->getAttributes();
+    $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) {
+        $mock->shouldReceive('fetchStatus')->once()->andThrow(new RuntimeException('jaringan putus'));
+    });
+    // Jam bergerak: sentuhan sekecil apa pun pada baris (termasuk updated_at) akan terlihat pada perbandingan di bawah.
+    $this->travelTo(now()->addMinutes(3));
+
+    $galat = null;
+    try {
+        ulangLayanan()->kirimUlang(ulangSegar($baris), F::superAdmin());
+    } catch (FmsKirimUlangDitolak $e) {
+        $galat = $e->getMessage();
+    }
+
+    // Pesan menyebut Midtrans, bukan "ID transaksi tidak tersimpan" dan bukan "Perbaiki datanya" (tidak ada data web yang salah).
+    expect($galat)->toBe(FmsKirimUlang::PESAN_MIDTRANS_TERTUNDA)
+        ->and($galat)->not->toContain('ID transaksi')->not->toContain('Perbaiki datanya')
+        // Baris persis seperti semula: status, alasan, pesan lama, kunci, jadwal, kolom lain.
+        ->and(ulangSegar($baris)->getAttributes())->toBe($sebelum)
+        ->and(FmsOutboxPercobaan::query()->count())->toBe(0);
+});
+
+it('Midtrans tidak menjawab saat bangun ulang atas baris NEEDS_ADMIN BERPAYLOAD (ditolak FMS): baris persis seperti semula, payload beku tidak hilang', function () {
+    $baris = FX::outboxSiap('FULL', [], ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']);
+    FX::palsukan([FX::galat(409, 'CONFLICT', 'ACCOUNT_NOT_CONFIGURED')]);
+    ulangKirim();
+    $ditolak = ulangSegar($baris);
+    expect($ditolak->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN)->and($ditolak->payload)->not->toBeNull();
+    $sebelum = $ditolak->getAttributes();
+    $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) {
+        $mock->shouldReceive('fetchStatus')->once()->andThrow(new RuntimeException('timeout'));
+    });
+    $this->travelTo(now()->addMinutes(3));
+
+    expect(fn () => ulangLayanan()->kirimUlang(ulangSegar($baris), F::superAdmin(), bangunUlang: true))
+        ->toThrow(FmsKirimUlangDitolak::class, 'Midtrans tidak menjawab');
+
+    expect(ulangSegar($baris)->getAttributes())->toBe($sebelum);
+});
+
+it('Midtrans tidak menjawab saat bangun ulang atas baris FAILED_RETRYABLE: tetap FAILED_RETRYABLE (tidak turun ke NEEDS_ADMIN), jadwal coba ulang dan kunci tidak berubah', function () {
+    // Kartu capture: fraud_status hanya hidup di Midtrans, jadi bangun ulang memerlukan panggilan API.
+    $baris = FX::outboxSiap('FULL', [], ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']);
+    $jadwal = now()->addMinutes(20);
+    DB::table('fms_outbox')->where('id', $baris->id)->update([
+        'status_sinkron' => FmsOutbox::FAILED_RETRYABLE, 'percobaan' => 2, 'alasan' => 'HTTP_503',
+        'pesan_terakhir' => 'FMS tidak tersedia', 'next_attempt_at' => $jadwal, 'last_http_status' => 503,
+    ]);
+    $sebelum = ulangSegar($baris)->getAttributes();
+    $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) {
+        $mock->shouldReceive('fetchStatus')->once()->andThrow(new RuntimeException('timeout'));
+    });
+    $this->travelTo(now()->addMinutes(3));
+
+    expect(fn () => ulangLayanan()->kirimUlang(ulangSegar($baris), F::superAdmin(), bangunUlang: true))
+        ->toThrow(FmsKirimUlangDitolak::class, 'Midtrans tidak menjawab');
+
+    $segar = ulangSegar($baris);
+    expect($segar->status_sinkron)->toBe(FmsOutbox::FAILED_RETRYABLE)
+        ->and($segar->getAttributes())->toBe($sebelum)
+        ->and($segar->resend_seq)->toBe(1)
+        ->and($segar->idempotency_key)->toBe($baris->idempotency_key)
+        ->and($segar->next_attempt_at->equalTo($jadwal))->toBeTrue();
+
+    // Coba lagi setelah Midtrans pulih: berjalan normal dengan kunci baru.
+    $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) {
+        $mock->shouldReceive('fetchStatus')->once()->andReturnUsing(fn (string $orderId) => (object) ['transaction_id' => 'trx-pulih', 'transaction_status' => 'capture', 'fraud_status' => 'accept', 'payment_type' => 'credit_card', 'order_id' => $orderId]);
+    });
+    $hasil = ulangLayanan()->kirimUlang(ulangSegar($baris), F::superAdmin(), bangunUlang: true);
+
+    expect($hasil->status_sinkron)->toBe(FmsOutbox::PENDING)
+        ->and($hasil->resend_seq)->toBe(2)
+        ->and($hasil->idempotency_key)->toBe('wp:midtrans:'.$baris->order_uuid.':r2');
 });
 
 it('baris tanpa pesanan atau buku sumber tidak dapat dibangun ulang', function () {
