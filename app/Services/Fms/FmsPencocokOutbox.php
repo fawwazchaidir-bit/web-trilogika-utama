@@ -31,6 +31,14 @@ final class FmsPencocokOutbox
     /** Baris buku yang lebih muda dari ini dibiarkan: hook mungkin masih dalam perjalanan. */
     public const UMUR_MINIMUM_MENIT = 5;
 
+    /**
+     * Jumlah baris berturut-turut yang gagal karena Midtrans tidak menjawab (FmsTransaksiMidtransTertunda) yang menghentikan
+     * putaran lebih awal. Tanpa batas ini Midtrans yang macet membuat tiap baris yang perlu ditanyakan menunggu habis batas
+     * waktu curl (10 detik) sampai --limit baris, dan putaran berikutnya mengulang baris yang sama di depan antrean.
+     * Baris yang tertunda TIDAK dibuat; pencocok mencobanya lagi pada putaran berikutnya.
+     */
+    public const BATAS_TERTUNDA_BERUNTUN = 5;
+
     public function __construct(private FmsKonfigurasi $konfigurasi, private FmsOutboxService $outbox) {}
 
     /**
@@ -65,8 +73,12 @@ final class FmsPencocokOutbox
             ->limit(max(1, $limit))
             ->get();
 
+        $tertundaBeruntun = 0;
+        $diproses = 0;
+
         foreach ($buku as $baris) {
             $pesanan = $baris->pesanan;
+            $diproses++;
 
             if ($pesanan === null || ! $this->outbox->layak($pesanan, $baris)) {
                 $ringkasan->tambah('dilewati');
@@ -88,10 +100,27 @@ final class FmsPencocokOutbox
 
             try {
                 $dibuat = $this->outbox->buatBaris($pesanan, $baris, null, true);
+                $tertundaBeruntun = 0;
                 $ringkasan->tambah($dibuat->wasRecentlyCreated ? 'dibuat' : 'sudah_ada');
 
                 if ($dibuat->wasRecentlyCreated && $dibuat->status_sinkron === FmsOutbox::NEEDS_ADMIN) {
                     $ringkasan->tambah('perlu_admin');
+                }
+            } catch (FmsTransaksiMidtransTertunda) {
+                // Midtrans tidak menjawab saat statusnya perlu diambil: pembayaran ini BELUM diputuskan. Tidak ada baris yang
+                // dibuat (bukan NEEDS_ADMIN permanen); anti-join di atas menemukannya lagi pada putaran berikutnya.
+                $ringkasan->tambah('tertunda');
+
+                if (++$tertundaBeruntun >= self::BATAS_TERTUNDA_BERUNTUN) {
+                    $ringkasan->berhenti = FmsRingkasan::BERHENTI_GALAT;
+                    // Hanya angka, tanpa data peserta.
+                    Log::warning('FMS: pencocokan celah dihentikan: Midtrans tidak menjawab berturut-turut; pembayaran yang tertunda dicoba lagi putaran berikutnya.', [
+                        'tertunda_beruntun' => $tertundaBeruntun,
+                        'dibuat' => $ringkasan->dapat('dibuat'),
+                        'belum_diperiksa' => $buku->count() - $diproses,
+                    ]);
+
+                    break;
                 }
             } catch (QueryException $e) {
                 // Kalah balapan dengan hook/command lain (UNIQUE) atau galat basis data: laporkan tanpa nilai bind.

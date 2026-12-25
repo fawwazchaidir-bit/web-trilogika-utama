@@ -450,7 +450,7 @@ it('bangun ulang memulihkan capture yang fraud status-nya tidak diketahui lewat 
         ->and(fraudSegar($baris)->status_sinkron)->toBe(FmsOutbox::SENT);
 });
 
-it('bangun ulang yang masih tidak mendapat fraud status (Midtrans tidak mengirim, 404, atau jaringan putus): tetap NEEDS_ADMIN, kunci tidak terbuang', function (object|array|null $balasan) {
+it('bangun ulang yang masih tidak mendapat fraud status (Midtrans tidak mengirim atau 404 asli): tetap NEEDS_ADMIN, kunci tidak terbuang', function (object|array|null $balasan) {
     [, , $baris] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card'], ['fraud_status']);
     fraudPalsukanMidtrans($balasan);
 
@@ -465,8 +465,20 @@ it('bangun ulang yang masih tidak mendapat fraud status (Midtrans tidak mengirim
 })->with([
     'Midtrans tidak mengirim fraud_status' => [['transaction_status' => 'capture', 'payment_type' => 'credit_card']],
     'transaksi tidak ada di Midtrans (404)' => [null],
-    'jaringan putus' => [new RuntimeException('jaringan putus')],
 ]);
+
+it('bangun ulang atas capture tanpa fraud status saat Midtrans tidak menjawab (jaringan putus): ditolak tanpa menyimpulkan apa pun, baris persis seperti semula', function () {
+    // Dulu 'jaringan putus' ikut dataset di atas dan membuat alasan baris ditimpa menjadi "tidak diketahui" lagi. Kini gangguan sesaat
+    // bukan jawaban: baris dibiarkan, dan pesannya menyuruh mencoba lagi (bukan memeriksa dasbor Midtrans).
+    [, , $baris] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card'], ['fraud_status']);
+    $sebelum = fraudSegar($baris)->getAttributes();
+    fraudPalsukanMidtrans(new RuntimeException('jaringan putus'));
+
+    expect(fn () => app(FmsKirimUlang::class)->kirimUlang($baris, F::superAdmin(), bangunUlang: true))
+        ->toThrow(FmsKirimUlangDitolak::class, 'Midtrans tidak menjawab');
+
+    expect(fraudSegar($baris)->getAttributes())->toBe($sebelum);
+});
 
 it('K6 Opsi 2: bangun ulang atas capture yang kini challenge atau deny di Midtrans tetap ditahan (FRAUD_BELUM_ACCEPT): nol HTTP ke FMS, kunci idempotensi tidak terbuang', function (string $fraud) {
     Http::fake();

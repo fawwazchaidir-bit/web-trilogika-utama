@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\Fms\FmsPencocokOutbox;
+use App\Services\Fms\FmsRingkasan;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Throwable;
@@ -10,7 +11,8 @@ use Throwable;
 /**
  * Pencocokan celah buku pembayaran Midtrans terhadap outbox FMS (lihat FmsPencocokOutbox). Baris susulan TIDAK memicu
  * email otomatis. --dry-run hanya mendaftar kandidat; --sejak mempersempit jendela (tidak pernah lebih awal dari go-live).
- * Dijadwalkan per jam.
+ * Dijadwalkan per jam. Exit code 1 bila putaran dihentikan karena Midtrans tidak menjawab berturut-turut (lihat
+ * FmsPencocokOutbox::BATAS_TERTUNDA_BERUNTUN).
  */
 class FmsCocokkanOutbox extends Command
 {
@@ -43,6 +45,14 @@ class FmsCocokkanOutbox extends Command
         }
 
         $this->info($hasil['ringkasan']->teks('FMS cocokkan-outbox'.($dryRun ? ' (dry-run)' : '')));
+
+        if ($hasil['ringkasan']->berhenti === FmsRingkasan::BERHENTI_GALAT) {
+            // Pencocokan tidak selesai karena Midtrans tidak menjawab; exit non-nol agar terlihat di log jadwal. Yang tertunda tidak
+            // dibuat dan dicoba lagi pada putaran berikutnya.
+            $this->warn('Pencocokan dihentikan: Midtrans tidak menjawab berturut-turut. Pembayaran yang tertunda dicoba lagi pada putaran berikutnya.');
+
+            return self::FAILURE;
+        }
 
         return self::SUCCESS;
     }

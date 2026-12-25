@@ -146,6 +146,10 @@ final class FmsOutboxService
      * pernah memanggil jaringan: objek transaksinya sudah dibawa), dan (2) tidak pernah menerima email otomatis
      * (status_email = DILEWATI): peserta tidak boleh tiba-tiba menerima email invoice untuk pembayaran yang terjadi
      * sebelum fitur menyala. Admin tetap dapat memakai "Kirim ulang email".
+     *
+     * @throws FmsTransaksiMidtransTertunda hanya bila $susulan dan Midtrans tidak menjawab saat statusnya perlu diambil:
+     *                                      baris TIDAK dibuat (pembayaran itu dicoba lagi putaran berikutnya), bukan dibuat
+     *                                      sebagai NEEDS_ADMIN permanen. Jalur hook tidak pernah memanggil jaringan.
      */
     public function buatBaris(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null, bool $susulan = false): FmsOutbox
     {
@@ -188,10 +192,14 @@ final class FmsOutboxService
      *  - status transaksi di buku capture (kartu): fraud_status tidak disimpan di buku, sedangkan FMS hanya menerima
      *    capture bila fraudStatus = accept (kontrak v1.2, keputusan #113) dan web tidak boleh menebaknya.
      * Baris settlement tidak memanggil Midtrans (fraudStatus opsional dan hanya informasi untuk settlement). Jalur
-     * webhook tidak pernah mengizinkannya (objek transaksinya sudah dibawa hook). Bila panggilan gagal, pembangun
-     * menjawab "tidak diketahui" (NEEDS_ADMIN) dan tidak mengarang nilainya. Bila Midtrans menjawab challenge atau deny,
-     * capture ditahan (NEEDS_ADMIN, FRAUD_BELUM_ACCEPT; keputusan CEO 24 Des 2026, K6 Opsi 2): tanpa payload dan tanpa
-     * permintaan ke FMS.
+     * webhook tidak pernah mengizinkannya (objek transaksinya sudah dibawa hook). Midtrans yang menjawab 404 (transaksi
+     * memang tidak ada) membuat pembangun menjawab "tidak diketahui" (NEEDS_ADMIN) tanpa mengarang nilainya. Midtrans yang
+     * TIDAK menjawab (jaringan, batas waktu, 5xx, kunci ditolak, respons tak terbaca) bukan jawaban apa pun: dilempar
+     * sebagai FmsTransaksiMidtransTertunda supaya pemanggil tidak menyimpulkan sesuatu yang permanen dari gangguan sesaat.
+     * Bila Midtrans menjawab challenge atau deny, capture ditahan (NEEDS_ADMIN, FRAUD_BELUM_ACCEPT; keputusan CEO 24 Des
+     * 2026, K6 Opsi 2): tanpa payload dan tanpa permintaan ke FMS.
+     *
+     * @throws FmsTransaksiMidtransTertunda hanya bila $bolehAmbilDariMidtrans dan status perlu diambil dan Midtrans tidak menjawab
      */
     public function bangunHasil(PesanProgram $pesanan, PembayaranPesanan $pembayaran, ?object $transaksi = null, bool $bolehAmbilDariMidtrans = false): FmsPayloadHasil
     {
@@ -211,8 +219,17 @@ final class FmsOutboxService
 
     /**
      * Status transaksi dari API Midtrans untuk buku yang tidak menyimpan id transaksinya atau fraud_status kartu capture.
-     * Kegagalan apa pun (jaringan, 404) menjadi null: pembangun lalu menjawab "ID transaksi tidak diketahui" atau "fraud
-     * status tidak diketahui" (NEEDS_ADMIN), tidak mengarang id maupun status.
+     * Tiga hasil yang SENGAJA dibedakan:
+     *  - objek transaksi: dipakai pembangun;
+     *  - null: web TIDAK punya order id untuk ditanyakan, atau Midtrans menjawab 404 (transaksi memang tidak ada). Itu jawaban
+     *    pasti, jadi pembangun menjawab "ID transaksi tidak diketahui" atau "fraud status tidak diketahui" (NEEDS_ADMIN) dan
+     *    tidak mengarang id maupun status;
+     *  - FmsTransaksiMidtransTertunda: Midtrans tidak menjawab (jaringan, batas waktu, 5xx, kunci ditolak, respons tak
+     *    terbaca). Dulu semua itu ikut menjadi null, sehingga gangguan sesaat membuat pencocok menulis baris NEEDS_ADMIN yang
+     *    tidak dikunjungi lagi, dan "Kirim ulang" menurunkan baris FAILED_RETRYABLE ke NEEDS_ADMIN. Kini pemanggil yang
+     *    memutuskan (lihat kelas pengecualian).
+     *
+     * @throws FmsTransaksiMidtransTertunda
      */
     private function ambilTransaksiMidtrans(PembayaranPesanan $pembayaran): ?object
     {
@@ -225,12 +242,12 @@ final class FmsOutboxService
         try {
             return app(MidtransPaymentService::class)->fetchStatus($orderId);
         } catch (Throwable $e) {
-            Log::warning('FMS: transaksi Midtrans (id atau fraud status) tidak dapat diambil untuk membangun payload.', [
+            Log::warning('FMS: transaksi Midtrans (id atau fraud status) tidak dapat diambil untuk membangun payload; ditunda, bukan disimpulkan.', [
                 'pembayaran_id' => $pembayaran->getKey(),
                 'exception' => $e::class,
             ]);
 
-            return null;
+            throw FmsTransaksiMidtransTertunda::dariGalat($e);
         }
     }
 

@@ -9,6 +9,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Mockery\MockInterface;
@@ -218,11 +219,13 @@ it('buku lama tanpa id transaksi: id diambil dari Midtrans (hanya jalur susulan)
         ->and($payload['payment']['midtrans']['fraudStatus'])->toBe('accept');
 });
 
-it('id transaksi tidak dapat diambil dari Midtrans: baris NEEDS_ADMIN (DATA_TIDAK_LENGKAP), tidak dikirim dan tidak mengarang id', function () {
+it('id transaksi tidak ada di Midtrans (404 asli): baris NEEDS_ADMIN (DATA_TIDAK_LENGKAP), tidak dikirim dan tidak mengarang id', function () {
     $buku = celahBayar();
     DB::table('pembayaran_pesanan')->where('id', $buku->id)->update(['midtrans_transaction_id' => null]);
     celahNyalakan();
-    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->once()->andThrow(new RuntimeException('Midtrans mati')));
+    // Midtrans MENJAWAB 404 (fetchStatus mengembalikan null): jawaban pasti, bukan gangguan. Dulu tes ini memakai pengecualian
+    // jaringan; gangguan sesaat kini ditunda, bukan dijadikan NEEDS_ADMIN (lihat tes berikutnya).
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->once()->andReturn(null));
     $rekam = FX::palsukan([FX::sukses()]);
 
     $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('perlu_admin=1')->assertSuccessful();
@@ -233,6 +236,123 @@ it('id transaksi tidak dapat diambil dari Midtrans: baris NEEDS_ADMIN (DATA_TIDA
         ->and($baris->alasan)->toBe('DATA_TIDAK_LENGKAP')
         ->and($baris->payload)->toBeNull()
         ->and($rekam)->toHaveCount(0);
+});
+
+it('Midtrans tidak menjawab saat id transaksi perlu diambil: baris TIDAK dibuat (bukan NEEDS_ADMIN permanen) dan dicoba lagi putaran berikutnya', function () {
+    $buku = celahBayar();
+    DB::table('pembayaran_pesanan')->where('id', $buku->id)->update(['midtrans_transaction_id' => null]);
+    celahNyalakan();
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->once()->andThrow(new RuntimeException('Midtrans mati')));
+    $rekam = FX::palsukan([FX::sukses()]);
+
+    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('tertunda=1')->doesntExpectOutputToContain('perlu_admin')->assertSuccessful();
+    Artisan::call('fms:kirim-outbox');
+
+    // Tidak ada baris, jadi tidak ada yang dikirim dan tidak ada yang "tidak dikunjungi lagi".
+    expect(FmsOutbox::query()->count())->toBe(0)
+        ->and($rekam)->toHaveCount(0);
+
+    // Midtrans pulih pada putaran berikutnya: pembayaran yang sama ditemukan lagi dan dibuat normal (PENDING).
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->once()->andReturn((object) [
+        'transaction_id' => 'trx-pulih-001', 'transaction_status' => 'settlement', 'payment_type' => 'qris',
+    ]));
+    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('dibuat=1')->doesntExpectOutputToContain('tertunda')->assertSuccessful();
+
+    $baris = FmsOutbox::query()->sole();
+    expect($baris->status_sinkron)->toBe(FmsOutbox::PENDING)
+        ->and($baris->alasan)->toBeNull()
+        ->and(json_decode($baris->payload, true)['payment']['midtrans']['transactionId'])->toBe('trx-pulih-001');
+});
+
+it('Midtrans tidak menjawab saat fraud_status kartu capture perlu diambil: baris TIDAK dibuat, lalu dibuat normal setelah Midtrans pulih', function () {
+    celahBayar(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']);
+    celahNyalakan();
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->once()->andThrow(new RuntimeException('timeout')));
+
+    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('tertunda=1')->assertSuccessful();
+
+    expect(FmsOutbox::query()->count())->toBe(0);
+
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->once()->andReturnUsing(
+        fn (string $orderId) => (object) ['transaction_id' => 'trx-capture-001', 'transaction_status' => 'capture', 'fraud_status' => 'accept', 'payment_type' => 'credit_card', 'order_id' => $orderId],
+    ));
+    $this->artisan('fms:cocokkan-outbox')->expectsOutputToContain('dibuat=1')->assertSuccessful();
+
+    $baris = FmsOutbox::query()->sole();
+    $midtrans = json_decode($baris->payload, true)['payment']['midtrans'];
+    expect($baris->status_sinkron)->toBe(FmsOutbox::PENDING)
+        ->and($midtrans['transactionStatus'])->toBe('capture')
+        ->and($midtrans['fraudStatus'])->toBe('accept');
+});
+
+it('Midtrans tidak menjawab berturut-turut: putaran berhenti di 5 baris, exit code 1, tidak ada baris dibuat; pulih = semua dibuat', function () {
+    Log::spy();
+    foreach (range(1, 7) as $i) {
+        celahBayar(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']);
+    }
+    celahNyalakan();
+    $panggilan = new ArrayObject;
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->andReturnUsing(function (string $orderId) use ($panggilan) {
+        $panggilan[] = $orderId;
+
+        throw new RuntimeException('Midtrans mati');
+    }));
+
+    $this->artisan('fms:cocokkan-outbox')
+        ->expectsOutputToContain('tertunda=5 (berhenti: galat)')
+        ->expectsOutputToContain('Pencocokan dihentikan: Midtrans tidak menjawab')
+        ->assertExitCode(1);
+
+    expect($panggilan)->toHaveCount(5)
+        ->and(FmsOutbox::query()->count())->toBe(0);
+    // Hanya angka, tanpa data peserta.
+    Log::shouldHaveReceived('warning')
+        ->withArgs(fn (string $pesan, array $konteks = []) => str_contains($pesan, 'pencocokan celah dihentikan')
+            && $konteks == ['tertunda_beruntun' => 5, 'dibuat' => 0, 'belum_diperiksa' => 2])
+        ->once();
+
+    // Midtrans pulih: ketujuh pembayaran dibuat normal pada putaran berikutnya (tidak ada yang hilang).
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->times(7)->andReturnUsing(
+        fn (string $orderId) => (object) ['transaction_id' => 'trx-'.$orderId, 'transaction_status' => 'capture', 'fraud_status' => 'accept', 'payment_type' => 'credit_card'],
+    ));
+
+    expect(celahCocokkan())->toBe(0)
+        ->and(FmsOutbox::query()->where('status_sinkron', FmsOutbox::PENDING)->count())->toBe(7);
+});
+
+it('baris yang berhasil dibuat mengulang hitungan tertunda: gangguan selang-seling tidak menghentikan putaran', function () {
+    foreach (range(1, 10) as $i) {
+        celahBayar(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']);
+    }
+    celahNyalakan();
+    $urut = 0;
+    // 4 gagal, 1 berhasil, 4 gagal, 1 berhasil: paling banyak 4 berturut-turut, tidak pernah mencapai 5.
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldReceive('fetchStatus')->andReturnUsing(function (string $orderId) use (&$urut) {
+        $urut++;
+
+        if ($urut % 5 !== 0) {
+            throw new RuntimeException('Midtrans mati');
+        }
+
+        return (object) ['transaction_id' => 'trx-'.$orderId, 'transaction_status' => 'capture', 'fraud_status' => 'accept', 'payment_type' => 'credit_card'];
+    }));
+
+    $this->artisan('fms:cocokkan-outbox')
+        ->expectsOutputToContain('tertunda=8, dibuat=2')
+        ->doesntExpectOutputToContain('berhenti')
+        ->assertSuccessful();
+
+    expect(FmsOutbox::query()->count())->toBe(2);
+});
+
+it('--dry-run tidak memanggil Midtrans walau pembayarannya perlu id atau fraud_status', function () {
+    $buku = celahBayar(['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']);
+    DB::table('pembayaran_pesanan')->where('id', $buku->id)->update(['midtrans_transaction_id' => null]);
+    celahNyalakan();
+    $this->partialMock(MidtransPaymentService::class, fn (MockInterface $m) => $m->shouldNotReceive('fetchStatus'));
+
+    expect(celahCocokkan(['--dry-run' => true]))->toBe(0)
+        ->and(FmsOutbox::query()->count())->toBe(0);
 });
 
 it('hook yang gagal lalu pulih: pembayaran yang terlewat ditutup oleh pencocokan tanpa menahan uang', function () {
