@@ -26,7 +26,9 @@ use Illuminate\Support\Facades\DB;
  * Midtrans id transaksi yang tidak tersimpan di buku lama, dan fraud_status untuk pembayaran kartu capture (kontrak v1.2,
  * keputusan #113): dengan begitu FRAUD_BELUM_ACCEPT (challenge atau deny, ditahan sejak K6 Opsi 2), FRAUD_STATUS_TIDAK_DIKETAHUI,
  * dan FRAUD_NOT_ACCEPTED dapat dipulihkan setelah Midtrans memutuskan, tanpa web menebak fraud status. Bila Midtrans masih
- * menjawab challenge atau deny, baris tetap NEEDS_ADMIN dengan alasan terbaru dan kunci tidak dinaikkan.
+ * menjawab challenge atau deny, baris tetap NEEDS_ADMIN dengan alasan terbaru dan kunci tidak dinaikkan. Bila Midtrans TIDAK
+ * menjawab (jaringan, batas waktu, 5xx), aksi ditolak dengan PESAN_MIDTRANS_TERTUNDA dan baris tidak diubah sama sekali:
+ * gangguan sesaat bukan alasan menurunkan FAILED_RETRYABLE ke NEEDS_ADMIN atau menimpa alasan lama.
  *
  * Bila Finance sudah menekan "Proses ulang" di FMS, kirim ulang dengan kunci baru mendapat 200 (data yang sudah
  * tercatat): pengirim memperlakukannya sebagai SENT lalu lanjut ke PDF dan email.
@@ -50,6 +52,9 @@ final class FmsKirimUlang
      * FRAUD_STATUS_TIDAK_DIKETAHUI): tidak ada data web yang dapat diperbaiki, jadi admin tidak disuruh memperbaiki data.
      */
     public const AKHIRAN_KEPUTUSAN_MIDTRANS = ' Keputusan ada di Midtrans, bukan pada data web: periksa transaksinya di dasbor Midtrans, lalu coba lagi setelah statusnya berubah.';
+
+    /** Pesan penolakan bila Midtrans tidak menjawab saat bangun ulang: baris tidak diubah, tidak ada yang perlu diperbaiki di data web. */
+    public const PESAN_MIDTRANS_TERTUNDA = 'Midtrans tidak menjawab saat mengambil status transaksi, jadi pembayaran ini belum dapat dibangun ulang. Baris tidak diubah; coba lagi beberapa saat lagi.';
 
     public function __construct(private FmsOutboxService $outbox, private FmsOutboxPenulis $penulis) {}
 
@@ -80,7 +85,16 @@ final class FmsKirimUlang
             $dibangun = false;
 
             if ($bangunUlang || $payload === null) {
-                $hasilBangun = $this->bangun($kunci);
+                try {
+                    $hasilBangun = $this->bangun($kunci);
+                } catch (FmsTransaksiMidtransTertunda) {
+                    // Midtrans tidak menjawab: web belum tahu apa-apa tentang transaksinya. Baris DIBIARKAN persis seperti
+                    // semula (FAILED_RETRYABLE tidak turun ke NEEDS_ADMIN, alasan dan kunci tidak berubah); admin cukup mencoba
+                    // lagi nanti.
+                    $galat = self::PESAN_MIDTRANS_TERTUNDA;
+
+                    return null;
+                }
 
                 if ($hasilBangun === null) {
                     $galat = 'Pesanan atau buku pembayaran sumber tidak ditemukan; tidak dapat dibangun ulang.';
