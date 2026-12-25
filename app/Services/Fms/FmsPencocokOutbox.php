@@ -33,16 +33,21 @@ final class FmsPencocokOutbox
 
     /**
      * Jumlah baris berturut-turut yang gagal karena Midtrans tidak menjawab (FmsTransaksiMidtransTertunda) yang menghentikan
-     * putaran lebih awal. Tanpa batas ini Midtrans yang macet membuat tiap baris yang perlu ditanyakan menunggu habis batas
-     * waktu curl (10 detik) sampai --limit baris, dan putaran berikutnya mengulang baris yang sama di depan antrean.
-     * Baris yang tertunda TIDAK dibuat; pencocok mencobanya lagi pada putaran berikutnya.
+     * putaran lebih awal. "Berturut-turut" dihitung hanya di antara baris yang benar-benar bertanya ke Midtrans (kartu capture
+     * atau id transaksi kosong): baris yang dibangun dari buku saja tidak membuktikan Midtrans sehat, jadi tidak mengulang
+     * hitungan. Tanpa batas ini Midtrans yang macet membuat tiap baris yang perlu ditanyakan menunggu habis batas waktu curl
+     * (10 detik) sampai --limit baris. Batas ini membatasi biaya per putaran (sekitar 5 x batas waktu curl); tidak mengubah
+     * urutan antrean. Baris yang tertunda TIDAK dibuat; pencocok mencobanya lagi pada putaran berikutnya.
      */
     public const BATAS_TERTUNDA_BERUNTUN = 5;
 
     public function __construct(private FmsKonfigurasi $konfigurasi, private FmsOutboxService $outbox) {}
 
     /**
-     * @return array{ringkasan: FmsRingkasan, kandidat: list<array{uuid: string, jenis: string, nominal: int, dibayar_at: string}>}
+     * `semuaTertunda`: ada baris yang bertanya ke Midtrans dan TIDAK satu pun dijawab (semuanya tertunda), walau kurang dari
+     * BATAS_TERTUNDA_BERUNTUN; command mengubahnya menjadi exit code 1 (seperti payments:sync-pending bila semua yang dicek gagal).
+     *
+     * @return array{ringkasan: FmsRingkasan, kandidat: list<array{uuid: string, jenis: string, nominal: int, dibayar_at: string}>, semuaTertunda: bool}
      */
     public function jalankan(?CarbonInterface $sejak, bool $dryRun, int $limit): array
     {
@@ -52,7 +57,7 @@ final class FmsPencocokOutbox
         if (! $this->konfigurasi->aktif()) {
             $ringkasan->berhenti = FmsRingkasan::BERHENTI_NONAKTIF;
 
-            return ['ringkasan' => $ringkasan, 'kandidat' => $daftar];
+            return ['ringkasan' => $ringkasan, 'kandidat' => $daftar, 'semuaTertunda' => false];
         }
 
         $goLive = $this->konfigurasi->goLive();
@@ -75,6 +80,8 @@ final class FmsPencocokOutbox
 
         $tertundaBeruntun = 0;
         $diproses = 0;
+        $bertanya = 0;
+        $dijawab = 0;
 
         foreach ($buku as $baris) {
             $pesanan = $baris->pesanan;
@@ -98,9 +105,21 @@ final class FmsPencocokOutbox
                 continue;
             }
 
+            $menghubungiMidtrans = $this->outbox->akanMenghubungiMidtrans($baris);
+
+            if ($menghubungiMidtrans) {
+                $bertanya++;
+            }
+
             try {
                 $dibuat = $this->outbox->buatBaris($pesanan, $baris, null, true);
-                $tertundaBeruntun = 0;
+
+                if ($menghubungiMidtrans) {
+                    // Hanya baris yang benar-benar bertanya dan DIJAWAB (objek atau 404 asli) membuktikan Midtrans menjawab.
+                    $dijawab++;
+                    $tertundaBeruntun = 0;
+                }
+
                 $ringkasan->tambah($dibuat->wasRecentlyCreated ? 'dibuat' : 'sudah_ada');
 
                 if ($dibuat->wasRecentlyCreated && $dibuat->status_sinkron === FmsOutbox::NEEDS_ADMIN) {
@@ -132,6 +151,6 @@ final class FmsPencocokOutbox
             }
         }
 
-        return ['ringkasan' => $ringkasan, 'kandidat' => $daftar];
+        return ['ringkasan' => $ringkasan, 'kandidat' => $daftar, 'semuaTertunda' => $bertanya > 0 && $dijawab === 0 && $ringkasan->dapat('tertunda') > 0];
     }
 }

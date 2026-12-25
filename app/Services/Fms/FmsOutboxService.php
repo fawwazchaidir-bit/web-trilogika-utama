@@ -218,6 +218,16 @@ final class FmsOutboxService
     }
 
     /**
+     * Apakah membangun baris untuk pembayaran ini (dengan izin ambil dari Midtrans) benar-benar menanyakan Midtrans: statusnya
+     * perlu diambil DAN ada order id untuk ditanyakan. Pencocok memakainya agar hanya baris yang bertanya yang menghitung bukti
+     * "Midtrans menjawab" atau "Midtrans tidak menjawab"; baris yang dibangun dari buku saja tidak membuktikan apa-apa.
+     */
+    public function akanMenghubungiMidtrans(PembayaranPesanan $pembayaran): bool
+    {
+        return trim((string) $pembayaran->midtrans_order_id) !== '' && $this->perluObjekTransaksi($pembayaran);
+    }
+
+    /**
      * Status transaksi dari API Midtrans untuk buku yang tidak menyimpan id transaksinya atau fraud_status kartu capture.
      * Tiga hasil yang SENGAJA dibedakan:
      *  - objek transaksi: dipakai pembangun;
@@ -226,7 +236,7 @@ final class FmsOutboxService
      *    tidak mengarang id maupun status;
      *  - FmsTransaksiMidtransTertunda: Midtrans tidak menjawab (jaringan, batas waktu, 5xx, kunci ditolak, respons tak
      *    terbaca). Dulu semua itu ikut menjadi null, sehingga gangguan sesaat membuat pencocok menulis baris NEEDS_ADMIN yang
-     *    tidak dikunjungi lagi, dan "Kirim ulang" menurunkan baris FAILED_RETRYABLE ke NEEDS_ADMIN. Kini pemanggil yang
+     *    tidak dikunjungi lagi, dan "Bangun ulang & kirim" menurunkan baris FAILED_RETRYABLE ke NEEDS_ADMIN. Kini pemanggil yang
      *    memutuskan (lihat kelas pengecualian).
      *
      * @throws FmsTransaksiMidtransTertunda
@@ -245,6 +255,8 @@ final class FmsOutboxService
             Log::warning('FMS: transaksi Midtrans (id atau fraud status) tidak dapat diambil untuk membangun payload; ditunda, bukan disimpulkan.', [
                 'pembayaran_id' => $pembayaran->getKey(),
                 'exception' => $e::class,
+                // Kode numerik (status HTTP atau errno curl) membedakan kunci ditolak dari batas waktu; pesan galatnya tidak dicatat.
+                'kode' => (int) $e->getCode(),
             ]);
 
             throw FmsTransaksiMidtransTertunda::dariGalat($e);

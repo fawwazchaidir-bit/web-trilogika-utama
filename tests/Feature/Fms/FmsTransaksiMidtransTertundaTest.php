@@ -58,25 +58,25 @@ function tmtPalsukan(?object $balasan, ?int $kali = 1): void
     });
 }
 
-it('Midtrans tidak menjawab: bangunHasil melempar FmsTransaksiMidtransTertunda, bukan hasil "tidak diketahui"', function (Throwable $galat) {
+it('Midtrans tidak menjawab: bangunHasil melempar FmsTransaksiMidtransTertunda, bukan hasil "tidak diketahui"', function (Closure $buatGalat) {
     [$pesanan, $buku] = tmtKartu();
-    tmtPalsukan($galat);
+    tmtPalsukan($buatGalat());
 
     expect(fn () => app(FmsOutboxService::class)->bangunHasil($pesanan, $buku, null, true))
         ->toThrow(FmsTransaksiMidtransTertunda::class, 'Midtrans tidak menjawab saat mengambil status transaksi');
 })->with([
-    'jaringan putus' => [new RuntimeException('CURL Error: Could not resolve host', 6)],
-    'batas waktu curl' => [new RuntimeException('CURL Error: Operation timed out', 28)],
-    'HTTP 500 dari Midtrans' => [new RuntimeException('Midtrans API is returning API error. HTTP status code: 500', 500)],
-    'kunci server ditolak' => [new RuntimeException('Midtrans API is returning API error. HTTP status code: 401', 401)],
-    'respons 200 bukan objek JSON' => [new UnexpectedValueException('Respons Midtrans bukan JSON objek (tipe: null)')],
+    'jaringan putus' => [fn () => new RuntimeException('CURL Error: Could not resolve host', 6)],
+    'batas waktu curl' => [fn () => new RuntimeException('CURL Error: Operation timed out', 28)],
+    'HTTP 500 dari Midtrans' => [fn () => new RuntimeException('Midtrans API is returning API error. HTTP status code: 500', 500)],
+    'kunci server ditolak' => [fn () => new RuntimeException('Midtrans API is returning API error. HTTP status code: 401', 401)],
+    'respons 200 bukan objek JSON' => [fn () => new UnexpectedValueException('Respons Midtrans bukan JSON objek (tipe: null)')],
 ]);
 
-it('pesan pengecualian dan log hanya memuat nama kelas galat: tanpa pesan sumber, order id, nama, atau email peserta', function () {
+it('pesan pengecualian hanya memuat nama kelas galat dan log memuat kelas + kode numerik: tanpa pesan sumber, order id, nama, atau email peserta', function () {
     Log::spy();
     [$pesanan, $buku] = tmtKartu();
     $rahasia = 'RAHASIA-dari-respons-Midtrans budi@example.com '.$buku->midtrans_order_id;
-    tmtPalsukan(new RuntimeException($rahasia));
+    tmtPalsukan(new RuntimeException($rahasia, 28));
 
     try {
         app(FmsOutboxService::class)->bangunHasil($pesanan, $buku, null, true);
@@ -88,11 +88,11 @@ it('pesan pengecualian dan log hanya memuat nama kelas galat: tanpa pesan sumber
 
     Log::shouldHaveReceived('warning')
         ->withArgs(fn (string $pesan, array $konteks = []) => str_contains($pesan, 'ditunda, bukan disimpulkan')
-            && $konteks == ['pembayaran_id' => $buku->id, 'exception' => RuntimeException::class])
+            && $konteks == ['pembayaran_id' => $buku->id, 'exception' => RuntimeException::class, 'kode' => 28])
         ->once();
 });
 
-it('Midtrans menjawab 404 asli (null): TIDAK dilempar, pembangun menahan baris dengan alasan data (bukan tertunda)', function () {
+it('Midtrans menjawab 404 asli (null): TIDAK dilempar, pembangun menahan kartu capture dengan FRAUD_STATUS_TIDAK_DIKETAHUI (bukan tertunda)', function () {
     [$pesanan, $buku] = tmtKartu();
     tmtPalsukan(null);
 
@@ -126,7 +126,7 @@ it('tanpa order id Midtrans tidak ada yang ditanyakan ke API: jawaban pasti dari
     expect($hasil->siapKirim())->toBeFalse()->and($hasil->alasan)->toBe(FmsPayloadHasil::ID_TIDAK_VALID);
 });
 
-it('jalur hook dan pembangunan tanpa izin ambil dari Midtrans tidak pernah memanggil API, jadi tidak pernah tertunda', function () {
+it('pembangunan tanpa izin ambil dari Midtrans tidak memanggil API (bolehAmbilDariMidtrans = false), jadi tidak pernah tertunda', function () {
     [$pesanan, $buku] = tmtKartu();
     tmtPalsukan(new RuntimeException('tidak boleh dipanggil'), kali: null);
 
@@ -136,18 +136,54 @@ it('jalur hook dan pembangunan tanpa izin ambil dari Midtrans tidak pernah meman
     expect($hasil->siapKirim())->toBeFalse()->and($hasil->alasan)->toBe(FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI);
 });
 
-it('admin menekan "Bangun ulang & kirim" saat Midtrans tidak menjawab: ditolak dengan pesan jelas, baris dan jejak audit tidak berubah', function () {
+it('hook webhook yang NYATA (PembayaranService) atas capture tanpa fraud_status tidak memanggil Midtrans: baris ditahan, bukan tertunda', function () {
+    FX::aktifkan();
+    tmtPalsukan(new RuntimeException('tidak boleh dipanggil'), kali: null);
+    $pesanan = F::pesanan('FULL', ['admin_fee' => 4440, 'nama' => 'Budi Santoso', 'email' => 'budi@example.com', 'no_hp' => '081234567890', 'instansi' => 'PT Maju Jaya']);
+    $transaksi = (array) FX::transaksi($pesanan, ['transaction_status' => 'capture', 'payment_type' => 'credit_card']);
+    unset($transaksi['fraud_status']);
+
+    $buku = F::layanan()->catatDariMidtrans($pesanan, (object) $transaksi)->fresh();
+    $baris = FmsOutbox::query()->where('pembayaran_pesanan_id', $buku->id)->sole();
+
+    expect($buku->nominal)->toBe(1500000)
+        ->and($baris->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN)
+        ->and($baris->alasan)->toBe(FmsPayloadHasil::FRAUD_STATUS_TIDAK_DIKETAHUI);
+});
+
+it('admin menekan "Bangun ulang & kirim" saat Midtrans tidak menjawab: ditolak dengan pesan jelas, baris dan Log Aktivitas tidak berubah', function () {
     [, , $baris] = tmtKartu();
     DB::table('fms_outbox')->where('id', $baris->id)->update([
         'status_sinkron' => FmsOutbox::FAILED_RETRYABLE, 'percobaan' => 1, 'alasan' => 'HTTP_503', 'pesan_terakhir' => 'FMS tidak tersedia', 'next_attempt_at' => now()->addMinutes(5),
     ]);
     $sebelum = FmsOutbox::query()->findOrFail($baris->id)->getAttributes();
     tmtPalsukan(new RuntimeException('timeout'));
+    $admin = F::superAdmin();
     $aktivitasSebelum = Activity::query()->count();
+    $this->travelTo(now()->addMinutes(3));
 
-    expect(fn () => app(FmsPenanganan::class)->bangunUlangDanKirim(FmsOutbox::query()->findOrFail($baris->id), F::superAdmin()))
+    expect(fn () => app(FmsPenanganan::class)->bangunUlangDanKirim(FmsOutbox::query()->findOrFail($baris->id), $admin))
         ->toThrow(FmsPenangananDitolak::class, 'Midtrans tidak menjawab');
 
     expect(FmsOutbox::query()->findOrFail($baris->id)->getAttributes())->toBe($sebelum)
         ->and(Activity::query()->count())->toBe($aktivitasSebelum);
+});
+
+it('HTTP: admin menekan Bangun ulang saat Midtrans tidak menjawab: kembali dengan pesan di kolom fms, tanpa pesan sukses, baris tidak berubah', function () {
+    [, , $baris] = tmtKartu();
+    DB::table('fms_outbox')->where('id', $baris->id)->update([
+        'status_sinkron' => FmsOutbox::FAILED_RETRYABLE, 'percobaan' => 1, 'alasan' => 'HTTP_503', 'pesan_terakhir' => 'FMS tidak tersedia', 'next_attempt_at' => now()->addMinutes(5),
+    ]);
+    $sebelum = FmsOutbox::query()->findOrFail($baris->id)->getAttributes();
+    tmtPalsukan(new RuntimeException('timeout'));
+    $admin = F::superAdmin();
+    $this->travelTo(now()->addMinutes(3));
+
+    $this->actingAs($admin)->post(route('admin.fms.bangun-ulang', $baris), ['kembali' => 'daftar'])
+        ->assertRedirect(route('admin.fms.index'))
+        ->assertSessionHasErrors(['fms'])
+        ->assertSessionMissing('success');
+
+    expect(session('errors')->first('fms'))->toBe('Midtrans tidak menjawab saat mengambil status transaksi, jadi pembayaran ini belum dapat dibangun ulang. Baris tidak diubah; coba lagi beberapa saat lagi.')
+        ->and(FmsOutbox::query()->findOrFail($baris->id)->getAttributes())->toBe($sebelum);
 });

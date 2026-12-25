@@ -473,6 +473,7 @@ it('bangun ulang atas capture tanpa fraud status saat Midtrans tidak menjawab (j
     [, , $baris] = fraudCatat(['transaction_status' => 'capture', 'payment_type' => 'credit_card'], ['fraud_status']);
     $sebelum = fraudSegar($baris)->getAttributes();
     fraudPalsukanMidtrans(new RuntimeException('jaringan putus'));
+    $this->travelTo(now()->addMinutes(3)); // sentuhan sekecil apa pun pada baris (updated_at) akan terlihat
 
     expect(fn () => app(FmsKirimUlang::class)->kirimUlang($baris, F::superAdmin(), bangunUlang: true))
         ->toThrow(FmsKirimUlangDitolak::class, 'Midtrans tidak menjawab');

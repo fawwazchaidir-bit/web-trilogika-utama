@@ -11,8 +11,8 @@ use Throwable;
 /**
  * Pencocokan celah buku pembayaran Midtrans terhadap outbox FMS (lihat FmsPencocokOutbox). Baris susulan TIDAK memicu
  * email otomatis. --dry-run hanya mendaftar kandidat; --sejak mempersempit jendela (tidak pernah lebih awal dari go-live).
- * Dijadwalkan per jam. Exit code 1 bila putaran dihentikan karena Midtrans tidak menjawab berturut-turut (lihat
- * FmsPencocokOutbox::BATAS_TERTUNDA_BERUNTUN).
+ * Dijadwalkan per jam. Exit code 1 (tanpa "terakhir berhasil") bila putaran dihentikan karena Midtrans tidak menjawab berturut-turut
+ * (FmsPencocokOutbox::BATAS_TERTUNDA_BERUNTUN) atau bila tidak satu pun pembayaran yang perlu ditanyakan ke Midtrans dijawab.
  */
 class FmsCocokkanOutbox extends Command
 {
@@ -50,6 +50,14 @@ class FmsCocokkanOutbox extends Command
             // Pencocokan tidak selesai karena Midtrans tidak menjawab; exit non-nol agar terlihat di log jadwal. Yang tertunda tidak
             // dibuat dan dicoba lagi pada putaran berikutnya.
             $this->warn('Pencocokan dihentikan: Midtrans tidak menjawab berturut-turut. Pembayaran yang tertunda dicoba lagi pada putaran berikutnya.');
+
+            return self::FAILURE;
+        }
+
+        if ($hasil['semuaTertunda']) {
+            // Kurang dari batas berturut-turut, tetapi TIDAK satu pun pembayaran yang perlu ditanyakan dijawab Midtrans: gangguan,
+            // bukan kebetulan. Exit non-nol (tanpa "terakhir berhasil"), sama seperti payments:sync-pending bila semua yang dicek gagal.
+            $this->warn('Midtrans tidak menjawab untuk semua pembayaran yang perlu ditanyakan. Dicoba lagi pada putaran berikutnya.');
 
             return self::FAILURE;
         }

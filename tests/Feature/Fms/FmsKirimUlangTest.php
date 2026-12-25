@@ -246,6 +246,8 @@ it('Midtrans tidak menjawab saat bangun ulang: ditolak dengan pesan "Midtrans ti
     $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) {
         $mock->shouldReceive('fetchStatus')->once()->andThrow(new RuntimeException('jaringan putus'));
     });
+    // Jam bergerak: sentuhan sekecil apa pun pada baris (termasuk updated_at) akan terlihat pada perbandingan di bawah.
+    $this->travelTo(now()->addMinutes(3));
 
     $galat = null;
     try {
@@ -262,6 +264,24 @@ it('Midtrans tidak menjawab saat bangun ulang: ditolak dengan pesan "Midtrans ti
         ->and(FmsOutboxPercobaan::query()->count())->toBe(0);
 });
 
+it('Midtrans tidak menjawab saat bangun ulang atas baris NEEDS_ADMIN BERPAYLOAD (ditolak FMS): baris persis seperti semula, payload beku tidak hilang', function () {
+    $baris = FX::outboxSiap('FULL', [], ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']);
+    FX::palsukan([FX::galat(409, 'CONFLICT', 'ACCOUNT_NOT_CONFIGURED')]);
+    ulangKirim();
+    $ditolak = ulangSegar($baris);
+    expect($ditolak->status_sinkron)->toBe(FmsOutbox::NEEDS_ADMIN)->and($ditolak->payload)->not->toBeNull();
+    $sebelum = $ditolak->getAttributes();
+    $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) {
+        $mock->shouldReceive('fetchStatus')->once()->andThrow(new RuntimeException('timeout'));
+    });
+    $this->travelTo(now()->addMinutes(3));
+
+    expect(fn () => ulangLayanan()->kirimUlang(ulangSegar($baris), F::superAdmin(), bangunUlang: true))
+        ->toThrow(FmsKirimUlangDitolak::class, 'Midtrans tidak menjawab');
+
+    expect(ulangSegar($baris)->getAttributes())->toBe($sebelum);
+});
+
 it('Midtrans tidak menjawab saat bangun ulang atas baris FAILED_RETRYABLE: tetap FAILED_RETRYABLE (tidak turun ke NEEDS_ADMIN), jadwal coba ulang dan kunci tidak berubah', function () {
     // Kartu capture: fraud_status hanya hidup di Midtrans, jadi bangun ulang memerlukan panggilan API.
     $baris = FX::outboxSiap('FULL', [], ['transaction_status' => 'capture', 'payment_type' => 'credit_card', 'fraud_status' => 'accept']);
@@ -274,6 +294,7 @@ it('Midtrans tidak menjawab saat bangun ulang atas baris FAILED_RETRYABLE: tetap
     $this->partialMock(MidtransPaymentService::class, function (MockInterface $mock) {
         $mock->shouldReceive('fetchStatus')->once()->andThrow(new RuntimeException('timeout'));
     });
+    $this->travelTo(now()->addMinutes(3));
 
     expect(fn () => ulangLayanan()->kirimUlang(ulangSegar($baris), F::superAdmin(), bangunUlang: true))
         ->toThrow(FmsKirimUlangDitolak::class, 'Midtrans tidak menjawab');
