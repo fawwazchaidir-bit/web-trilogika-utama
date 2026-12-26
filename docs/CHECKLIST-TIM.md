@@ -135,7 +135,7 @@ php artisan view:cache
 
 ## D. Dashboard & layanan eksternal
 
-- [ ] **Midtrans Production** → *Settings → Payment → Notification URL*: `https://<domain>/api/payments/midtrans/notification`. Klik *Test notification URL*: respons benar `200` dengan `"Order not found, ignored"`.
+- [ ] **Midtrans Production** → *Settings → Payment → Notification URL*: `https://<domain>/api/payments/midtrans/notification`. Klik *Test notification URL*: respons benar `200` dengan `"Order not found, ignored"`. Di Production kolom ini dipakai **bersama LMS** (dua alamat dipisah koma): **jangan menimpa**, tambahkan alamat website tanpa menghapus alamat LMS; notifikasi berkode `TRX-`/`BDL-` dijawab `200` `"ignored: not a web order"`, serta cara memeriksa pesanan menunggu dan riwayat notifikasi: `docs/NOTIFIKASI-MIDTRANS-BERSAMA-LMS.md`.
 - [ ] **Google Cloud Console** → OAuth client → *Authorized redirect URIs* berisi persis `https://<domain>/auth/google/callback`.
 - [ ] **Aplikasi LMS** sudah di-deploy dengan pengirim HMAC dan secret yang sama (A1).
 - [ ] *(Opsional, disarankan audit W2)* **Cloudflare Turnstile** di form pendaftaran publik sebagai lapisan anti-bot tambahan.

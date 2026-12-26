@@ -152,7 +152,7 @@ Satu putaran `payments:sync-pending` dibatasi supaya banyak panggilan Midtrans y
 
 | Fungsi | URL |
 |---|---|
-| Notifikasi Midtrans (isi di dashboard Midtrans, *Payment Notification URL*) | `POST https://<domain>/api/payments/midtrans/notification` |
+| Notifikasi Midtrans (isi di dashboard Midtrans, *Payment Notification URL*; di Production dipakai bersama LMS dan berisi dua alamat dipisah koma: tambahkan tanpa menimpa alamat LMS, lihat `docs/NOTIFIKASI-MIDTRANS-BERSAMA-LMS.md`) | `POST https://<domain>/api/payments/midtrans/notification` |
 | Webhook LMS ke web utama (HMAC-SHA256) | `POST https://<domain>/api/webhooks/lms/course-update` |
 | Validasi sertifikat (tercetak di QR) | `GET https://<domain>/sertifikat/validasi/{uuid}` |
 
