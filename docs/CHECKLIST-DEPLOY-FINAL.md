@@ -115,7 +115,8 @@ Wajib terisi:
 
 - [ ] `APP_ENV=production`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`
 - [ ] `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `MIDTRANS_IS_PRODUCTION=true` (kosong = aplikasi menolak jalan)
-- [ ] `PESERTA_API_KEY`, `LMS_WEBHOOK_SECRET` (kosong = endpoint terkait menjawab 401)
+- [ ] `PESERTA_API_KEY` (kunci LMS), `LMS_WEBHOOK_SECRET` (kosong = endpoint terkait menjawab 401)
+- [ ] `APL_API_KEY`: kosong = kiriman LSP 401; isi hanya saat menyalakan integrasi LSP (`docs/DEPLOY.md` repo LSP)
 - [ ] `CACHE_DRIVER` bukan `array`
 - [ ] `TRUSTED_PROXIES` kosong, kecuali situs berada di belakang Cloudflare/proxy
 
@@ -182,7 +183,7 @@ php artisan up
 - [ ] Query 1e sekarang menghasilkan **0**.
 - [ ] `SHOW CREATE TABLE e_sertifs;` dan `SHOW CREATE TABLE sertifikat_kompetensis;` menampilkan `ON DELETE RESTRICT` untuk `program_id` dan `schema_id`.
 - [ ] Query 1a dan 1b hasilnya sesuai yang sudah dibereskan (tidak ada program Rp0 di luar daftar resmi, tidak ada DP > harga).
-- [ ] `storage/logs/laravel.log` tidak memuat error baru. Warning *belum dikonfigurasi* berarti `PESERTA_API_KEY` atau `LMS_WEBHOOK_SECRET` masih kosong.
+- [ ] `storage/logs/laravel.log` tidak memuat error baru. Warning *belum dikonfigurasi* menyebut nama variabel yang masih kosong (`APL_API_KEY`, `PESERTA_API_KEY`, atau `LMS_WEBHOOK_SECRET`). Warning `APL_API_KEY` kosong wajar selama integrasi LSP belum dinyalakan; warning hanya muncul saat ada permintaan ke endpoint terkait.
 
 ---
 
@@ -301,7 +302,7 @@ Dampak yang perlu diketahui tim:
 
 - Nama file log berubah menjadi `storage/logs/laravel-YYYY-MM-DD.log`. Dokumen lama (`docs/CHECKLIST-TIM.md`, `docs/CHECKLIST-DEPLOY-PR-3-25.md`, `docs/LMS-WEBHOOK-HMAC.md`) yang menyebut `storage/logs/laravel.log` kini berarti file harian itu.
 - Dengan `LOG_LEVEL=warning`, baris level `info` seperti *Midtrans notification diproses* dan *LMS Enrollment Success* **tidak lagi tercatat**. Untuk memverifikasi satu transaksi riil, cukup lihat status pesanan (`paid_*`) dan riwayat pembayarannya (kolom `payment_synced_at` hanya penanda percobaan sinkron terakhir, termasuk yang gagal). Bila perlu menelusuri sementara, set `LOG_LEVEL=info`, `php artisan config:clear`, lalu kembalikan ke `warning` setelah selesai.
-- Peringatan konfigurasi (mis. *PESERTA_API_KEY belum dikonfigurasi*, *LMS_WEBHOOK_SECRET belum dikonfigurasi*) dan error tetap tercatat karena levelnya warning ke atas.
+- Peringatan konfigurasi (mis. *API key server-to-server belum dikonfigurasi (APL_API_KEY kosong)*, *(PESERTA_API_KEY kosong)*, atau *LMS_WEBHOOK_SECRET belum dikonfigurasi*; peringatan `APL_API_KEY` kosong wajar selama integrasi LSP belum dinyalakan) dan error tetap tercatat karena levelnya warning ke atas.
 - Retensi 14 hari diatur di `config/logging.php` (`channels.daily.days`).
 
 ---
