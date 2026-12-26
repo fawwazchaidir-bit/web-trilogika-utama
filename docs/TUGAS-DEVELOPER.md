@@ -189,12 +189,15 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 **`.env` production wajib berisi** (hanya `MIDTRANS_SERVER_KEY` yang membuat aplikasi menolak boot jika kosong; sisanya kosong = endpoint terkait 401 + warning log):
 ```dotenv
 MIDTRANS_SERVER_KEY=...
-PESERTA_API_KEY=...        # baru, hasil rotasi. Update juga di aplikasi APL & LMS (header X-API-Key)
+PESERTA_API_KEY=...        # baru, hasil rotasi. Update juga di LMS (header X-API-Key)
+APL_API_KEY=               # kosongkan sampai integrasi LSP dinyalakan, lalu isi kunci baru yang sama dengan .env LSP (ikuti docs/DEPLOY.md repo LSP)
 LMS_WEBHOOK_SECRET=...     # baru, sama dengan WEB_UTAMA_WEBHOOK_SECRET di LMS
 LMS_API_URL=https://<lms>/api/v1
 LMS_API_KEY=...            # hasil rotasi
 ```
-> Isi `.env` **sebelum** `composer install` / `php artisan ...` di production. Jika `MIDTRANS_SERVER_KEY` kosong, semua perintah artisan dan website error `Config midtrans.server_key wajib diisi` (disengaja: pembayaran tidak boleh jalan setengah). `PESERTA_API_KEY` / `LMS_WEBHOOK_SECRET` kosong **tidak** mematikan website; request ke endpoint APL/LMS ditolak 401 dan `laravel.log` memuat warning *belum dikonfigurasi*.
+Sejak integrasi LSP (Paket 8, 10 Des 2026), kiriman LSP memakai `APL_API_KEY` (lihat [`KONTRAK-APL-WEB-UTAMA.md`](./KONTRAK-APL-WEB-UTAMA.md)); `PESERTA_API_KEY` hanya untuk LMS.
+
+> Isi `.env` **sebelum** `composer install` / `php artisan ...` di production. Jika `MIDTRANS_SERVER_KEY` kosong, semua perintah artisan dan website error `Config midtrans.server_key wajib diisi` (disengaja: pembayaran tidak boleh jalan setengah). `APL_API_KEY` / `PESERTA_API_KEY` / `LMS_WEBHOOK_SECRET` kosong **tidak** mematikan website: `APL_API_KEY` kosong membuat `/api/peserta/*` (kiriman LSP) menjawab 401, `PESERTA_API_KEY` kosong membuat endpoint LMS berkunci menjawab 401, `LMS_WEBHOOK_SECRET` kosong membuat webhook LMS ditolak, dan `laravel.log` memuat warning *belum dikonfigurasi* yang menyebut nama variabelnya.
 
 ### TUGAS 1.1 — C3: IDOR pada form APL-01 (`PATCH /form-app/{userData}`)
 - **Prioritas:** 🔴 Critical · **Estimasi:** 2–3 jam
