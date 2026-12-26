@@ -15,6 +15,41 @@ cd ~/public_html && php artisan down && git pull --ff-only && composer install -
 
 ---
 
+## 26 Des 2026 (siang) · `2d76015` · PR #75
+
+**Isi:** webhook Midtrans menjawab 200 `ignored: not a web order` untuk kode pesanan LMS (`TRX-`/`BDL-`) setelah tanda tangan sah, tanpa kueri dan tanpa API; tanda tangan salah tetap 403. Runbook `docs/NOTIFIKASI-MIDTRANS-BERSAMA-LMS.md`. Tanpa migrasi.
+
+**Langkah:** deploy standar dari `275290f` ke `2d76015` (fast-forward). `migrate`: "Nothing to migrate". `DEPLOY_SELESAI`.
+
+**Verifikasi dari luar:** beranda dan `/programs` 200; `POST /api/payments/midtrans/notification` tanpa isi dijawab 403 (tanda tangan tidak sah), sesuai rencana.
+
+**Tindak lanjut:** sama dengan entri insiden di bawah (uji transaksi nyata di web utama dan LMS, Tandai batal 155 pesanan, cek command harian `app:cek-jadwal`).
+
+---
+
+## 26 Des 2026 (pagi) · Insiden: notifikasi Midtrans tidak sampai · tanpa perubahan kode
+
+**Gejala:** transaksi tertunda di web utama dan LMS; ada pembayaran yang lunas di Midtrans tetapi tetap "menunggu" di sistem.
+
+**Penyebab:** web utama menerima notifikasi di `POST /api/payments/midtrans/notification` dan **tidak** mengirim override/append notification URL per transaksi (`RequestSnapToken` tidak memakai `Config::$overrideNotifUrl`/`$appendNotifUrl`), jadi sepenuhnya bergantung pada isian Notification URL di dashboard Midtrans, yang belum menunjuk ke alamat itu. Cron `payments:sync-pending` (aktif sejak 24 Des) hanya menjangkau pesanan 72 jam terakhir.
+
+**Kondisi sebelum perbaikan** (pesanan `process_full`/`process_dp` ber-`order_id`, bukan gratis/manual): ≤72 jam 0; 3–30 hari 1; 30–90 hari 19; >90 hari 179 (nilai tagihan, bukan uang diterima).
+
+**Perbaikan:**
+1. Backup: `~/backup-db-pra-sapu-2026-12-26-0814.sql` (4,1 MB).
+2. Sapu manual `php artisan payments:sync-pending --hours=26280 --limit=200` (satu putaran): **199 dicek → `paid` 2, `canceled` 42, `not_found` 155.**
+3. Dua pesanan yang ternyata lunas (id 1011, webinar Mei 2026, Rp 99.000; id 1236, Demi Chef Juli 2026, Rp 2.000.000) kini tercatat lunas dengan tanggal bayar sebenarnya (omzet Mei dan Juli bertambah). Kedua peserta sudah ditangani manual oleh tim.
+4. Dashboard Midtrans: Notification URL diisi `https://trilogikaedutama.id/api/payments/midtrans/notification,https://lms.trilogikaedutama.id/api/midtrans/callback` (diubah pemilik).
+
+**Catatan:** web utama menjawab 200 "Order not found, ignored" untuk notifikasi pesanan milik aplikasi lain, jadi notifikasi LMS yang masuk ke web utama tidak mengubah data dan tidak memicu retry. Dukungan dua alamat dipisah koma pada isian **dashboard** belum terverifikasi (yang resmi mendukung banyak alamat adalah header per transaksi `X-Append-Notification`/`X-Override-Notification`).
+
+**Tindak lanjut:**
+- [ ] Uji satu transaksi nyata di web utama dan satu di LMS: status harus lunas dalam hitungan detik. Bila tidak, dashboard diisi satu alamat (web utama) dan LMS mengirim `X-Override-Notification` per transaksi.
+- [ ] Tim LMS memastikan `/api/midtrans/callback` menjawab 200 untuk pesanan yang bukan miliknya, dan menjalankan sapu yang setara di LMS.
+- [ ] Super-admin menekan "Tandai batal" di dashboard untuk 155 pesanan `not_found` (dicek ke Midtrans dulu, data tidak dihapus).
+
+---
+
 ## 26 Des 2026 (sekitar 07:50 WIB) · `275290f` · PR #67, #70, #71, #72, #73
 
 **Isi (semua tanpa migrasi; fitur FMS tetap mati):**
