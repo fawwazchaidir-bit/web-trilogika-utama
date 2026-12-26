@@ -11,6 +11,27 @@ cd ~/public_html && php artisan down && git pull --ff-only && composer install -
 - `--no-scripts` + `php artisan package:discover` wajib: `proc_open` dimatikan untuk PHP CLI di hosting ini, sehingga skrip Composer gagal.
 - Selalu backup database sebelum deploy yang memuat migrasi.
 - Bila `git pull --ff-only` gagal: ada file yang diedit langsung di server. Jangan dipaksa; cek dulu dengan `git status`.
+- `php artisan cache:clear` juga menghapus catatan "Terakhir berhasil" milik `app:cek-jadwal` (kunci cache `jadwal:terakhir:*`). Sesudah deploy, semua command tampil "belum pernah" sampai berjalan lagi; ini bukan tanda cron mati. Untuk memeriksa command harian (02:10–02:40 WIB), jalankan `app:cek-jadwal` pada hari yang sama sebelum deploy berikutnya.
+
+---
+
+## 26 Des 2026 (sekitar 07:50 WIB) · `275290f` · PR #67, #70, #71, #72, #73
+
+**Isi (semua tanpa migrasi; fitur FMS tetap mati):**
+- #70: batas waktu curl `fetchStatus` Midtrans 5 detik koneksi / 10 detik total.
+- #67: kontrak FMS v1.2 (`fraudStatus`, katalog 18 alasan), K6 (`capture` dengan fraud `challenge`/`deny` ditahan, `FRAUD_BELUM_ACCEPT`), pencatatan keputusan CEO 24 Des (K2–K6).
+- #71: `payments:sync-pending` dibatasi per putaran (anggaran 240 detik, berhenti setelah 5 gagal beruntun atau semua gagal dengan exit code 1, pesanan gagal digeser ke belakang antrean).
+- #72: galat Midtrans sementara di jalur FMS (pencocok dan "Bangun ulang") ditunda, tidak lagi disimpulkan "tidak ada id transaksi".
+- #73: dokumentasi kontrak APL dengan LSP (`docs/KONTRAK-APL-WEB-UTAMA.md`) dan komentar di `routes/api.php` (tanpa perubahan route). Di-merge langsung oleh pemilik; isinya diperiksa setelah deploy: hanya dokumen dan komentar.
+
+**Langkah:** deploy standar dari `6bf53d9` ke `275290f` (fast-forward). `migrate`: "Nothing to migrate".
+
+**Verifikasi:**
+- `DEPLOY_SELESAI`, aplikasi live kembali.
+- `php artisan app:cek-jadwal` tepat sesudah deploy: semua "belum pernah" (catatan terhapus `cache:clear`, lihat catatan di atas). Dicek ulang beberapa menit kemudian: `payments:sync-pending` berhasil **08:00:03 WIB**, mode `in-process`, tanpa peringatan.
+
+**Tindak lanjut:**
+- [ ] Jalankan `php artisan app:cek-jadwal` besok siang (sebelum deploy apa pun): `audit:prune-auth`, `activitylog:clean`, `auth:clear-resets`, dan `fms:prune` harus tercatat berhasil sekitar 02:10–02:40 WIB. Belum pernah terverifikasi karena kedua deploy terakhir menghapus catatannya.
 
 ---
 
