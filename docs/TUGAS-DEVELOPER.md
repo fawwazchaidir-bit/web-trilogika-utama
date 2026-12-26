@@ -140,7 +140,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
      (Path PHP bisa berbeda; cek dengan `which php` di Terminal cPanel. Gunakan versi PHP yang sama dengan website.)
   5. Dashboard Midtrans **Production** → *Settings → Payment → Notification URL*:
      `https://<domain>/api/payments/midtrans/notification`
-     Klik **Test notification URL**; respons yang benar `200` dengan `"Order not found, ignored"` (order tes tidak ada di database).
+     Klik **Test notification URL**; respons yang benar `200` dengan `"Order not found, ignored"` (order tes tidak ada di database). Di Production kolom ini kini berisi dua alamat (website utama dan LMS, dipisah koma): jangan menimpa; lihat `docs/NOTIFIKASI-MIDTRANS-BERSAMA-LMS.md`.
   6. Jalankan sekali manual untuk menyapu pesanan pending yang tertinggal:
      ```bash
      php artisan payments:sync-pending --hours=168
