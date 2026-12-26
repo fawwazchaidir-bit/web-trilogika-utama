@@ -1,5 +1,7 @@
 # Checklist Deploy Produksi — Gabungan PR #3–#25
 
+> **Digantikan `docs/CHECKLIST-DEPLOY-FINAL.md`.** Sebutan `PESERTA_API_KEY` untuk APL di dokumen ini sudah tidak berlaku; kiriman LSP memakai `APL_API_KEY`.
+
 Dasar: `main` commit `0a2d12f` = semua PR #3–#25 (kecuali #23 yang ditutup) **ditambah #26 (BL-1a) dan #27 (BL-1b), keduanya sudah ter-merge**. Test di `main`: 1.017 lolos, 0 gagal.
 Dokumen ini hanya memuat **yang baru** dari batch ini. Langkah dasar deploy (Midtrans, cron, `.env` lengkap) ada di `README.md` bagian *Deploy ke cPanel* dan `docs/CHECKLIST-TIM.md`.
 
