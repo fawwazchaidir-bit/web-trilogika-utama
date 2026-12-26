@@ -15,6 +15,28 @@ cd ~/public_html && php artisan down && git pull --ff-only && composer install -
 
 ---
 
+## 26 Des 2026 (siang, sekitar 12:20 WIB) · Verifikasi sesudah deploy PR #75: cek jadwal dan sapuan ulang · tanpa perubahan kode
+
+**Cek jadwal:** `php artisan app:cek-jadwal --periksa` kode keluar 0. `payments:sync-pending` terakhir berhasil 12:10:03 WIB (9 menit sebelum pengecekan). Perintah harian (02:10 sampai 02:40 WIB) tampil "belum pernah" karena `cache:clear` saat deploy (lihat catatan di atas), bukan tanda cron mati; FMS "tidak" lolos filter karena mati (`fms:prune` tetap "ya"). Periksa perintah harian lagi sesudah 02:45 WIB pada 27 Des.
+
+**Sapuan ulang sesudah deploy** (hanya mengisi `payment_synced_at`; tidak mengubah status pesanan):
+
+| Perintah | Hasil | Kode keluar |
+|---|---|---|
+| `payments:sync-pending --hours=2160 --limit=200` | Dicek 14: `not_found` 14 | 0 |
+| `payments:sync-pending --hours=8760 --limit=200` | Dicek 75: `not_found` 75 | 0 |
+
+Keduanya lengkap: jauh di bawah `--limit`, tanpa pesan anggaran habis atau dihentikan. Tidak ada `paid`, `pending`, `needs_review`, `amount_mismatch`, atau `error`, jadi **tidak ada pesanan menunggu dalam 1 tahun terakhir yang sudah lunas di Midtrans**. Ini sejalan dengan sapuan pagi (dua pesanan lunas sudah ditangani); jawaban `paid` dan `canceled` dari Midtrans pada sapuan pagi juga menunjukkan server key produksi yang terpasang. Seleksinya sama dengan A-0.3: pesanan gratis, manual, terhapus-lunak, atau yang sudah punya baris pembayaran Midtrans tidak dicek. Sapuan ini tidak mencakup pesanan yang lebih tua dari 1 tahun (sapuan pagi memakai 26280 jam).
+
+**Belum diverifikasi** (hanya bisa dilakukan pemilik atau operator):
+- [ ] `SELECT COUNT(*) FROM pesan_programs WHERE order_id LIKE 'TRX-%' OR order_id LIKE 'BDL-%';` harus 0.
+- [ ] *View notification history* di dashboard Midtrans: pesanan LMS yang dibayar sesudah deploy punya entri alamat website utama 200 `ignored: not a web order`; pesanan website punya entri 200 `OK` (`result` `paid` atau `already_paid`). Ini sekaligus menjawab apakah isian dashboard berisi dua alamat dipisah koma memang mengirim ke kedua alamat (lihat catatan "belum terverifikasi" di entri pagi).
+- [ ] `grep -h "signature tidak valid" ~/public_html/storage/logs/laravel-*.log | tail -5` sebaiknya kosong atau sangat sedikit.
+
+Tindak lanjut lain (uji transaksi nyata, tim LMS, Tandai batal pesanan `not_found`) tetap di entri pagi.
+
+---
+
 ## 26 Des 2026 (siang) · `2d76015` · PR #75
 
 **Isi:** webhook Midtrans menjawab 200 `ignored: not a web order` untuk kode pesanan LMS (`TRX-`/`BDL-`) setelah tanda tangan sah, tanpa kueri dan tanpa API; tanda tangan salah tetap 403. Runbook `docs/NOTIFIKASI-MIDTRANS-BERSAMA-LMS.md`. Tanpa migrasi.

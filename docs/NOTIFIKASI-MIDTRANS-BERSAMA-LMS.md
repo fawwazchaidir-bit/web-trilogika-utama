@@ -14,6 +14,8 @@ Akibatnya setiap notifikasi pembayaran LMS juga dikirim ke website utama (dan se
 
 **Jangan menimpa kolom itu.** Di Production kolom *Payment notification URL* berisi dua alamat dipisah koma; menambah atau mengubah alamat website berarti mengedit bagiannya saja tanpa menghapus alamat LMS (atau sebaliknya).
 
+**Belum terverifikasi:** dukungan beberapa alamat dipisah koma pada isian dashboard belum dipastikan (menurut catatan di `docs/LOG-DEPLOY-PRODUKSI.md`, entri 26 Des 2026 pagi, cara resmi untuk banyak alamat adalah header per transaksi `X-Append-Notification` atau `X-Override-Notification`). Hasil *View notification history* (bagian 6) sekaligus verifikasinya: bila alamat website tidak muncul di riwayat sebuah transaksi, dashboard tidak mengirim ke alamat itu dan langkah di log deploy (satu alamat di dashboard plus header dari LMS) yang berlaku. Riwayat sapuan pesanan menunggu di produksi (26 Des 2026) ada di log yang sama.
+
 Sebelum ini kolom notifikasi di dashboard kosong, jadi website utama **tidak pernah menerima notifikasi otomatis**: status lunas hanya datang dari (a) panggilan browser peserta setelah popup Midtrans selesai (`CheckoutController::success`), (b) admin yang membuka detail pesanan yang masih menunggu (`PesanProgramController`), dan (c) cron `payments:sync-pending` tiap 10 menit. Cron web utama baru terpasang pada **24 Des 2026** (lihat `docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md`, A-0.3), jadi sebelum itu jalur (c) tidak ada sama sekali. Bagian 4 memeriksa apakah ada pesanan yang tertinggal karena itu.
 
 ## 2. Perilaku endpoint `POST /api/payments/midtrans/notification`
