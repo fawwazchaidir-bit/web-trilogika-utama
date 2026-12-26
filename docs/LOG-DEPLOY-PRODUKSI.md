@@ -15,6 +15,18 @@ cd ~/public_html && php artisan down && git pull --ff-only && composer install -
 
 ---
 
+## 26 Des 2026 (siang) · `2d76015` · PR #75
+
+**Isi:** webhook Midtrans menjawab 200 `ignored: not a web order` untuk kode pesanan LMS (`TRX-`/`BDL-`) setelah tanda tangan sah, tanpa kueri dan tanpa API; tanda tangan salah tetap 403. Runbook `docs/NOTIFIKASI-MIDTRANS-BERSAMA-LMS.md`. Tanpa migrasi.
+
+**Langkah:** deploy standar dari `275290f` ke `2d76015` (fast-forward). `migrate`: "Nothing to migrate". `DEPLOY_SELESAI`.
+
+**Verifikasi dari luar:** beranda dan `/programs` 200; `POST /api/payments/midtrans/notification` tanpa isi dijawab 403 (tanda tangan tidak sah), sesuai rencana.
+
+**Tindak lanjut:** sama dengan entri insiden di bawah (uji transaksi nyata di web utama dan LMS, Tandai batal 155 pesanan, cek command harian `app:cek-jadwal`).
+
+---
+
 ## 26 Des 2026 (pagi) · Insiden: notifikasi Midtrans tidak sampai · tanpa perubahan kode
 
 **Gejala:** transaksi tertunda di web utama dan LMS; ada pembayaran yang lunas di Midtrans tetapi tetap "menunggu" di sistem.
