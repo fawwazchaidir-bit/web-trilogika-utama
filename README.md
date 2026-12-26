@@ -78,7 +78,8 @@ Tanpa `--all`, hanya 3 akun bawaan seeder yang diperiksa. Dengan `--all`, setiap
 | `MIDTRANS_CLIENT_KEY`, `MIDTRANS_IS_PRODUCTION=true` | Ya | Popup pembayaran gagal / masih mode sandbox |
 | `PAYMENT_QRIS_MDR`, `PAYMENT_VAT_RATE` | Bila kontrak berbeda | Memakai default 0,7% dan PPN 11%; biaya layanan QRIS jadi salah bila kontrak Midtrans berbeda (rugi atau menagih berlebih). Jalankan `php artisan config:cache` setelah mengubah |
 | `SESSION_SECURE_COOKIE=true` | Ya | Cookie session bisa dikirim lewat HTTP biasa |
-| `PESERTA_API_KEY` | Ya | Endpoint `/api/peserta/*` dan `/api/lms/*` menjawab 401; website lain tetap jalan |
+| `PESERTA_API_KEY` | Ya | Endpoint LMS yang berkunci (`POST /api/lms/certificates` dan `GET /api/lms/certificates/by-email`) menjawab 401; validasi sertifikat publik dan website lain tetap jalan |
+| `APL_API_KEY` | Bila aplikasi LSP mengirim peserta | Endpoint `/api/peserta/*` (kiriman dari aplikasi LSP) menjawab 401. Nilainya harus sama dengan `APL_API_KEY` di `.env` LSP dan sebaiknya berbeda dari kunci LMS (aplikasi tidak memeriksanya; kunci yang sama membuat bocornya satu kunci membuka kedua kelompok endpoint); lihat [`docs/KONTRAK-APL-WEB-UTAMA.md`](docs/KONTRAK-APL-WEB-UTAMA.md) |
 | `LMS_WEBHOOK_SECRET` | Ya | Webhook LMS ditolak 401; sinkron kursus berhenti |
 | `LMS_API_URL`, `LMS_API_KEY` | Bila LMS dipakai | Pemanggilan API LMS gagal |
 | `TRUSTED_PROXIES` | Bila di belakang proxy | Rate limit salah menghitung pengunjung (lihat `docs/TUGAS-DEVELOPER.md`) |
@@ -157,6 +158,10 @@ Satu putaran `payments:sync-pending` dibatasi supaya banyak panggilan Midtrans y
 
 URL di atas sudah terdaftar di sistem lain; **jangan diubah**.
 
+### Susunan hosting
+
+Aplikasi LSP (`lsp.trilogikaedutama.id`) berjalan di folder `public_html/lsp.trilogikaedutama.id` di dalam akun hosting web utama ini, dan `.htaccess` web utama mengecualikan folder itu dari aturan pengalihan ke `public/`. Folder LMS (`lms.trilogikaedutama.id`) juga ada di sana ([`docs/LOG-DEPLOY-PRODUKSI.md`](docs/LOG-DEPLOY-PRODUKSI.md)). Akibatnya, celah di salah satu dari ketiga aplikasi itu (web utama, LSP, LMS) berpotensi berdampak ke yang lain, dan isolasi hosting belum diputuskan pemilik (keterangan per 25 Desember 2026). `.htaccess` web utama hanya mengecualikan folder LSP, bukan LMS. Jangan menghapus atau menukar kedua folder itu saat deploy web utama.
+
 ## Menjalankan test
 
 ```bash
@@ -173,6 +178,7 @@ CI (GitHub Actions, `.github/workflows/tests.yml`) menjalankan seluruh test dan 
 | [`docs/TUGAS-DEVELOPER.md`](docs/TUGAS-DEVELOPER.md) | Rencana tugas per fase beserta status, aturan kerja, dan checklist deploy |
 | [`docs/CHECKLIST-TIM.md`](docs/CHECKLIST-TIM.md) | Langkah deploy dan uji manual untuk tim |
 | [`docs/LMS-WEBHOOK-HMAC.md`](docs/LMS-WEBHOOK-HMAC.md) | Kontrak webhook LMS dan contoh kode pengirim |
+| [`docs/KONTRAK-APL-WEB-UTAMA.md`](docs/KONTRAK-APL-WEB-UTAMA.md) | Kontrak kiriman data peserta dari aplikasi LSP ke web utama (field, aturan penerimaan, kode jawaban, rotasi kunci); isinya sama dengan salinan di repo LSP |
 | [`docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md`](docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md) | Integrasi FMS (pembayaran Midtrans menjadi invoice otomatis; kontrak FMS v1.2): prinsip desain, keputusan D1 sampai D15, keputusan CEO resmi #104 sampai #117 dan prasyarat go-live sisi web, database, backend, tampilan, tes wajib, di luar cakupan (fase 2 dan 3 belum dibangun) |
 | [`docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md`](docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md) | Integrasi FMS (invoice otomatis; kontrak FMS v1.2): prasyarat go-live (#104 sampai #117), bukti webhook server Midtrans, teks email peserta (disetujui 22 Des 2026), UI admin, hak akses, keputusan D1 sampai D15, pertanyaan hosting |
 | [`docs/meta-pixel-guide.md`](docs/meta-pixel-guide.md), [`docs/meta-pixel-quickref.md`](docs/meta-pixel-quickref.md) | Panduan Meta Pixel |

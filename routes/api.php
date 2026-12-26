@@ -22,13 +22,13 @@ Route::middleware(['noindex', 'auth:sanctum'])->get('/user', function (Request $
 
 // Data APL peserta dari aplikasi LSP (kunci APL_API_KEY)
 Route::prefix('peserta')->middleware(ValidateApiKey::class.':apl')->group(function () {
-    // Receive peserta data from APL when status changes to "diterima"
+    // Menerima data peserta dari LSP saat status pendaftaran menjadi "diterima" atau admin LSP menekan "Kirim ulang"
     Route::post('/from-apl', [PesertaController::class, 'storeFromApl']);
     
-    // Check if peserta exists by email
+    // Cek apakah peserta sudah ada berdasarkan email
     Route::get('/check-email', [PesertaController::class, 'checkByEmail']);
     
-    // Check if peserta exists by NIK
+    // Cek apakah peserta sudah ada berdasarkan NIK
     Route::get('/check-nik', [PesertaController::class, 'checkByNik']);
 });
 

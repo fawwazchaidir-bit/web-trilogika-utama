@@ -393,10 +393,12 @@ Dikerjakan 6 kelompok paralel, tiap kelompok direview 2 reviewer independen (reg
 - Socialite pre-hijacking (lihat 2.8).
 - `daftarSertifikasi`: input array → 500.
 
+**Bug lama yang ditemukan, sudah diperbaiki (diperiksa ke kode `main` pada 25 Des 2026):**
+- `PesanProgramController@updateStatus` tidak ada padahal dipanggil JS: route `pesan-program/update-status` dan handler `.updateStatusBtn` di `pesan_program/index` dan `webinar_index` dihapus bersama karena kode mati (commit `d790a38`). Status pesanan diubah lewat form edit (`PesanProgramController::update`).
+- `/admin/getDataSertifikasi`: typo nama method diperbaiki di `d790a38`, lalu route yang tidak dipakai (`data-sertifikasi.data`) dihapus di `5cbbe06` dan methodnya di `d022d2a`. `tests/Feature/Admin/TombolEditDraftSertifikatDanKodeMatiTest.php` memastikan method itu tidak ada.
+- `FbAdsController::update`: `$fileName` sudah diberi nilai awal `$fbAd->image` sebelum pemeriksaan gambar baru, jadi tidak lagi tak terdefinisi (`app/Http/Controllers/FbAdsController.php`, awal method `update`). Baris itu sudah ada sejak commit awal repo ini, jadi laporan lama tidak terbukti di `main`. Diperiksa dengan membaca kode; tidak ada test untuk mengubah iklan tanpa gambar baru. Pola `file_exists` lalu `unlink` untuk gambar lama masih ada di method itu dan tidak seaman `destroy()` (yang memakai `basename()` dan `is_file()`); berisiko hanya bila kolom `image` berisi string kosong. Kolomnya wajib saat tambah, tetapi data dari seeder atau impor belum diperiksa.
+
 **Bug lama yang ditemukan, belum diperbaiki (butuh keputusan, tidak ditebak):**
-- `routes/web.php`: `PesanProgramController@updateStatus` **tidak ada** padahal dipanggil JS di halaman `pesan_program/index` & `webinar_index` (ubah status inline).
-- `routes/web.php`: `/admin/getDataSertifikasi` menunjuk ke `getDataSertifikasi` (yang ada `getDataSertifikasis`).
-- `FbAdsController::update`: `$fileName` tidak terdefinisi saat tidak ada gambar baru; pola `file_exists` yang sama dengan bug artikel.
 - `GET /sertifikat/validasi/{uuid}` tidak memfilter `published` (risiko kecil: UUID acak).
 - Registrasi lokal tidak memverifikasi email (akar masalah pre-hijacking).
 
