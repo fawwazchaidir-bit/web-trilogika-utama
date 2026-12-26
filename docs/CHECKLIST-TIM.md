@@ -6,7 +6,7 @@
 
 Urutan di bawah = urutan kerja saat deploy. Centang sambil jalan.
 
-> ⚠️ **Aplikasi sengaja berhenti di production jika `MIDTRANS_SERVER_KEY` kosong** (tanpa itu pembayaran tidak bisa jalan sama sekali). `PESERTA_API_KEY` dan `LMS_WEBHOOK_SECRET` yang kosong **tidak** mematikan website: endpoint APL/LMS-nya saja yang menjawab 401, dan `storage/logs/laravel.log` mencatat warning *belum dikonfigurasi*. Isi `.env` **sebelum** menjalankan `composer install` atau `php artisan ...` apa pun.
+> ⚠️ **Aplikasi sengaja berhenti di production jika `MIDTRANS_SERVER_KEY` kosong** (tanpa itu pembayaran tidak bisa jalan sama sekali). `APL_API_KEY`, `PESERTA_API_KEY`, dan `LMS_WEBHOOK_SECRET` yang kosong **tidak** mematikan website. `APL_API_KEY` kosong membuat `/api/peserta/*` (kiriman dari aplikasi LSP) menjawab 401; `PESERTA_API_KEY` kosong membuat endpoint LMS berkunci menjawab 401; `LMS_WEBHOOK_SECRET` kosong membuat webhook LMS ditolak. Masing-masing dicatat di `storage/logs/laravel.log` sebagai warning *belum dikonfigurasi* yang menyebut nama variabelnya. Isi `.env` **sebelum** menjalankan `composer install` atau `php artisan ...` apa pun.
 
 ---
 
@@ -42,7 +42,8 @@ php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"   # jalankan 1x per secret
 MIDTRANS_SERVER_KEY=Mid-server-xxxx
 
 # --- Wajib diisi untuk integrasi (kosong = endpoint terkait 401 + warning di log, website tetap hidup) ---
-PESERTA_API_KEY=<secret baru>          # sama di aplikasi APL & LMS (header X-API-Key)
+PESERTA_API_KEY=<secret baru>          # sama dengan di LMS (header X-API-Key); bukan untuk LSP
+APL_API_KEY=                           # kosongkan sampai integrasi LSP dinyalakan, lalu isi kunci baru yang sama dengan .env LSP (ikuti docs/DEPLOY.md repo LSP)
 LMS_WEBHOOK_SECRET=<secret baru>       # sama dengan WEB_UTAMA_WEBHOOK_SECRET di LMS
 
 # --- Midtrans ---
@@ -68,7 +69,7 @@ TRUSTED_PROXIES=                       # kosong jika tanpa proxy; jika di belaka
 SESSION_SECURE_COOKIE=true             # state OAuth Google disimpan di session; harus konsisten dengan HTTPS
 ```
 - [ ] `.env` terisi lengkap. `GITHUB_*` tidak dipakai lagi (boleh dihapus).
-- [ ] Kunci lama (`PESERTA_API_KEY`, `LMS_API_KEY`) **sudah dirotasi** dan nilai barunya dipasang di aplikasi APL dan LMS.
+- [ ] Kunci lama (`PESERTA_API_KEY`, `LMS_API_KEY`) **sudah dirotasi** dan nilai barunya dipasang di LMS. `APL_API_KEY` adalah kunci tersendiri (untuk LSP); ikuti bagian *Rotasi kunci* di [`KONTRAK-APL-WEB-UTAMA.md`](./KONTRAK-APL-WEB-UTAMA.md).
 
 ---
 
@@ -97,7 +98,7 @@ php artisan route:cache
 php artisan view:cache
 ```
 
-- [ ] Perintah di atas berjalan tanpa error (error `Config midtrans.server_key wajib diisi` = `MIDTRANS_SERVER_KEY` di `.env` kosong). Setelah itu cek `storage/logs/laravel.log`: warning *belum dikonfigurasi* berarti `PESERTA_API_KEY` / `LMS_WEBHOOK_SECRET` masih kosong.
+- [ ] Perintah di atas berjalan tanpa error (error `Config midtrans.server_key wajib diisi` = `MIDTRANS_SERVER_KEY` di `.env` kosong). Setelah itu cek `storage/logs/laravel.log`: warning *belum dikonfigurasi* menyebut nama variabel yang masih kosong (`APL_API_KEY`, `PESERTA_API_KEY`, atau `LMS_WEBHOOK_SECRET`). Warning `APL_API_KEY` kosong wajar selama integrasi LSP belum dinyalakan; warning hanya muncul saat ada permintaan ke endpoint terkait.
 - [ ] **Cron cPanel** → *Cron Jobs* → *Every Minute*:
   ```
   * * * * * cd /home/<user>/<folder-aplikasi> && /usr/local/bin/php artisan schedule:run >> /dev/null 2>&1
