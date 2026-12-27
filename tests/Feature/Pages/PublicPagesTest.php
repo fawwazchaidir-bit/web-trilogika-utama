@@ -330,6 +330,18 @@ test('halaman statis dirender dari view yang benar', function (string $url, stri
     'contoh sertifikat' => ['/contoh-sertifikat', 'certificates.sample', 'certificate.sample'],
 ]);
 
+test('kebijakan privasi memuat pernyataan lokasi pemrosesan dan penyimpanan data di akhir Bagian 4, sebelum Bagian 5', function () {
+    $frasa = 'Data pribadi yang Anda isi digunakan Trilogika Edutama untuk memproses pendaftaran, pelatihan, dan sertifikasi Anda. Demi keamanan lebih serta meminimalisir kebocoran, data dapat diproses dan disimpan di luar Indonesia, yaitu di server kami di Malaysia dan di layanan penyimpanan Google, dengan akses terbatas dan salinan cadangan terenkripsi.';
+
+    // Urutan: judul Bagian 4, butir terakhir daftar pihak ketiga, pernyataan lokasi, judul Bagian 5.
+    $this->get('/privacy-policy')->assertOk()->assertSeeInOrder([
+        '4. Pihak Ketiga yang Memproses Data',
+        'Instansi berwenang (LSP, BNSP, Dinas Ketenagakerjaan, atau aparat penegak hukum) bila diwajibkan peraturan.',
+        $frasa,
+        '5. Kerahasiaan dan Keamanan Data Pribadi',
+    ]);
+});
+
 // ---- lead Meta Ads ------------------------------------------------------------
 
 test('halaman meta ads dirender dari link, 404 bila tidak ada', function () {
