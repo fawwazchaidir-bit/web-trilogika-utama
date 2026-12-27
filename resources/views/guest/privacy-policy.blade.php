@@ -28,7 +28,7 @@
                 <div class="row">
                     <div class="col-10 mx-auto">
                         <h5 class="fw-bold">Kebijakan Privasi Trilogika Edutama</h5>
-                        <p>Berlaku sejak: 1 Desember 2024 · Terakhir diperbarui: 26 November 2026</p>
+                        <p>Berlaku sejak: 1 Desember 2024 · Terakhir diperbarui: 27 Desember 2026</p>
                         <p>Selamat datang di Kebijakan Privasi kami. Kami ingin memberikan kejelasan dan keyakinan kepada Anda mengenai bagaimana Trilogika Edutama Training Institute mengumpulkan, menggunakan, dan melindungi informasi pribadi Anda. Dengan membaca Kebijakan Privasi ini, kami berharap Anda merasa nyaman dan yakin bahwa privasi Anda adalah prioritas utama bagi kami.</p>
                         <p>Dalam Kebijakan Privasi ini, Trilogika Edutama, selaku Pengendali Data Pribadi, berkomitmen untuk menjaga keamanan dan kerahasiaan data pribadi seluruh peserta, mitra, dan pengguna layanan kami, baik yang diselenggarakan secara online maupun offline, termasuk komunikasi melalui WhatsApp dan aplikasi layanan pelanggan kami, TE One.</p>
                         <h5 class="fw-bold">1. Komitmen Kami terhadap Privasi Anda</h5>
@@ -85,6 +85,7 @@
                         <li>Penyedia penyimpanan cadangan (backup) — salinan cadangan disimpan dalam keadaan terenkripsi, sehingga penyedia tidak dapat membaca isinya.</li>
                         <li>Instansi berwenang (LSP, BNSP, Dinas Ketenagakerjaan, atau aparat penegak hukum) bila diwajibkan peraturan.</li>
                         </ul>
+                        <p>Data pribadi yang Anda isi digunakan Trilogika Edutama untuk memproses pendaftaran, pelatihan, dan sertifikasi Anda. Demi keamanan lebih serta meminimalisir kebocoran, data dapat diproses dan disimpan di luar Indonesia, yaitu di server kami di Malaysia dan di layanan penyimpanan Google, dengan akses terbatas dan salinan cadangan terenkripsi.</p>
                         <h5 class="fw-bold">5. Kerahasiaan dan Keamanan Data Pribadi</h5>
                         <p>Trilogika Edutama berkomitmen untuk menjaga kerahasiaan Data Pribadi Anda. Kami tidak akan membagikan, menjual, atau menyewakan Data Pribadi Anda kepada pihak ketiga tanpa persetujuan Anda, kecuali sebagaimana dijelaskan pada bagian 4 atau jika diwajibkan oleh hukum atau peraturan yang berlaku.</p>
                         <p>Kami menerapkan langkah-langkah keamanan teknis dan administratif untuk melindungi Data Pribadi Anda dari akses, penggunaan, atau pengungkapan yang tidak sah, antara lain: koneksi terenkripsi (HTTPS), autentikasi dua faktor untuk staf berwenang, pembatasan akses per channel dan per peran, pencatatan audit atas akses data, serta cadangan data yang terenkripsi.</p>
