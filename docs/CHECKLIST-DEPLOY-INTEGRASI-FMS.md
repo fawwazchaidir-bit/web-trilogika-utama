@@ -61,7 +61,7 @@ Rincian per keputusan ada di bagian 12.
 | Galat program (R-8, F-2) | Galat tak terduga pada **satu** baris tidak lagi menghentikan putaran: putaran lanjut ke baris berikutnya. Setelah 3 galat berturut-turut pada baris yang sama, baris menjadi `NEEDS_ADMIN` dengan alasan `GALAT_PROGRAM` (masuk "Perlu tindakan", badge sidebar, dan filter). Berlaku untuk pengirim sinkron, pengirim email, dan pemeriksa status (bagian 8). Tanpa migrasi. |
 | Jadwal cron (F-1) | Semua command terjadwal didaftarkan lewat `Kernel::jadwalkan()`. Bila `proc_open` mati untuk PHP CLI (cPanel), command dijalankan di dalam proses `schedule:run` lewat `Artisan::call`. `php artisan app:cek-jadwal` menampilkan mode dan waktu terakhir tiap command berhasil (bagian Deploy FMS lanjutan). |
 | Pemeriksa dan perawatan | `fms:periksa-status` (30 menit; baris menunggu Finance otomatis `SENT` setelah "Proses ulang"), `fms:cocokkan-outbox` (tiap jam; menutup celah), `fms:prune` (harian; retensi data pribadi: riwayat percobaan 90 hari sejak dicatat, payload 90 hari sejak dibuat pada baris status akhir, D8). |
-| Email peserta | Mailable `App\Mail\InvoicePesertaMail` (Markdown, tema dan logo `resources/views/vendor/mail` yang sudah ada) dengan dua templat: **INVOICE** (umumnya DP; memuat sisa pembayaran, batas pelunasan, dan tombol WhatsApp bila pesanan masih punya sisa) dan **KWITANSI** (umumnya lunas; memuat "Langkah berikutnya"). Templat dipilih menurut `documentType` pada PDF dari FMS, bukan menurut jenis pembayaran di web. Teks disetujui pemilik 22 Des 2026 (bagian 6). |
+| Email peserta | Mailable `App\Mail\InvoicePesertaMail` (view HTML Blade dengan tata letak sendiri `resources/views/emails/fms/layout`, bukan komponen Markdown; logo di header dan footer) dengan dua templat: **INVOICE** (umumnya DP; memuat sisa pembayaran, batas pelunasan, dan tombol WhatsApp bila pesanan masih punya sisa) dan **KWITANSI** (umumnya lunas; memuat "Langkah berikutnya"). Templat dipilih menurut `documentType` pada PDF dari FMS, bukan menurut jenis pembayaran di web. Teks "Pendaftaran Anda terkonfirmasi" disetujui pemilik 31 Des 2026 (bagian 6). |
 | Lampiran | PDF **diambil ulang dari FMS saat email dikirim** (selalu versi terkini), diverifikasi (base64 ketat, sha256, awalan `%PDF`, maksimal 8 MB), dilampirkan dari memori. **PDF tidak disimpan** di database maupun disk; yang tercatat hanya nomor dokumen, jenis, ukuran, dan sha256 di riwayat percobaan. |
 | Command email | `fms:kirim-email` tiap menit (`withoutOverlapping`), batas `FMS_EMAIL_BATCH` (10) per putaran dan `FMS_ANGGARAN_DETIK` (40 dtk). Hanya berjalan bila `FMS_ENABLED` **dan** `FMS_EMAIL_ENABLED` menyala. |
 | Pencegah email ganda | Klaim atomik (`UPDATE` bersyarat, tanpa `SKIP LOCKED`) dan `email_sent_at`. Sifatnya **at-least-once**: bila proses mati tepat setelah SMTP menerima email dan sebelum `email_sent_at` tertulis, email dikirim sekali lagi (celah ini diterima dan dicatat di docblock `FmsPengirimEmail`). |
@@ -529,7 +529,7 @@ Skenario khusus web (tidak ada di kontrak):
 5. **Email:** nyalakan `FMS_EMAIL_ENABLED=true` di staging, tunggu satu menit, periksa email ke alamat sendiri (lampiran PDF, tampilan ponsel, logo). Ulangi **Kirim ulang email** dan pastikan konfirmasi diminta bila email sudah pernah terkirim. Matikan SMTP sementara dan pastikan email `Mencoba lagi` sementara status FMS tetap `Invoice terbit`.
 6. **Celah:** matikan `FMS_ENABLED`, lakukan pembayaran, nyalakan lagi: dalam satu jam `fms:cocokkan-outbox` membuat baris susulan yang terkirim ke FMS dan **tidak diemail**.
 7. **Atomik:** webhook ganda dan callback browser untuk pesanan yang sama tetap menghasilkan satu baris `fms_outbox` dan satu invoice.
-8. **Isi email F-3** (harus lulus sebelum `FMS_EMAIL_ENABLED=true` di produksi). Kirim satu invoice DP dan satu kwitansi LMS dan non-LMS ke kotak surat uji, lalu periksa: (a) sisa pembayaran dan batas pelunasan benar (tanggal mulai jadwal dikurangi `FMS_EMAIL_PELUNASAN_HARI` hari; "sebelum kelas dimulai" untuk program tanpa jadwal atau self-paced atau batas yang sudah lewat); (b) tombol "Lunasi via WhatsApp" membuka chat admin dengan pesan "Halo Admin, saya {nama} ingin melunasi pembayaran program {judul} (No. {nomor})." terisi; (c) URL login LMS pada kwitansi program LMS dapat dibuka; (d) bagian `text/plain` memuat sisa, batas, dan tautan yang sama dengan HTML; (e) tidak ada kata "diskon" atau "promo" di kedua versi.
+8. **Isi email F-3** (harus lulus sebelum `FMS_EMAIL_ENABLED=true` di produksi). Kirim satu invoice DP dan satu kwitansi LMS dan non-LMS ke kotak surat uji, lalu periksa: (a) sisa pembayaran dan batas pelunasan benar (tanggal mulai jadwal dikurangi `FMS_EMAIL_PELUNASAN_HARI` hari; "sebelum kelas dimulai" untuk program tanpa jadwal atau self-paced atau batas yang sudah lewat); (b) tombol "Lunasi via WhatsApp" membuka chat admin dengan pesan "Halo Admin, saya {nama} ingin melunasi pembayaran program {judul} (No. {nomor})." terisi; (c) URL login LMS pada kwitansi program LMS dapat dibuka; (d) bagian `text/plain` memuat sisa, batas, dan tautan yang sama dengan HTML; (e) tidak ada kata "diskon" atau "promo" di kedua versi; (f) **teks dan tampilan 31 Des 2026**: subjek `Pendaftaran terkonfirmasi – {program} (Invoice|Kwitansi {nomor})`, judul "Pendaftaran Anda terkonfirmasi", baris "Status kepesertaan" benar (invoice DP: Terdaftar – menunggu pelunasan; kwitansi: Terkonfirmasi – lunas), kalimat Uji Kompetensi **tidak** tampil (belum ada penanda program berujian), logo di header dan footer termuat (butuh `APP_URL` https publik), alamat footer benar, serta tampilan di Gmail (web dan aplikasi), Outlook, dan ponsel, termasuk mode gelap; klaim keterbatasan Outlook dan mode gelap di bagian 6 adalah dugaan sampai diuji di klien itu.
 9. **Email tersamar (F-4, R-3):** setelah "Perbaiki email peserta", buka Log Aktivitas: `email_lama` dan `email_baru` berbentuk `b***@domain` dan `email_diubah` bernilai `true`; tidak ada alamat utuh. Bila staging pernah menjalankan kode PR #66 lalu admin memakai "Perbaiki email peserta", baris Log Aktivitas lama berevent `fms_email_peserta_diperbaiki` masih memuat alamat utuh: hapus baris itu atau sunting propertinya sebelum go-live (produksi belum pernah menjalankan aksi ini karena FMS belum menyala).
 10. **Galat program (F-2, R-8; opsional, sudah dikunci tes otomatis):** tidak ada tombol untuk memicunya. Hanya developer di staging yang dapat menyiapkan baris yang sengaja merusak pembangun atau penulisan riwayat; hasil yang diharapkan: baris lain di putaran yang sama tetap terkirim, baris rusak menjadi `NEEDS_ADMIN/GALAT_PROGRAM` setelah 3 putaran (sekitar 10 menit), tampil di halaman Sinkron FMS dengan badge sidebar +1, dan **Kirim ulang** sesudah penyebabnya diperbaiki mengirim baris itu dengan kunci baru dan hitungan mulai dari awal.
 11. **Retensi (F-5, D8):** `php artisan fms:prune --dry-run` menghitung tanpa menulis; pada staging dengan baris `SENT` yang dibuat lebih dari 90 hari lalu, hanya baris status akhir (`SENT`, `DISMISSED`, `IGNORED`) yang payload-nya dihitung, dan baris `NEEDS_ADMIN` atau yang masih dikirim tidak pernah.
@@ -556,8 +556,12 @@ Sampaikan secara tertulis: (1) mulai tanggal go-live (ditetapkan pemilik menurut
 > **Status: disetujui** pemilik pada 22 Des 2026, dengan tambahan F-3 (sisa pembayaran dan cara pelunasan di invoice DP, langkah
 > berikutnya di kwitansi, tanpa promosi atau diskon). Email memuat data keuangan peserta, jadi **`FMS_EMAIL_ENABLED` tetap `false`
 > sampai uji staging lulus** dan dinyalakan sejak go-live (syarat #132; bagian 3, langkah D butir 10).
-> Teks ada di `resources/views/emails/fms/` (`invoice-peserta`, `kwitansi-peserta`, `teks-peserta`, `partials/`) dan nilainya disusun
-> di `App\Services\Fms\FmsEmailIsi`.
+> **Diubah 31 Des 2026** (instruksi Developer Web utama, teks B1 dan B2 yang disetujui pemilik): email menjadi **"Pendaftaran Anda
+> terkonfirmasi"** (judul, subjek, kalimat pembuka, baris "Status kepesertaan", dan satu kalimat tambahan di email DP untuk program
+> berujian) dengan tata letak baru berlogo (lihat "Tata letak dan logo"). Sisa pembayaran, tombol WhatsApp, langkah berikutnya, kontak,
+> alur pembayaran, outbox, dan PDF tidak berubah; `FMS_EMAIL_ENABLED` tetap `false`.
+> Teks ada di `resources/views/emails/fms/` (`layout`, `invoice-peserta`, `kwitansi-peserta`, `teks-peserta`, `partials/`) dan nilainya
+> disusun di `App\Services\Fms\FmsEmailIsi`.
 
 | Hal | Yang dipakai |
 |---|---|
@@ -571,25 +575,26 @@ Sampaikan secara tertulis: (1) mulai tanggal go-live (ditetapkan pemilik menurut
 
 ### Subjek
 
-- Invoice: `Invoice {nomor} - {judul program}` (tanpa nomor: `Invoice pembayaran - {judul program}`)
-- Kwitansi: `Kwitansi {nomor} - {judul program}`
+- Invoice: `Pendaftaran terkonfirmasi – {judul program} (Invoice {nomor})`
+- Kwitansi: `Pendaftaran terkonfirmasi – {judul program} (Kwitansi {nomor})`
+- Nomor dokumen tidak terbaca: `Pendaftaran terkonfirmasi – {judul program}` (tanpa kurung).
 
-Judul program dipotong 70 karakter di subjek. Subjek tidak berubah oleh tambahan F-3.
+Judul program dipotong 70 karakter di subjek (lalu "..."). Tanda pisah di subjek adalah tanda pisah panjang (U+2013).
 
-### Isi templat INVOICE
+### Isi templat INVOICE (B1, disetujui pemilik 31 Des 2026)
 
-> **Invoice pembayaran Anda**
+> **Pendaftaran Anda terkonfirmasi**
 >
 > Yth. {nama peserta},
 >
-> Terima kasih telah mendaftar di {nama aplikasi}. Kami telah menerima pembayaran Anda untuk program {judul program}.
->
-> Invoice terlampir pada email ini dalam format PDF. Mohon simpan sebagai arsip Anda.
+> Terima kasih. Pembayaran DP Anda sudah kami terima dan tempat Anda di program **{judul program}** sudah kami catat.
+> (Bila yang dibayar bukan DP, mis. FMS menerbitkan invoice untuk pembayaran penuh: "Pembayaran Anda sudah kami terima ..." tanpa kata DP.)
 >
 > | Rincian | |
 > |---|---|
 > | Program | {judul program} |
 > | Jadwal | {tanggal mulai} sampai {tanggal selesai} (baris ini **hilang** untuk program belajar mandiri/self-paced) |
+> | Status kepesertaan | **Terdaftar – menunggu pelunasan** (invoice DP yang masih punya sisa tagihan); **Terdaftar** untuk invoice lain (FMS masih invoice padahal web mencatat pembayaran penuh, atau sisa sudah 0) |
 > | Nomor invoice | {nomor dari FMS} |
 > | Jenis pembayaran | Pembayaran DP / Pembayaran Penuh |
 > | Nominal pembayaran | Rp {nominal} |
@@ -602,10 +607,23 @@ Judul program dipotong 70 karakter di subjek. Subjek tidak berubah oleh tambahan
 > Untuk pelunasan, hubungi admin melalui WhatsApp: **[Lunasi via WhatsApp]**
 > (blok sisa pembayaran ini hanya pada invoice DP yang pesanannya masih punya sisa, aturannya di bawah)
 >
+> *Anda tetap dapat mengikuti kelas meskipun pembayaran belum lunas. Uji Kompetensi baru bisa dilaksanakan setelah pelunasan.*
+> (hanya program berujian dan hanya pada invoice DP yang masih punya sisa; **saat ini tidak pernah tampil**, lihat "Program berujian" di bawah)
+>
+> Invoice terlampir pada email ini dalam format PDF. Mohon simpan sebagai arsip Anda.
+>
 > Bila ada data yang tidak sesuai atau Anda membutuhkan informasi lebih lanjut, silakan hubungi kami melalui:
 > Email: {CONTACT_EMAIL} / WhatsApp: {nomor} / Telepon: {nomor}
 >
 > Salam, {nama aplikasi}
+
+**Program berujian (kalimat Uji Kompetensi).** Instruksi mewajibkan penanda yang andal dan melarang menebak dari judul. Kandidat di data ditelusuri dan **tidak ada yang andal**: `programs.setifikasi` (`pelatihan` atau `bnsp`) tidak ditulis form admin atau kode mana pun (selalu bawaan `pelatihan` kecuali diubah langsung di database), dan `programs.schema_id` ("Skema Sertifikasi (Unit Kompetensi)") memang diisi admin tetapi tabel `schemas` juga memuat skema berjenis "Pelatihan" (jenis teks bebas), sehingga skema terisi belum berarti ada uji kompetensi. Karena itu kalimat **tidak ditampilkan** untuk program mana pun sampai pemilik memutuskan sumber penandanya; setelah diputuskan cukup mengubah satu metode (`FmsEmailIsi::programBerujian()`), templat dan tes sudah siap. Dijaga tes: program bertanda `bnsp`, bersekema, atau berjudul "Sertifikasi BNSP Uji Kompetensi" tetap tanpa kalimat itu.
+
+Kandidat lain yang ditelusuri: `programs.category_id` (admin memilih kategori per program; ada induk kategori "Sertifikasi BNSP" dari seeder dengan anak per bidang), tetapi kategori dipakai untuk pengelompokan katalog sehingga belum tentu setiap programnya berujian; `schemas.jenis` tidak dibaca logika mana pun dan nilainya beragam (kkni, klaster, okupasi di form admin; "Pelatihan" di seeder; "LMS" untuk skema bawaan webhook sertifikat); `program_schedules` tidak punya kolom sejenis. **Keputusan pemilik, tiga opsi** (setelah dipilih, ubah `FmsEmailIsi::programBerujian()` dan muat relasi yang dibutuhkan di `FmsPengirimEmail`): (A) pakai `programs.setifikasi = 'bnsp'` dan tambahkan pilihannya di form program admin (kolom dan lencana publiknya sudah ada); (B) kolom boolean baru "ada uji kompetensi" di `programs` dan isiannya di form admin (butuh migrasi); (C) pakai kategori di bawah "Sertifikasi BNSP" setelah memastikan semua program di dalamnya berujian. Bantuan memeriksa data produksi (hanya baca): `SELECT setifikasi, COUNT(*) FROM programs WHERE deleted_at IS NULL GROUP BY setifikasi;` dan daftar program per kategori: `SELECT c.name, p.title FROM programs p LEFT JOIN categories c ON c.id = p.category_id WHERE p.deleted_at IS NULL ORDER BY c.name, p.title;`.
+
+**Penyimpangan sadar dari teks B1 dan B2, perlu disetujui pemilik:** (1) baris **"Status kepesertaan"**: "Terdaftar – menunggu pelunasan" hanya untuk invoice DP yang masih punya sisa tagihan; invoice lain (mis. FMS menerbitkan invoice untuk pembayaran penuh, atau sisa sudah 0) memakai "Terdaftar", agar tidak bertentangan dengan angka di email; (2) kalimat pembuka menyebut **"Pembayaran DP Anda"** hanya bila pembayarannya DP, selain itu "Pembayaran Anda"; (3) baris **"Jenis pembayaran"** tidak diubah (tetap "Pembayaran DP" atau "Pembayaran Penuh", bukan "DP" atau "Lunas" seperti tabel B1 dan B2) karena di luar cakupan instruksi; (4) pada kwitansi untuk pembayaran berjenis DP (FMS yang menentukan lunas), "Jenis pembayaran: Pembayaran DP" tampil berdampingan dengan "Terkonfirmasi – lunas" (perilaku yang sudah diterima pemilik 24 Des 2026, F3-U3); (5) kalimat lampiran kini di bawah rincian, mengikuti urutan B1 dan B2.
+
+**Teks tambahan dari permintaan tampilan (belum ada di B1 dan B2, perlu disetujui pemilik):** label header "Konfirmasi kepesertaan", judul kartu "Rincian pendaftaran", "{nama aplikasi} Training Institute" di footer, kalimat footer "Email ini dikirim otomatis karena Anda mendaftar program di {nama aplikasi}. Dokumen resmi ada pada lampiran PDF.", hak cipta, tautan situs dan Kebijakan Privasi, serta teks pratinjau (preheader) di daftar kotak masuk.
 
 Aturan blok sisa pembayaran (F-3a):
 
@@ -614,11 +632,9 @@ Aturan blok sisa pembayaran (F-3a):
 - **Batas pelunasan** = tanggal mulai jadwal (tanggal kalender WIB) dikurangi `FMS_EMAIL_PELUNASAN_HARI` hari (bawaan 7). Memakai teks *"sebelum kelas dimulai"* bila program tanpa jadwal, jadwal belajar mandiri, atau batas itu sudah lewat dibanding hari ini (WIB) saat email disusun (batas yang jatuh hari ini masih berlaku). Teks yang sama dipakai juga bila kelas sebenarnya sudah berjalan (email terbit terlambat).
 - **Tombol WhatsApp** memakai `wa_url()` ke `CONTACT_WHATSAPP` dengan pesan terisi: *"Halo Admin, saya {nama} ingin melunasi pembayaran program {judul} (No. {nomor invoice})."* Nama dibatasi 60, judul 80, dan nomor 40 karakter, nilai di-encode satu kali. Bila nomor WhatsApp lembaga kosong, tombol hilang dan kalimatnya menjadi "Untuk pelunasan, silakan hubungi admin kami melalui kontak di bawah ini." (atau "...silakan hubungi admin kami." bila tidak ada kontak sama sekali).
 
-### Isi templat KWITANSI
+### Isi templat KWITANSI (B2, disetujui pemilik 31 Des 2026)
 
-Sama dengan di atas (tanpa blok sisa pembayaran), dengan perbedaan: judul **Kwitansi pembayaran Anda**; kalimat kedua "Terima kasih. Kami telah menerima pembayaran
-Anda untuk program {judul program}."; kalimat ketiga "Kwitansi terlampir pada email ini dalam format PDF. Mohon simpan sebagai bukti
-pembayaran Anda."; baris tabel "Nomor kwitansi". Setelah rincian ditambah blok **"Langkah berikutnya"** (F-3b):
+Sama dengan invoice di atas (tanpa blok sisa pembayaran dan tanpa kalimat Uji Kompetensi, yang **tidak pernah** tampil di email lunas), dengan perbedaan: kalimat kedua "Terima kasih. Pembayaran Anda sudah lunas dan kepesertaan Anda di program **{judul program}** sudah terkonfirmasi."; baris "Status kepesertaan" bernilai **Terkonfirmasi – lunas**; baris tabel "Nomor kwitansi"; kalimat lampiran "Kwitansi terlampir pada email ini dalam format PDF. Mohon simpan sebagai bukti pembayaran Anda." Setelah rincian ditambah blok **"Langkah berikutnya"** (F-3b, tidak berubah):
 
 - **Program terhubung LMS** (`programs.lms_course_id` terisi): *"Akses kelas online Anda di {URL login LMS}. Bila belum punya password, cek email 'Atur password' dari LMS atau gunakan 'Lupa password'."* URL dari `LmsService::loginUrl()` (`LMS_LOGIN_URL`, atau `{asal LMS_API_URL}/login`) dan hanya bila berskema http/https tanpa user:password. Tanpa URL login, **seluruh blok (judulnya juga) hilang** dan peserta tidak mendapat teks pengganti.
 - **Program lain:** *"Tim kami akan menghubungi Anda melalui WhatsApp sebelum kelas dimulai untuk informasi teknis."* ditambah tautan WhatsApp admin bila nomornya ada.
@@ -628,7 +644,13 @@ pembayaran Anda."; baris tabel "Nomor kwitansi". Setelah rincian ditambah blok *
 ### Aturan isi (F-3c)
 
 - **Tanpa promosi, diskon, atau banner** di invoice dan kwitansi; satu-satunya kalimat ajakan adalah baris "rekan" di atas. Rincian email tidak menampilkan potongan atau kode promo (hanya program, jadwal, nomor, jenis, nominal, biaya layanan, total, dan tanggal bayar). Pada pesanan berpromo, sisa mengikuti total tagihan setelah potongan. Dijaga tes: tidak ada kata "diskon" atau "promo" di kedua versi.
-- Versi HTML dan `text/plain` memuat sisa, batas, dan tautan yang sama: semuanya dihitung sekali di `FmsEmailIsi`.
+- Versi HTML dan `text/plain` memuat sisa, batas, dan tautan yang sama: semuanya dihitung sekali di `FmsEmailIsi`. Judul, kalimat pembuka, status kepesertaan, dan subjek juga dihitung di sana (`pembukaSebelumProgram`, `pembukaSesudahProgram`, `statusKepesertaan`, `subjek`).
+
+### Tata letak dan logo (31 Des 2026)
+
+Email memakai tata letak HTML sendiri, `resources/views/emails/fms/layout.blade.php` (tabel dengan gaya inline, lebar 600 px, satu kolom, tanpa JavaScript): garis aksen dan **logo** di header (`public/image/te-logo-email.png`: logo yang sama dengan `te-logo-1.png` tetapi berlatar putih buram, supaya tetap terbaca bila klien email memaksa mode gelap), banner judul bertanda centang, kartu "Rincian pendaftaran" dengan tanda status berwarna, blok sisa pembayaran (kuning) dengan tombol WhatsApp, blok "Langkah berikutnya" (hijau), kalimat lampiran dengan penanda PDF, kontak, dan **footer** gelap (logo abu-abu `te-logo-2.png`, nama lembaga, alamat, tautan situs dan Kebijakan Privasi, catatan email otomatis, hak cipta). Email dan telepon di blok kontak berupa tautan `mailto` dan `tel` (teks yang tampil tidak berubah); blok kontak seluruhnya hilang bila ketiga kontak kosong, supaya kalimat "hubungi kami melalui:" tidak menggantung. Tata letak ini **hanya untuk email FMS**: email Laravel lain (reset password, undangan) tetap memakai komponen Markdown bawaan dan tidak berubah. Teks pratinjau (preheader) tersembunyi tampil di daftar kotak masuk. Ukuran HTML sekitar 12 sampai 14 KB (batas pemotongan Gmail 102 KB); tes menjaga ukuran tetap di bawah 60 KB.
+
+Dua prasyarat tampilan di produksi: (1) **`APP_URL` harus alamat publik https**, karena logo dimuat dari `APP_URL/image/te-logo-email.png` dan `te-logo-2.png` (bila gambar diblokir klien email, header tetap terbaca lewat teks alternatif); (2) alamat di footer dari `CONTACT_ADDRESS` (bawaan sama dengan footer situs dan halaman Kontak: "Jl. Kabupaten, Jambon 01/21, Trihanggo, Gamping, Sleman, Yogyakarta 55291"; kosong = baris alamat hilang). **Perbedaan alamat yang sudah ada sebelumnya, perlu diputuskan pemilik:** Kebijakan Privasi bagian 11 menulis "Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, ...", sedangkan footer situs, halaman Kontak, data SEO, dan kop surat PDF memakai "Jl. Kabupaten, Jambon 01/21, ...". Setelah alamat resmi diputuskan, isi `CONTACT_ADDRESS` di `.env`. Keterbatasan yang **diduga** dan belum diuji di klien aslinya (uji di staging, butir 8f): sudut membulat dan jarak antarblok dapat disederhanakan di Outlook desktop (mesin Word); klien yang memaksa mode gelap dapat membalik warna kartu putih dan teks.
 
 ### Prasyarat isi di produksi
 
@@ -640,6 +662,8 @@ Bila nilai berikut kosong, bagian terkait **hilang** dan email tetap terkirim (t
 | `LMS_LOGIN_URL` atau `LMS_API_URL` | Blok "Langkah berikutnya" pada kwitansi program LMS hilang seluruhnya |
 | `FMS_EMAIL_PELUNASAN_HARI` | Dibaca 7. Hanya bilangan bulat 0 sampai 60 yang dipakai; nilai lain (kosong, pecahan, notasi ilmiah, negatif, teks) dibaca 7 tanpa galat dan tanpa pembulatan |
 | `CONTACT_EMAIL`, `CONTACT_PHONE` | Baris kontak yang bersangkutan hilang |
+| `CONTACT_ADDRESS` (bawaan config: alamat di footer situs) | Baris alamat di footer hilang; footer tetap memuat nama lembaga dan tautan |
+| `APP_URL` (alamat publik https) | Logo di header dan footer tidak termuat (alamat gambar mengikuti `APP_URL`) |
 
 ### Sengaja TIDAK ada di teks (agar tidak menjanjikan yang belum tentu benar)
 
@@ -647,8 +671,8 @@ Sertifikat, jadwal pengiriman materi, promosi, diskon, banner, dan potongan atau
 
 ### Keamanan templat
 
-Nama peserta dan judul program berasal dari pengguna/admin dan **di-escape**; keduanya ditaruh di blok HTML (bukan teks Markdown),
-sehingga nama seperti `[Klik](https://...)` tidak menjadi tautan di email resmi. Semua nilai dinamis melewati `satuBaris()` (yang juga membuang karakter pengatur arah tulisan seperti RLO), termasuk nomor invoice atau kwitansi dari FMS (dibatasi 60 karakter; pemisah baris Unicode dan karakter kontrol menjadi spasi). URL login LMS yang tidak aman (skema selain http/https, `user:password@`, spasi, kutip) tidak pernah ditampilkan. Alamat email peserta tidak ikut ke badan email maupun tautan WhatsApp. Dijaga tes `FmsEmailTest`, `FmsEmailIsiTest`, dan `FmsEmailTidakBocorTest`.
+Nama peserta dan judul program berasal dari pengguna/admin dan **di-escape** (`{{ }}`); templat email FMS adalah HTML Blade biasa (bukan
+Markdown) sehingga tidak pernah diurai sebagai Markdown, dan nama seperti `[Klik](https://...)` tampil sebagai teks, bukan tautan di email resmi. Semua nilai dinamis melewati `satuBaris()` (yang juga membuang karakter pengatur arah tulisan seperti RLO), termasuk nomor invoice atau kwitansi dari FMS (dibatasi 60 karakter; pemisah baris Unicode dan karakter kontrol menjadi spasi). URL login LMS yang tidak aman (skema selain http/https, `user:password@`, spasi, kutip) tidak pernah ditampilkan. Alamat email peserta tidak ikut ke badan email maupun tautan WhatsApp. Dijaga tes `FmsEmailTest`, `FmsEmailIsiTest`, dan `FmsEmailTidakBocorTest`.
 
 ### Perilaku bawaan email: sebagian diterima CEO (24 Des 2026), sisanya belum diputuskan pemilik (boleh diubah; bukan bagian persetujuan 22 Des)
 
