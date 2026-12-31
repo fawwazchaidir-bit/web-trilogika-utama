@@ -19,4 +19,9 @@ return [
 
     'email' => env('CONTACT_EMAIL', 'info@trilogikaedutama.id'),
 
+    // Alamat lembaga untuk footer email FMS. Bawaan = alamat di footer situs dan halaman Kontak. Kosong = baris alamat tidak tampil.
+    // Catatan: Kebijakan Privasi (bagian 11) menulis alamat berbeda ("Grha Trilogika, Jl. Ontoseno no. 47"); pemilik memutuskan
+    // alamat resmi, lalu cukup mengisi CONTACT_ADDRESS di .env.
+    'address' => env('CONTACT_ADDRESS', 'Jl. Kabupaten, Jambon 01/21, Trihanggo, Gamping, Sleman, Yogyakarta 55291'),
+
 ];

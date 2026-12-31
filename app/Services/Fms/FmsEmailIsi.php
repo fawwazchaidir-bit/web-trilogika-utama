@@ -4,6 +4,7 @@ namespace App\Services\Fms;
 
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
+use App\Models\Program;
 use App\Services\LmsService;
 use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PanelPembayaran;
@@ -21,6 +22,11 @@ use Illuminate\Support\Str;
  * dalam blok HTML yang di-escape Blade (bukan teks Markdown), supaya nama seperti "[klik](https://...)" tidak menjadi
  * tautan di email resmi (lihat resources/views/emails/fms).
  *
+ * Teks "Pendaftaran Anda terkonfirmasi" (keputusan pemilik 31 Des 2026, instruksi Developer Web utama B1 dan B2): judul, kalimat
+ * pembuka, baris "Status kepesertaan", dan subjek dihitung di sini (JUDUL_EMAIL, pembukaSebelumProgram, pembukaSesudahProgram,
+ * statusKepesertaan, subjek), jadi versi HTML dan teks tidak pernah berbeda. Kalimat Uji Kompetensi hanya untuk program berujian
+ * dan SAAT INI tidak pernah tampil karena belum ada penanda yang andal (lihat programBerujian()).
+ *
  * Isi tambahan menurut tipe dokumen (keputusan pemilik 22 Des 2026, F-3), SEMUANYA dihitung sekali di sini dan dibaca
  * apa adanya oleh versi HTML dan versi teks, supaya kedua versi tidak pernah berbeda angka atau tanggal:
  *  - invoice DP: sisa tagihan (dari PanelPembayaran::angkaDaftar, bukan rumus baru), batas pelunasan (tanggal mulai
@@ -32,6 +38,9 @@ final class FmsEmailIsi
 {
     /** Panjang maksimum judul program di baris subjek email. */
     private const MAKS_JUDUL_SUBJEK = 70;
+
+    /** Panjang maksimum judul program di teks pratinjau (preheader) agar kalimatnya muat di daftar kotak masuk. */
+    private const MAKS_JUDUL_PRAHEADER = 60;
 
     /** Batas panjang (karakter, bukan byte) nilai dinamis di pesan WhatsApp pelunasan, supaya tautan tidak membengkak. */
     private const MAKS_NAMA_WA = 60;
@@ -51,6 +60,19 @@ final class FmsEmailIsi
 
     /** Satu-satunya kalimat ajakan yang diizinkan di bawah kwitansi (F-3c). */
     public const AJAKAN_REKAN = 'Punya rekan yang butuh pelatihan serupa? Hubungi kami.';
+
+    /** Judul email (invoice DP maupun kwitansi lunas), teks B1 dan B2 yang disetujui pemilik 31 Des 2026. */
+    public const JUDUL_EMAIL = 'Pendaftaran Anda terkonfirmasi';
+
+    /** Nilai baris "Status kepesertaan" (instruksi Developer Web utama, W-4). */
+    public const STATUS_MENUNGGU_PELUNASAN = 'Terdaftar – menunggu pelunasan';
+
+    public const STATUS_TERDAFTAR = 'Terdaftar';
+
+    public const STATUS_LUNAS = 'Terkonfirmasi – lunas';
+
+    /** Kalimat tambahan email DP untuk program berujian (B1). Satu sumber untuk HTML dan teks. */
+    public const KALIMAT_UJI_KOMPETENSI = 'Anda tetap dapat mengikuti kelas meskipun pembayaran belum lunas. Uji Kompetensi baru bisa dilaksanakan setelah pelunasan.';
 
     public function __construct(
         public readonly string $namaPeserta,
@@ -80,6 +102,8 @@ final class FmsEmailIsi
         public readonly ?string $urlWaAdmin = null,
         /** Ada setidaknya satu kontak lembaga (email, WhatsApp, atau telepon) yang akan tampil di bagian kontak. */
         public readonly bool $adaKontak = false,
+        /** Program berujian (ada Uji Kompetensi BNSP): hanya memengaruhi kalimat tambahan email DP. Lihat programBerujian(). */
+        public readonly bool $programBerujian = false,
     ) {}
 
     /**
@@ -105,7 +129,7 @@ final class FmsEmailIsi
 
         return new self(
             namaPeserta: $nama !== '' ? $nama : 'Peserta',
-            judulProgram: $judul !== '' ? $judul : 'program pelatihan Anda',
+            judulProgram: $judul !== '' ? $judul : 'pelatihan Anda',
             jadwal: self::jadwal($pesanan),
             jenisDokumen: $pdf->jenisDokumen,
             nomorDokumen: $nomor,
@@ -121,7 +145,27 @@ final class FmsEmailIsi
             urlLoginLms: $kwitansi && $programLms ? self::urlLoginLms() : null,
             urlWaAdmin: $adaWa ? wa_url() : null,
             adaKontak: filled(config('contact.email')) || $adaWa || phone_number() !== '',
+            programBerujian: self::programBerujian($pesanan->program),
         );
+    }
+
+    /**
+     * Program berujian (ada Uji Kompetensi BNSP)? SAAT INI SELALU false: instruksi mewajibkan penanda yang andal dan melarang
+     * menebak dari judul. Kandidat yang ada di data sudah ditelusuri dan tidak dipakai:
+     *  - programs.setifikasi ("pelatihan" atau "bnsp"): maknanya paling tepat dan tampil sebagai lencana di halaman publik, tetapi
+     *    tidak ada form admin atau kode lain yang menulisnya (ProgramRequest tidak memuatnya), jadi nilainya tetap bawaan
+     *    "pelatihan" kecuali diubah langsung di database (isi data produksi tidak dapat dipastikan dari repo);
+     *  - programs.schema_id ("Skema Sertifikasi (Unit Kompetensi)"): diisi admin, tetapi schemas.jenis berupa teks bebas dan
+     *    nilainya beragam (kkni, klaster, okupasi di form; "Pelatihan" di seeder; "LMS" untuk skema bawaan webhook sertifikat),
+     *    tidak dibaca logika mana pun, sehingga skema terisi belum berarti ada uji kompetensi;
+     *  - programs.category_id: ada induk kategori "Sertifikasi BNSP" (seeder) yang dipilih admin per program, tetapi kategori dipakai
+     *    untuk pengelompokan katalog dan wajib dipastikan pemilik apakah semua program di bawahnya berujian.
+     * Pemilik memutuskan sumber penandanya (docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md bagian 6 memuat opsi dan kueri periksa); setelah
+     * diputuskan, ubah metode ini (relasi yang dibutuhkan harus ikut dimuat di FmsPengirimEmail) dan sesuaikan tes penandanya.
+     */
+    private static function programBerujian(?Program $program): bool
+    {
+        return false;
     }
 
     public function kwitansi(): bool
@@ -179,13 +223,96 @@ final class FmsEmailIsi
         return $this->kwitansi() && $this->adaKontak;
     }
 
-    /** "Invoice 00457 - Judul program" / "Kwitansi 00457 - Judul program"; satu baris, judul dipotong. */
+    /**
+     * "Pendaftaran terkonfirmasi – Judul program (Invoice 00457)" / "(Kwitansi 00457)"; satu baris, judul dipotong 70 karakter.
+     * Tanpa nomor dokumen yang terbaca: "Pendaftaran terkonfirmasi – Judul program".
+     */
     public function subjek(): string
     {
-        $dokumen = $this->kwitansi() ? 'Kwitansi' : 'Invoice';
-        $awal = $this->nomorDokumen !== null ? $dokumen.' '.$this->nomorDokumen : $dokumen.' pembayaran';
+        $judul = Str::limit($this->judulProgram, self::MAKS_JUDUL_SUBJEK, '...');
+        $subjek = 'Pendaftaran terkonfirmasi – '.$judul;
 
-        return $awal.' - '.Str::limit($this->judulProgram, self::MAKS_JUDUL_SUBJEK, '...');
+        if ($this->nomorDokumen === null) {
+            return $subjek;
+        }
+
+        return $subjek.' ('.($this->kwitansi() ? 'Kwitansi' : 'Invoice').' '.$this->nomorDokumen.')';
+    }
+
+    /**
+     * Nilai baris "Status kepesertaan". Kwitansi: lunas. Invoice DP yang masih punya sisa tagihan: menunggu pelunasan (konsisten
+     * dengan blok sisa pembayaran). Invoice lain (mis. FMS menerbitkan invoice untuk pembayaran penuh, atau sisa sudah 0):
+     * "Terdaftar" saja, supaya baris ini tidak bertentangan dengan angka di email.
+     */
+    public function statusKepesertaan(): string
+    {
+        if ($this->kwitansi()) {
+            return self::STATUS_LUNAS;
+        }
+
+        return $this->adaSisaPelunasan() ? self::STATUS_MENUNGGU_PELUNASAN : self::STATUS_TERDAFTAR;
+    }
+
+    /** Status kepesertaan sudah final (lunas)? */
+    public function statusLunas(): bool
+    {
+        return $this->kwitansi();
+    }
+
+    /**
+     * Warna tanda status di email: "lunas" (hijau) untuk kwitansi, "menunggu" (kuning) hanya bila memang menunggu pelunasan,
+     * "netral" untuk "Terdaftar" (invoice tanpa sisa tagihan): warna kuning pada status yang tidak menunggu apa pun menyesatkan.
+     */
+    public function statusWarna(): string
+    {
+        return match (true) {
+            $this->kwitansi() => 'lunas',
+            $this->adaSisaPelunasan() => 'menunggu',
+            default => 'netral',
+        };
+    }
+
+    /**
+     * Kalimat pembuka dipecah di sekitar judul program supaya HTML dapat menebalkan judul (B1 dan B2) sementara teks biasa
+     * memakai kalimat yang sama persis. Invoice DP: "Pembayaran DP Anda"; invoice lain: "Pembayaran Anda" (jangan menyebut DP
+     * untuk pembayaran penuh); kwitansi: lunas dan terkonfirmasi.
+     */
+    public function pembukaSebelumProgram(): string
+    {
+        if ($this->kwitansi()) {
+            return 'Terima kasih. Pembayaran Anda sudah lunas dan kepesertaan Anda di program ';
+        }
+
+        return 'Terima kasih. '.($this->pembayaranDp ? 'Pembayaran DP Anda' : 'Pembayaran Anda').' sudah kami terima dan tempat Anda di program ';
+    }
+
+    public function pembukaSesudahProgram(): string
+    {
+        return $this->kwitansi() ? ' sudah terkonfirmasi.' : ' sudah kami catat.';
+    }
+
+    /** Kalimat tambahan Uji Kompetensi: hanya email DP yang masih menunggu pelunasan, untuk program berujian; tidak pernah di kwitansi. */
+    public function adaKalimatUjiKompetensi(): bool
+    {
+        return $this->programBerujian && $this->adaSisaPelunasan();
+    }
+
+    /** Kalimat lampiran di bawah rincian: invoice sebagai arsip, kwitansi sebagai bukti pembayaran. */
+    public function kalimatLampiran(): string
+    {
+        return $this->kwitansi()
+            ? 'Kwitansi terlampir pada email ini dalam format PDF. Mohon simpan sebagai bukti pembayaran Anda.'
+            : 'Invoice terlampir pada email ini dalam format PDF. Mohon simpan sebagai arsip Anda.';
+    }
+
+    /** Teks pratinjau (preheader) yang tampil di daftar kotak masuk setelah subjek; judul dipotong supaya kalimatnya tetap utuh. */
+    public function preheader(): string
+    {
+        $judul = Str::limit($this->judulProgram, self::MAKS_JUDUL_PRAHEADER, '...');
+
+        return $this->kwitansi()
+            ? 'Pembayaran Anda sudah lunas dan kepesertaan Anda di program '.$judul.' sudah terkonfirmasi.'
+            : 'Tempat Anda di program '.$judul.' sudah kami catat. Rincian pembayaran ada di bawah.';
     }
 
     /**

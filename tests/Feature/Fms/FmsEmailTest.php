@@ -165,7 +165,7 @@ it('email terkirim tepat sekali ke email peserta dengan PDF terlampir; status si
     Mail::assertSent(InvoicePesertaMail::class, 1);
     Mail::assertSent(InvoicePesertaMail::class, fn (InvoicePesertaMail $m) => $m->hasTo('budi@example.com')
         && $m->hasReplyTo(config('contact.email'))
-        && $m->hasSubject('Invoice 00457 - Program Uji Pembayaran')
+        && $m->hasSubject('Pendaftaran terkonfirmasi – Program Uji Pembayaran (Invoice 00457)')
         && $m->hasAttachment(emLampiran(FX::pdfIsi(), 'Invoice_00457_Budi_Santoso.pdf'))
         && $m->bcc === []);
 
@@ -347,27 +347,38 @@ it('alamat tujuan = email pesanan SAAT INI (yang sudah diperbaiki admin), bukan 
 // Templat mengikuti documentType
 // ---------------------------------------------------------------------------------------------------------------------
 
-it('templat dan subjek mengikuti documentType pada PDF FMS, bukan jenis pembayaran di web', function (string $jenis, string $dokumen, string $judul, string $subjekAwal, string $viewHarapan) {
+it('templat dan subjek mengikuti documentType pada PDF FMS, bukan jenis pembayaran di web', function (string $jenis, string $dokumen, string $nama, string $viewHarapan, string $pembuka, string $status) {
     $baris = FX::outboxTerkirim($jenis);
     FX::palsukan([FX::pdf(['documentType' => $dokumen, 'invoiceNumber' => '00999', 'filename' => $dokumen.'_00999.pdf'])]);
 
     emKirim();
 
-    Mail::assertSent(InvoicePesertaMail::class, function (InvoicePesertaMail $m) use ($dokumen, $judul, $subjekAwal, $viewHarapan) {
+    Mail::assertSent(InvoicePesertaMail::class, function (InvoicePesertaMail $m) use ($dokumen, $nama, $viewHarapan, $pembuka, $status) {
         $html = $m->render();
+        $teks = view(InvoicePesertaMail::VIEW_TEKS, ['isi' => $m->isi])->render();
 
+        // Judul sama untuk keduanya ("Pendaftaran Anda terkonfirmasi"); yang membedakan: templat, subjek, nomor dokumen, kalimat
+        // pembuka, lampiran, dan nilai "Status kepesertaan", semuanya mengikuti dokumen dari FMS (bukan jenis pembayaran di web).
         return $m->isi->jenisDokumen === $dokumen
-            && $m->content()->markdown === $viewHarapan
-            && $m->hasSubject($subjekAwal.' 00999 - Program Uji Pembayaran')
-            && str_contains($html, $judul)
+            && $m->content()->view === $viewHarapan
+            && $m->hasSubject('Pendaftaran terkonfirmasi – Program Uji Pembayaran ('.$nama.' 00999)')
+            && str_contains($html, 'Pendaftaran Anda terkonfirmasi')
+            && str_contains($html, 'Nomor '.strtolower($nama))
+            && str_contains($html, $nama.' terlampir pada email ini')
+            && str_contains($html, $pembuka)
+            && preg_match('#Status kepesertaan</td>\s*<td[^>]*><span[^>]*>'.preg_quote($status, '#').'</span>#u', $html) === 1
+            && str_contains($teks, "Status kepesertaan : {$status}\n")
+            && str_contains($teks, $pembuka)
             && $m->hasAttachment(emLampiran(FX::pdfIsi(), $dokumen.'_00999.pdf'));
     });
     expect(emSegar($baris)->email_dokumen)->toBe($dokumen);
 })->with([
-    'DP dengan invoice' => ['DP', 'INVOICE', 'Invoice pembayaran Anda', 'Invoice', InvoicePesertaMail::VIEW_INVOICE],
-    'penuh dengan kwitansi' => ['FULL', 'KWITANSI', 'Kwitansi pembayaran Anda', 'Kwitansi', InvoicePesertaMail::VIEW_KWITANSI],
-    'DP namun FMS sudah menerbitkan kwitansi' => ['DP', 'KWITANSI', 'Kwitansi pembayaran Anda', 'Kwitansi', InvoicePesertaMail::VIEW_KWITANSI],
-    'penuh namun FMS masih invoice' => ['FULL', 'INVOICE', 'Invoice pembayaran Anda', 'Invoice', InvoicePesertaMail::VIEW_INVOICE],
+    // Pembuka diawali "Terima kasih. " supaya tidak cocok dengan teks pratinjau (preheader) yang memuat kalimat serupa.
+    'DP dengan invoice' => ['DP', 'INVOICE', 'Invoice', InvoicePesertaMail::VIEW_INVOICE, 'Terima kasih. Pembayaran DP Anda sudah kami terima', 'Terdaftar – menunggu pelunasan'],
+    'penuh dengan kwitansi' => ['FULL', 'KWITANSI', 'Kwitansi', InvoicePesertaMail::VIEW_KWITANSI, 'Terima kasih. Pembayaran Anda sudah lunas dan kepesertaan Anda di program', 'Terkonfirmasi – lunas'],
+    'DP namun FMS sudah menerbitkan kwitansi' => ['DP', 'KWITANSI', 'Kwitansi', InvoicePesertaMail::VIEW_KWITANSI, 'Terima kasih. Pembayaran Anda sudah lunas dan kepesertaan Anda di program', 'Terkonfirmasi – lunas'],
+    // Pembayaran penuh tidak boleh disebut "DP", dan tanpa sisa tagihan status tidak boleh berbunyi "menunggu pelunasan".
+    'penuh namun FMS masih invoice' => ['FULL', 'INVOICE', 'Invoice', InvoicePesertaMail::VIEW_INVOICE, 'Terima kasih. Pembayaran Anda sudah kami terima', 'Terdaftar'],
 ]);
 
 it('isi email: program, jadwal, nomor, nominal, biaya layanan, total, dan tanggal bayar; teks biasa ikut tersedia', function () {
@@ -386,7 +397,7 @@ it('isi email: program, jadwal, nomor, nominal, biaya layanan, total, dan tangga
             expect($html)->toContain($potongan);
         }
 
-        expect($teks)->toContain('INVOICE PEMBAYARAN ANDA')->toContain('Nominal pembayaran : Rp 500.000')->toContain('Total dibayar      : Rp 504.440')
+        expect($teks)->toContain('PENDAFTARAN ANDA TERKONFIRMASI')->toContain('Nominal pembayaran : Rp 500.000')->toContain('Total dibayar      : Rp 504.440')
             ->and($html)->toContain(config('contact.email'))->toContain('https://wa.me/'.wa_number());
 
         return true;
@@ -600,9 +611,9 @@ it('lewat pengirim sungguhan (transport array): pesan MIME memuat penerima, repl
         ->and($email->getFrom()[0]->getAddress())->toBe('noreply@trilogika.example')
         ->and($email->getReplyTo()[0]->getAddress())->toBe(config('contact.email'))
         ->and($email->getBcc())->toBe([])
-        ->and($email->getSubject())->toBe('Invoice 00457 - Program Uji Pembayaran')
-        ->and($email->getTextBody())->toContain('INVOICE PEMBAYARAN ANDA')
-        ->and($email->getHtmlBody())->toContain('Invoice pembayaran Anda')
+        ->and($email->getSubject())->toBe('Pendaftaran terkonfirmasi – Program Uji Pembayaran (Invoice 00457)')
+        ->and($email->getTextBody())->toContain('PENDAFTARAN ANDA TERKONFIRMASI')
+        ->and($email->getHtmlBody())->toContain('Pendaftaran Anda terkonfirmasi')
         ->and($email->getAttachments())->toHaveCount(1)
         ->and($email->getAttachments()[0]->getFilename())->toBe('Invoice_00457_Budi_Santoso.pdf')
         ->and($email->getAttachments()[0]->getMediaType().'/'.$email->getAttachments()[0]->getMediaSubtype())->toBe('application/pdf')

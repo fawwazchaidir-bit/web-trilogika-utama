@@ -1,21 +1,21 @@
 {{--
-    Versi teks biasa email invoice/kwitansi peserta (bagian alternatif untuk pembaca email tanpa HTML). Variabel: $isi.
+    Versi teks biasa email "Pendaftaran Anda terkonfirmasi" (invoice/kwitansi peserta; bagian alternatif untuk pembaca email tanpa
+    HTML). Teks mengikuti B1 dan B2 (31 Des 2026) dan memuat nilai yang SAMA dengan HTML. Variabel: $isi.
     Keluaran teks tidak di-escape HTML (dikirim sebagai text/plain), jadi nilai dinamis memakai {!! !!} dan hanya berasal
     dari FmsEmailIsi (satu baris, dipotong). Sisa pembayaran, batas pelunasan, dan tautan WhatsApp dibaca dari FmsEmailIsi
     yang SAMA dengan versi HTML (dihitung sekali), dan URL selalu di akhir baris supaya tanda baca tidak ikut tertaut.
 --}}
-{{ $isi->kwitansi() ? 'KWITANSI PEMBAYARAN ANDA' : 'INVOICE PEMBAYARAN ANDA' }}
+{{ mb_strtoupper(\App\Services\Fms\FmsEmailIsi::JUDUL_EMAIL) }}
 
 Yth. {!! $isi->namaPeserta !!},
 
-Terima kasih telah mendaftar di {!! config('app.name') !!}. Kami telah menerima pembayaran Anda untuk program {!! $isi->judulProgram !!}.
-
-{{ $isi->kwitansi() ? 'Kwitansi terlampir pada email ini dalam format PDF. Mohon simpan sebagai bukti pembayaran Anda.' : 'Invoice terlampir pada email ini dalam format PDF. Mohon simpan sebagai arsip Anda.' }}
+{!! $isi->pembukaSebelumProgram() !!}{!! $isi->judulProgram !!}{!! $isi->pembukaSesudahProgram() !!}
 
 Program            : {!! $isi->judulProgram !!}
 @if ($isi->jadwal !== null)
 Jadwal             : {!! $isi->jadwal !!}
 @endif
+Status kepesertaan : {{ $isi->statusKepesertaan() }}
 @if ($isi->nomorDokumen !== null)
 Nomor {{ $isi->kwitansi() ? 'kwitansi' : 'invoice' }}{{ $isi->kwitansi() ? '    ' : '      ' }}: {!! $isi->nomorDokumen !!}
 @endif
@@ -37,6 +37,10 @@ Mohon dilunasi paling lambat {!! $isi->batasPelunasan !!}.
 Lunasi via WhatsApp: {!! $isi->urlWaPelunasan !!}
 @endif
 @endif
+@if ($isi->adaKalimatUjiKompetensi())
+
+{{ \App\Services\Fms\FmsEmailIsi::KALIMAT_UJI_KOMPETENSI }}
+@endif
 @if ($isi->adaLangkahBerikutnya())
 
 LANGKAH BERIKUTNYA
@@ -51,6 +55,9 @@ Bila perlu, hubungi admin melalui WhatsApp: {!! $isi->urlWaAdmin !!}
 @endif
 @endif
 
+{{ $isi->kalimatLampiran() }}
+
+@if ($isi->adaKontak)
 Bila ada data yang tidak sesuai atau Anda membutuhkan informasi lebih lanjut, silakan hubungi kami:
 @if (filled(config('contact.email')))
 Email    : {!! config('contact.email') !!}
@@ -60,6 +67,7 @@ WhatsApp : {{ wa_url() }}
 @endif
 @if (filled(phone_number()))
 Telepon  : {{ phone_number() }}
+@endif
 @endif
 @if ($isi->adaAjakanRekan())
 
