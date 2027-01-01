@@ -1,8 +1,18 @@
 name: tests
 
+# Hemat kuota CI: branch PR diuji SEKALI lewat pull_request (bukan dua kali, lewat push dan pull_request sekaligus);
+# push hanya untuk main (tiap commit di main diuji, tidak pernah dibatalkan atau digantikan). Run PR yang lama dibatalkan
+# otomatis bila ada push baru ke PR yang sama. Konsekuensi: branch yang belum punya PR tidak diuji di GitHub.
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  # PR: satu grup per nomor PR, jadi push baru membatalkan run lama PR itu. Push ke main: grup unik per commit (sha),
+  # jadi tidak ada run main yang saling membatalkan atau digantikan.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
