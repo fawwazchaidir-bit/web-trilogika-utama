@@ -25,7 +25,7 @@ use Illuminate\Support\Str;
  * pembuka, baris "Status kepesertaan", dan subjek dihitung di sini (JUDUL_EMAIL, pembukaSebelumProgram, pembukaSesudahProgram,
  * statusKepesertaan, subjek), jadi versi HTML dan teks tidak pernah berbeda. Keputusan CEO 1 Jan 2027: kalimat Uji Kompetensi
  * TIDAK PERNAH tampil (tidak ada penanda program berujian, tidak ada kolom baru di form program); sebagai gantinya batas
- * pelunasan berbunyi "H-1 sebelum pelaksanaan diklat" (keteranganBatas()).
+ * pelunasan berbunyi "H-1 sebelum pelaksanaan diklat" (frasa disusun sekali oleh susunKeteranganBatas()).
  *
  * Isi tambahan menurut tipe dokumen (keputusan pemilik 22 Des 2026, F-3), SEMUANYA dihitung sekali di sini dan dibaca
  * apa adanya oleh versi HTML dan versi teks, supaya kedua versi tidak pernah berbeda angka atau tanggal:
@@ -333,13 +333,14 @@ final class FmsEmailIsi
      * Batas pelunasan: tanggal mulai jadwal (tanggal kalender WIB) dikurangi FMS_EMAIL_PELUNASAN_HARI hari. "Sudah lewat"
      * dibandingkan dengan HARI INI (WIB) saat email disusun, bukan saat pembayaran; batas yang jatuh hari ini masih
      * berlaku ("paling lambat" hari ini). Tanpa jadwal, jadwal belajar mandiri, atau batas yang sudah lewat: teks umum
-     * TEKS_SEBELUM_KELAS tanpa keterangan. Bila batas berupa tanggal, keterangannya dihitung di sini (keteranganBatas()).
+     * TEKS_SEBELUM_KELAS tanpa keterangan. Bila batas berupa tanggal, keterangannya disusun oleh susunKeteranganBatas().
      *
      * start_time dibaca dengan zona aplikasi (app.timezone = Asia/Jakarta, nilainya tersimpan sebagai waktu WIB), lalu
      * dipastikan ke WIB sebelum diambil tanggalnya, sehingga kelas yang mulai 00:30 atau 23:30 WIB tetap memakai tanggal
      * kalender WIB yang sama (aturan yang sama dengan jadwal()).
+     *
+     * @return array{0: string, 1: ?string} [batas (tanggal atau TEKS_SEBELUM_KELAS), keterangan atau null]
      */
-    /** @return array{0: string, 1: ?string} [batas (tanggal atau TEKS_SEBELUM_KELAS), keterangan atau null] */
     private static function batasPelunasan(PesanProgram $pesanan, ?CarbonInterface $sekarang): array
     {
         $jadwal = $pesanan->schedule;
@@ -354,14 +355,14 @@ final class FmsEmailIsi
 
         return $batas->lessThan($hariIni)
             ? [self::TEKS_SEBELUM_KELAS, null]
-            : [$batas->translatedFormat('d F Y'), self::keteranganBatas($hari)];
+            : [$batas->translatedFormat('d F Y'), self::susunKeteranganBatas($hari)];
     }
 
     /**
      * Keterangan di belakang tanggal batas pelunasan, dihitung sekali di sini (tidak ditulis ulang di templat):
      * "H-1 sebelum pelaksanaan diklat" (bawaan), "H-3 sebelum pelaksanaan diklat", dan "hari pelaksanaan diklat" bila 0 hari.
      */
-    public static function keteranganBatas(int $hari): string
+    public static function susunKeteranganBatas(int $hari): string
     {
         return $hari === 0 ? 'hari pelaksanaan diklat' : 'H-'.$hari.' sebelum pelaksanaan diklat';
     }

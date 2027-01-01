@@ -617,7 +617,7 @@ Judul program dipotong 70 karakter di subjek (lalu "..."). Tanda pisah di subjek
 >
 > Salam, {nama aplikasi}
 
-**Keputusan CEO 1 Jan 2027 atas PR #80** (spesifikasi: `docs/TUGAS-DEVELOPER-EMAIL-FMS-DAN-ALAMAT-RESMI.md`):
+**Keputusan CEO 1 Jan 2027 atas PR #80** (spesifikasi: `docs/TUGAS-DEVELOPER-EMAIL-FMS-DAN-ALAMAT-RESMI.md` di branch `claude/epic-volta-mwvc1q`, belum ada di `main`):
 
 | Butir | Keputusan |
 |---|---|
@@ -685,7 +685,7 @@ Markdown) sehingga tidak pernah diurai sebagai Markdown, dan nama seperti `[Klik
 
 Pilihan developer yang tidak ditentukan spesifikasi dan mudah diubah: (1) program LMS tanpa URL login tidak mendapat teks pengganti; (2) batas pelunasan yang sudah lewat memakai "sebelum pelaksanaan diklat dimulai" (semula "sebelum kelas dimulai"; diubah CEO 1 Jan 2027) juga untuk kelas yang sudah berjalan; (3) sisa dibaca saat email disusun (bukan saat DP dibayar); (4) baris ajakan "rekan" hanya di kwitansi, tidak di invoice; (5) batas panjang pesan WhatsApp (60, 80, 40 karakter) dan rentang `FMS_EMAIL_PELUNASAN_HARI` 0 sampai 60.
 
-**Diterima CEO pada 24 Des 2026** (nilai bawaan di Lampiran usulan, tanpa perubahan perilaku): butir (2) (F3-U2), butir (3) (F3-U1), butir (5) (F3-U4), dan F3-U3 (blok "Langkah berikutnya" tampil untuk setiap dokumen KWITANSI karena FMS yang menentukan lunas). Butir (1) dan (4) tidak termasuk Lampiran dan tetap pilihan developer yang belum diputuskan pemilik.
+**Diterima CEO pada 24 Des 2026** (nilai bawaan di Lampiran usulan, tanpa perubahan perilaku; kecuali F3-U2, yang teks penggantinya diubah CEO 1 Jan 2027 menjadi "sebelum pelaksanaan diklat dimulai"): butir (2) (F3-U2), butir (3) (F3-U1), butir (5) (F3-U4), dan F3-U3 (blok "Langkah berikutnya" tampil untuk setiap dokumen KWITANSI karena FMS yang menentukan lunas). Butir (1) dan (4) tidak termasuk Lampiran dan tetap pilihan developer yang belum diputuskan pemilik.
 
 ### Sebelum menyalakan email
 

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Tests\Support\FmsFixtures as FX;
 use Tests\Support\PembayaranFixtures as F;
 
@@ -167,6 +168,47 @@ function eiPolaBatas(string $batas, ?string $keterangan = 'H-1 sebelum pelaksana
         .($keterangan === null ? '' : ' \('.preg_quote($keterangan, '/').'\)').'\./';
 }
 
+/**
+ * Muat berkas config dengan variabel env berawalan tertentu dikosongkan, supaya yang diuji adalah BAWAAN berkasnya, bukan isi
+ * .env mesin yang menjalankan tes (mis. .env lama dengan FMS_EMAIL_PELUNASAN_HARI=7 atau CONTACT_ADDRESS lama).
+ *
+ * @param  list<string>  $awalan
+ */
+function eiConfigTanpaEnv(string $berkas, array $awalan): array
+{
+    $cocok = fn ($kunci) => is_string($kunci) && array_filter($awalan, fn ($a) => str_starts_with($kunci, $a)) !== [];
+    $semula = ['env' => [], 'server' => [], 'proses' => []];
+
+    foreach (['env' => $_ENV, 'server' => $_SERVER, 'proses' => getenv()] as $tempat => $isi) {
+        foreach ($isi as $kunci => $nilai) {
+            if ($cocok($kunci)) {
+                $semula[$tempat][$kunci] = $nilai;
+            }
+        }
+    }
+
+    foreach (array_unique([...array_keys($semula['env']), ...array_keys($semula['server']), ...array_keys($semula['proses'])]) as $kunci) {
+        unset($_ENV[$kunci], $_SERVER[$kunci]);
+        putenv($kunci);
+    }
+
+    try {
+        return require base_path($berkas);
+    } finally {
+        foreach ($semula['env'] as $kunci => $nilai) {
+            $_ENV[$kunci] = $nilai;
+        }
+
+        foreach ($semula['server'] as $kunci => $nilai) {
+            $_SERVER[$kunci] = $nilai;
+        }
+
+        foreach ($semula['proses'] as $kunci => $nilai) {
+            putenv($kunci.'='.$nilai);
+        }
+    }
+}
+
 /** Semua varian dokumen yang dipakai pemeriksaan "tanpa promosi". @return array<string, FmsEmailIsi> */
 function eiSemuaVarian(): array
 {
@@ -187,7 +229,8 @@ function eiSemuaVarian(): array
 // ---------------------------------------------------------------------------------------------------------------------
 
 it('config email_pelunasan_hari: bawaan 1 (H-1, keputusan CEO 1 Jan 2027), dan terbaca sebagai bilangan bulat', function () {
-    $fms = require base_path('config/fms.php');
+    $fms = eiConfigTanpaEnv('config/fms.php', ['FMS_']);
+    config(['fms.email_pelunasan_hari' => $fms['email_pelunasan_hari']]);
 
     expect($fms['email_pelunasan_hari'])->toBe(1)
         ->and(FmsKonfigurasi::PELUNASAN_HARI_BAWAAN)->toBe(1)
@@ -1019,12 +1062,29 @@ it('invoice tanpa sisa tagihan (FMS masih invoice, atau DP sudah dilunasi): stat
     }
 })->with(['pembayaran penuh' => 'penuh', 'DP sudah dilunasi' => 'dilunasi']);
 
-it('kalimat Uji Kompetensi tidak pernah muncul: email DP dan kwitansi, HTML dan teks polos, subjek dan pratinjau, apa pun data program (keputusan CEO 1 Jan 2027)', function () {
+/**
+ * Apakah badan email memuat frasa Uji Kompetensi (atau kalimat tambahan lamanya) SELAIN sebagai bagian dari judul program?
+ * Judul program adalah data admin dan boleh memuat kata itu ("Persiapan Uji Kompetensi K3"), jadi judul dibuang dulu
+ * (apa adanya, ter-escape HTML, dan terpotong seperti di subjek 70 dan pratinjau 60 karakter).
+ */
+function eiMemuatUjiKompetensi(FmsEmailIsi $isi, string $badan): bool
+{
+    $judul = $isi->judulProgram;
+    $varian = array_unique([$judul, e($judul), Str::limit($judul, 70, '...'), Str::limit($judul, 60, '...'), e(Str::limit($judul, 70, '...')), e(Str::limit($judul, 60, '...'))]);
+    usort($varian, fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+
+    $sisa = mb_strtolower(str_ireplace($varian, '', $badan));
+
+    return str_contains($sisa, 'uji kompetensi') || str_contains($sisa, 'tetap dapat mengikuti kelas');
+}
+
+it('kalimat Uji Kompetensi tidak pernah muncul: email DP dan kwitansi, HTML dan teks polos, subjek dan pratinjau, walau program bertanda bnsp dan bersekema (keputusan CEO 1 Jan 2027)', function () {
     // Program yang "berujian" menurut semua kandidat penanda lama (setifikasi bnsp, skema terisi): tetap tanpa kalimat itu.
     $skema = SkemaSertifikasi::create(['jenis' => 'Pelatihan', 'nomor' => 'SKM-UJI-1', 'judul' => 'Skema Uji']);
     [$pesanan, $buku] = eiSiapkan(['judul' => 'Program Tata Boga Bersertifikat']);
     Program::query()->where('title', 'Program Tata Boga Bersertifikat')->firstOrFail()->forceFill(['setifikasi' => 'bnsp', 'schema_id' => $skema->id])->save();
     [$penuh, $bukuPenuh] = eiSiapkan(['jenis' => 'FULL', 'judul' => 'Program Penuh Bersertifikat']);
+    [$judulUji, $bukuJudulUji] = eiSiapkan(['judul' => 'Persiapan Uji Kompetensi K3']);
 
     $dp = eiIsi($pesanan, $buku);
     $varian = [
@@ -1032,24 +1092,33 @@ it('kalimat Uji Kompetensi tidak pernah muncul: email DP dan kwitansi, HTML dan 
         'invoice DP tanpa sisa' => eiSalin($dp, ['sisaPelunasan' => 0]),
         'kwitansi DP berskema' => eiIsi($pesanan, $buku, 'KWITANSI'),
         'invoice pembayaran penuh' => eiIsi($penuh, $bukuPenuh),
+        'invoice DP berjudul memuat kata Uji Kompetensi' => eiIsi($judulUji, $bukuJudulUji),
+        'kwitansi berjudul memuat kata Uji Kompetensi' => eiIsi($judulUji, $bukuJudulUji, 'KWITANSI'),
     ] + eiSemuaVarian();
 
     foreach ($varian as $nama => $isi) {
         $html = eiHtml($isi);
 
         foreach (['HTML' => $html, 'teks HTML' => eiTeksHtml($html), 'teks polos' => eiTeks($isi), 'subjek' => $isi->subjek(), 'pratinjau' => $isi->preheader()] as $bagian => $badan) {
-            $kecil = mb_strtolower($badan);
-
-            expect(str_contains($kecil, 'uji kompetensi'))->toBeFalse("{$nama} / {$bagian} memuat \"Uji Kompetensi\"")
-                ->and(str_contains($kecil, 'tetap dapat mengikuti kelas'))->toBeFalse("{$nama} / {$bagian} memuat kalimat tambahan lama");
+            expect(eiMemuatUjiKompetensi($isi, $badan))->toBeFalse("{$nama} / {$bagian} memuat frasa Uji Kompetensi di luar judul program");
         }
     }
+
+    // Kontrol positif: pemeriksa memang menangkap kalimat lama bila disisipkan, dan tidak tertipu judul program yang memuat frasa itu.
+    $kalimatLama = 'Anda tetap dapat mengikuti kelas meskipun pembayaran belum lunas. Uji Kompetensi baru bisa dilaksanakan setelah pelunasan.';
+    $berjudulUji = $varian['invoice DP berjudul memuat kata Uji Kompetensi'];
+
+    expect(eiMemuatUjiKompetensi($dp, eiTeks($dp)."\n".$kalimatLama))->toBeTrue()
+        ->and(eiMemuatUjiKompetensi($berjudulUji, eiTeks($berjudulUji)."\n".$kalimatLama))->toBeTrue()
+        ->and(str_contains(mb_strtolower($berjudulUji->subjek()), 'uji kompetensi'))->toBeTrue()
+        ->and(eiMemuatUjiKompetensi($berjudulUji, $berjudulUji->subjek()))->toBeFalse();
 });
 
 it('tidak ada sisa fitur Uji Kompetensi di kode: tanpa partial, konstanta, properti, dan metode penanda program berujian', function () {
     expect(file_exists(resource_path('views/emails/fms/partials/uji-kompetensi.blade.php')))->toBeFalse()
         ->and(defined(FmsEmailIsi::class.'::KALIMAT_UJI_KOMPETENSI'))->toBeFalse()
         ->and(property_exists(FmsEmailIsi::class, 'programBerujian'))->toBeFalse()
+        ->and(method_exists(FmsEmailIsi::class, 'programBerujian'))->toBeFalse()
         ->and(method_exists(FmsEmailIsi::class, 'adaKalimatUjiKompetensi'))->toBeFalse();
 });
 
@@ -1178,7 +1247,11 @@ it('logo: header memakai logo berlatar putih (tetap terbaca di mode gelap paksaa
 it('alamat bawaan email = alamat resmi (keputusan CEO 1 Jan 2027), sama dengan Kebijakan Privasi, dan tampil di footer email', function () {
     $resmi = 'Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291';
 
-    expect((require base_path('config/contact.php'))['address'])->toBe($resmi);
+    $bawaan = eiConfigTanpaEnv('config/contact.php', ['CONTACT_'])['address'];
+    expect($bawaan)->toBe($resmi);
+
+    // Footer email memakai config('contact.address'); pakai bawaan berkasnya, bukan nilai CONTACT_ADDRESS di .env mesin ini.
+    config(['contact.address' => $bawaan]);
 
     $kebijakan = preg_replace('/\s+/', ' ', strip_tags((string) file_get_contents(resource_path('views/guest/privacy-policy.blade.php'))));
     expect($kebijakan)->toContain($resmi);
