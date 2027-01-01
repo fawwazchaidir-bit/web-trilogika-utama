@@ -1,11 +1,21 @@
 name: tests
 
+# Hemat kuota CI: cabang yang punya PR diuji sekali lewat pull_request, dan push hanya untuk main
+# (hasil merge). Tanpa batasan ini, tiap push ke cabang PR menjalankan dua run yang sama
+# (push dan pull_request). Akibatnya cabang yang di-push tanpa PR tidak diuji sampai PR dibuka.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
+
+# Push baru ke PR yang sama membatalkan run lama yang masih berjalan. Push ke main tidak pernah
+# dibatalkan: grupnya memakai run_id sehingga tiap merge tetap diuji dan tidak saling menggantikan.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   tests:

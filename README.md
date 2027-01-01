@@ -168,7 +168,7 @@ Aplikasi LSP (`lsp.trilogikaedutama.id`) berjalan di folder `public_html/lsp.tri
 php artisan test
 ```
 
-CI (GitHub Actions, `.github/workflows/tests.yml`) menjalankan seluruh test dan memeriksa gaya kode (Pint) untuk file PHP baru.
+CI (GitHub Actions, `.github/workflows/tests.yml`) menjalankan seluruh test dan memeriksa gaya kode (Pint) untuk file PHP baru. CI hanya berjalan untuk Pull Request (sekali per push; run lama di PR yang sama dibatalkan otomatis) dan untuk push ke `main`, jadi cabang yang di-push tanpa PR belum diuji CI, dan PR yang berkonflik dengan `main` tidak diuji sampai konfliknya diselesaikan.
 
 ## Dokumentasi
 
