@@ -1,8 +1,8 @@
 {{--
     Email "Pendaftaran Anda terkonfirmasi" untuk INVOICE (documentType INVOICE dari FMS; umumnya pembayaran DP). Variabel: $isi
     (FmsEmailIsi). Teks mengikuti B1 (disetujui pemilik 31 Des 2026): judul, pembuka, rincian dengan baris "Status kepesertaan",
-    blok sisa pembayaran (F-3a, tidak berubah), kalimat Uji Kompetensi (hanya program berujian; saat ini tidak pernah tampil),
-    kalimat lampiran, kontak, dan salam. Tetap tanpa janji yang belum pasti benar dan tanpa promosi; angka lain hanya yang sudah
+    blok sisa pembayaran (F-3a; batas berbunyi "H-1 sebelum pelaksanaan diklat", keputusan CEO 1 Jan 2027), kalimat lampiran,
+    kontak, dan salam. Tidak ada kalimat Uji Kompetensi (keputusan CEO 1 Jan 2027). Tetap tanpa janji yang belum pasti benar dan tanpa promosi; angka lain hanya yang sudah
     tercatat (nominal, biaya layanan, tanggal bayar); isi resmi ada pada PDF terlampir.
 
     Tata letak: emails.fms.layout (HTML tabel, gaya inline, bukan Markdown). Nilai dinamis hanya lewat {{ }} (di-escape).
@@ -18,10 +18,6 @@
 
 @if ($isi->adaSisaPelunasan())
 @include('emails.fms.partials.sisa-pelunasan', ['isi' => $isi])
-@endif
-
-@if ($isi->adaKalimatUjiKompetensi())
-@include('emails.fms.partials.uji-kompetensi', ['isi' => $isi])
 @endif
 
 @include('emails.fms.partials.lampiran', ['isi' => $isi])

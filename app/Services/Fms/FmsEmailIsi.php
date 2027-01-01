@@ -4,7 +4,6 @@ namespace App\Services\Fms;
 
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
-use App\Models\Program;
 use App\Services\LmsService;
 use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PanelPembayaran;
@@ -24,13 +23,15 @@ use Illuminate\Support\Str;
  *
  * Teks "Pendaftaran Anda terkonfirmasi" (keputusan pemilik 31 Des 2026, instruksi Developer Web utama B1 dan B2): judul, kalimat
  * pembuka, baris "Status kepesertaan", dan subjek dihitung di sini (JUDUL_EMAIL, pembukaSebelumProgram, pembukaSesudahProgram,
- * statusKepesertaan, subjek), jadi versi HTML dan teks tidak pernah berbeda. Kalimat Uji Kompetensi hanya untuk program berujian
- * dan SAAT INI tidak pernah tampil karena belum ada penanda yang andal (lihat programBerujian()).
+ * statusKepesertaan, subjek), jadi versi HTML dan teks tidak pernah berbeda. Keputusan CEO 1 Jan 2027: kalimat Uji Kompetensi
+ * TIDAK PERNAH tampil (tidak ada penanda program berujian, tidak ada kolom baru di form program); sebagai gantinya batas
+ * pelunasan berbunyi "H-1 sebelum pelaksanaan diklat" (keteranganBatas()).
  *
  * Isi tambahan menurut tipe dokumen (keputusan pemilik 22 Des 2026, F-3), SEMUANYA dihitung sekali di sini dan dibaca
  * apa adanya oleh versi HTML dan versi teks, supaya kedua versi tidak pernah berbeda angka atau tanggal:
  *  - invoice DP: sisa tagihan (dari PanelPembayaran::angkaDaftar, bukan rumus baru), batas pelunasan (tanggal mulai
- *    jadwal dikurangi FMS_EMAIL_PELUNASAN_HARI hari, WIB), dan tautan WhatsApp admin dengan pesan terisi;
+ *    jadwal dikurangi FMS_EMAIL_PELUNASAN_HARI hari, WIB; bawaan 1 = H-1) beserta keterangannya, dan tautan WhatsApp admin
+ *    dengan pesan terisi;
  *  - kwitansi: langkah berikutnya (URL login LMS untuk program LMS, atau kabar WhatsApp untuk program lain) dan satu baris
  *    ajakan di bawah. Tanpa promosi, diskon, atau banner.
  */
@@ -55,8 +56,11 @@ final class FmsEmailIsi
     /** Panjang maksimum URL login LMS yang ditampilkan (URL sah yang lebih panjang dari ini dianggap tidak wajar). */
     private const MAKS_URL = 2000;
 
-    /** Pengganti tanggal batas bila jadwal tidak ada, belajar mandiri, atau batas H-N sudah terlewati saat email dibuat. */
-    public const TEKS_SEBELUM_KELAS = 'sebelum kelas dimulai';
+    /**
+     * Pengganti tanggal batas bila jadwal tidak ada, belajar mandiri, atau batas H-N sudah terlewati saat email dibuat
+     * (keputusan CEO 1 Jan 2027: "sebelum pelaksanaan diklat dimulai"). Tanpa keterangan tanggal di belakangnya.
+     */
+    public const TEKS_SEBELUM_KELAS = 'sebelum pelaksanaan diklat dimulai';
 
     /** Satu-satunya kalimat ajakan yang diizinkan di bawah kwitansi (F-3c). */
     public const AJAKAN_REKAN = 'Punya rekan yang butuh pelatihan serupa? Hubungi kami.';
@@ -70,9 +74,6 @@ final class FmsEmailIsi
     public const STATUS_TERDAFTAR = 'Terdaftar';
 
     public const STATUS_LUNAS = 'Terkonfirmasi – lunas';
-
-    /** Kalimat tambahan email DP untuk program berujian (B1). Satu sumber untuk HTML dan teks. */
-    public const KALIMAT_UJI_KOMPETENSI = 'Anda tetap dapat mengikuti kelas meskipun pembayaran belum lunas. Uji Kompetensi baru bisa dilaksanakan setelah pelunasan.';
 
     public function __construct(
         public readonly string $namaPeserta,
@@ -92,6 +93,8 @@ final class FmsEmailIsi
         public readonly int $sisaPelunasan = 0,
         /** Tanggal batas pelunasan ("03 Desember 2026") atau TEKS_SEBELUM_KELAS. */
         public readonly string $batasPelunasan = self::TEKS_SEBELUM_KELAS,
+        /** Keterangan di belakang tanggal batas ("H-1 sebelum pelaksanaan diklat"), atau null bila batas bukan tanggal. */
+        public readonly ?string $keteranganBatas = null,
         /** Tautan WhatsApp admin dengan pesan pelunasan terisi, atau null (nomor WhatsApp lembaga kosong). */
         public readonly ?string $urlWaPelunasan = null,
         /** Program terhubung LMS (programs.lms_course_id terisi). */
@@ -102,8 +105,6 @@ final class FmsEmailIsi
         public readonly ?string $urlWaAdmin = null,
         /** Ada setidaknya satu kontak lembaga (email, WhatsApp, atau telepon) yang akan tampil di bagian kontak. */
         public readonly bool $adaKontak = false,
-        /** Program berujian (ada Uji Kompetensi BNSP): hanya memengaruhi kalimat tambahan email DP. Lihat programBerujian(). */
-        public readonly bool $programBerujian = false,
     ) {}
 
     /**
@@ -126,6 +127,7 @@ final class FmsEmailIsi
         // Blok sisa pelunasan hanya untuk invoice DP; bahan lainnya hanya dihitung bila dipakai.
         $sisa = ! $kwitansi && $dp ? self::sisaTagihan($pesanan) : 0;
         $adaWa = wa_number() !== '';
+        [$batas, $keteranganBatas] = $sisa > 0 ? self::batasPelunasan($pesanan, $sekarang) : [self::TEKS_SEBELUM_KELAS, null];
 
         return new self(
             namaPeserta: $nama !== '' ? $nama : 'Peserta',
@@ -139,33 +141,14 @@ final class FmsEmailIsi
             dibayarPada: $buku->dibayar_at?->copy()->setTimezone(FmsKonfigurasi::ZONA),
             pembayaranDp: $dp,
             sisaPelunasan: $sisa,
-            batasPelunasan: $sisa > 0 ? self::batasPelunasan($pesanan, $sekarang) : self::TEKS_SEBELUM_KELAS,
+            batasPelunasan: $batas,
+            keteranganBatas: $keteranganBatas,
             urlWaPelunasan: $sisa > 0 && $adaWa ? self::urlWaPelunasan($nama !== '' ? $nama : 'Peserta', $judul, $nomor) : null,
             programLms: $programLms,
             urlLoginLms: $kwitansi && $programLms ? self::urlLoginLms() : null,
             urlWaAdmin: $adaWa ? wa_url() : null,
             adaKontak: filled(config('contact.email')) || $adaWa || phone_number() !== '',
-            programBerujian: self::programBerujian($pesanan->program),
         );
-    }
-
-    /**
-     * Program berujian (ada Uji Kompetensi BNSP)? SAAT INI SELALU false: instruksi mewajibkan penanda yang andal dan melarang
-     * menebak dari judul. Kandidat yang ada di data sudah ditelusuri dan tidak dipakai:
-     *  - programs.setifikasi ("pelatihan" atau "bnsp"): maknanya paling tepat dan tampil sebagai lencana di halaman publik, tetapi
-     *    tidak ada form admin atau kode lain yang menulisnya (ProgramRequest tidak memuatnya), jadi nilainya tetap bawaan
-     *    "pelatihan" kecuali diubah langsung di database (isi data produksi tidak dapat dipastikan dari repo);
-     *  - programs.schema_id ("Skema Sertifikasi (Unit Kompetensi)"): diisi admin, tetapi schemas.jenis berupa teks bebas dan
-     *    nilainya beragam (kkni, klaster, okupasi di form; "Pelatihan" di seeder; "LMS" untuk skema bawaan webhook sertifikat),
-     *    tidak dibaca logika mana pun, sehingga skema terisi belum berarti ada uji kompetensi;
-     *  - programs.category_id: ada induk kategori "Sertifikasi BNSP" (seeder) yang dipilih admin per program, tetapi kategori dipakai
-     *    untuk pengelompokan katalog dan wajib dipastikan pemilik apakah semua program di bawahnya berujian.
-     * Pemilik memutuskan sumber penandanya (docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md bagian 6 memuat opsi dan kueri periksa); setelah
-     * diputuskan, ubah metode ini (relasi yang dibutuhkan harus ikut dimuat di FmsPengirimEmail) dan sesuaikan tes penandanya.
-     */
-    private static function programBerujian(?Program $program): bool
-    {
-        return false;
     }
 
     public function kwitansi(): bool
@@ -291,12 +274,6 @@ final class FmsEmailIsi
         return $this->kwitansi() ? ' sudah terkonfirmasi.' : ' sudah kami catat.';
     }
 
-    /** Kalimat tambahan Uji Kompetensi: hanya email DP yang masih menunggu pelunasan, untuk program berujian; tidak pernah di kwitansi. */
-    public function adaKalimatUjiKompetensi(): bool
-    {
-        return $this->programBerujian && $this->adaSisaPelunasan();
-    }
-
     /** Kalimat lampiran di bawah rincian: invoice sebagai arsip, kwitansi sebagai bukti pembayaran. */
     public function kalimatLampiran(): string
     {
@@ -355,25 +332,38 @@ final class FmsEmailIsi
     /**
      * Batas pelunasan: tanggal mulai jadwal (tanggal kalender WIB) dikurangi FMS_EMAIL_PELUNASAN_HARI hari. "Sudah lewat"
      * dibandingkan dengan HARI INI (WIB) saat email disusun, bukan saat pembayaran; batas yang jatuh hari ini masih
-     * berlaku ("paling lambat" hari ini). Tanpa jadwal, jadwal belajar mandiri, atau batas yang sudah lewat: teks umum.
+     * berlaku ("paling lambat" hari ini). Tanpa jadwal, jadwal belajar mandiri, atau batas yang sudah lewat: teks umum
+     * TEKS_SEBELUM_KELAS tanpa keterangan. Bila batas berupa tanggal, keterangannya dihitung di sini (keteranganBatas()).
      *
      * start_time dibaca dengan zona aplikasi (app.timezone = Asia/Jakarta, nilainya tersimpan sebagai waktu WIB), lalu
      * dipastikan ke WIB sebelum diambil tanggalnya, sehingga kelas yang mulai 00:30 atau 23:30 WIB tetap memakai tanggal
      * kalender WIB yang sama (aturan yang sama dengan jadwal()).
      */
-    private static function batasPelunasan(PesanProgram $pesanan, ?CarbonInterface $sekarang): string
+    /** @return array{0: string, 1: ?string} [batas (tanggal atau TEKS_SEBELUM_KELAS), keterangan atau null] */
+    private static function batasPelunasan(PesanProgram $pesanan, ?CarbonInterface $sekarang): array
     {
         $jadwal = $pesanan->schedule;
 
         if ($jadwal === null || $jadwal->start_time === null || $jadwal->isSelfPaced()) {
-            return self::TEKS_SEBELUM_KELAS;
+            return [self::TEKS_SEBELUM_KELAS, null];
         }
 
-        $batas = $jadwal->start_time->copy()->setTimezone(FmsKonfigurasi::ZONA)->startOfDay()
-            ->subDays(app(FmsKonfigurasi::class)->emailPelunasanHari());
+        $hari = app(FmsKonfigurasi::class)->emailPelunasanHari();
+        $batas = $jadwal->start_time->copy()->setTimezone(FmsKonfigurasi::ZONA)->startOfDay()->subDays($hari);
         $hariIni = Carbon::instance($sekarang ?? Carbon::now())->setTimezone(FmsKonfigurasi::ZONA)->startOfDay();
 
-        return $batas->lessThan($hariIni) ? self::TEKS_SEBELUM_KELAS : $batas->translatedFormat('d F Y');
+        return $batas->lessThan($hariIni)
+            ? [self::TEKS_SEBELUM_KELAS, null]
+            : [$batas->translatedFormat('d F Y'), self::keteranganBatas($hari)];
+    }
+
+    /**
+     * Keterangan di belakang tanggal batas pelunasan, dihitung sekali di sini (tidak ditulis ulang di templat):
+     * "H-1 sebelum pelaksanaan diklat" (bawaan), "H-3 sebelum pelaksanaan diklat", dan "hari pelaksanaan diklat" bila 0 hari.
+     */
+    public static function keteranganBatas(int $hari): string
+    {
+        return $hari === 0 ? 'hari pelaksanaan diklat' : 'H-'.$hari.' sebelum pelaksanaan diklat';
     }
 
     /**

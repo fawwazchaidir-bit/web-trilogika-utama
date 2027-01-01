@@ -2,7 +2,7 @@
     Email "Pendaftaran Anda terkonfirmasi" untuk KWITANSI (documentType KWITANSI dari FMS; umumnya pembayaran lunas). Variabel:
     $isi (FmsEmailIsi). Teks mengikuti B2 (disetujui pemilik 31 Des 2026): judul, pembuka, rincian dengan "Status kepesertaan:
     Terkonfirmasi – lunas", blok "Langkah berikutnya" (F-3b, tidak berubah), kalimat lampiran, kontak, satu baris ajakan, dan salam.
-    Kalimat Uji Kompetensi TIDAK PERNAH tampil di email lunas. Sama dengan invoice-peserta: tanpa promosi atau diskon, angka hanya
+    Sama dengan invoice-peserta: tanpa kalimat Uji Kompetensi (keputusan CEO 1 Jan 2027), tanpa promosi atau diskon, angka hanya
     yang sudah tercatat, isi resmi ada pada PDF terlampir.
 
     Tata letak: emails.fms.layout (HTML tabel, gaya inline, bukan Markdown). Nilai dinamis hanya lewat {{ }} (di-escape).

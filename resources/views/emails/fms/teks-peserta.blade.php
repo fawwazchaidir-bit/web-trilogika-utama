@@ -31,15 +31,11 @@ Tanggal pembayaran : {{ $isi->dibayarPada->translatedFormat('d F Y, H:i') }} WIB
 @if ($isi->adaSisaPelunasan())
 
 Sisa pembayaran: {{ \App\Support\Rupiah::format($isi->sisaPelunasan) }}
-Mohon dilunasi paling lambat {!! $isi->batasPelunasan !!}.
+Mohon dilunasi paling lambat {!! $isi->batasPelunasan !!}@if ($isi->keteranganBatas !== null) ({{ $isi->keteranganBatas }})@endif.
 {{ $isi->caraPelunasan() }}
 @if ($isi->urlWaPelunasan !== null)
 Lunasi via WhatsApp: {!! $isi->urlWaPelunasan !!}
 @endif
-@endif
-@if ($isi->adaKalimatUjiKompetensi())
-
-{{ \App\Services\Fms\FmsEmailIsi::KALIMAT_UJI_KOMPETENSI }}
 @endif
 @if ($isi->adaLangkahBerikutnya())
 

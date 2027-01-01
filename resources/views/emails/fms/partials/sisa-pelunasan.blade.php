@@ -10,7 +10,7 @@
 <tr>
 <td style="padding:18px 20px 20px;font-size:15px;line-height:24px;color:#4a3a1c;">
 <p class="sisa-judul" style="margin:0 0 4px;font-size:18px;line-height:26px;color:#6b3a00;"><strong>Sisa pembayaran: {{ \App\Support\Rupiah::format($isi->sisaPelunasan) }}</strong></p>
-<p style="margin:0 0 12px;">Mohon dilunasi paling lambat <strong style="color:#6b3a00;">{{ $isi->batasPelunasan }}</strong>.</p>
+<p style="margin:0 0 12px;">Mohon dilunasi paling lambat <strong style="color:#6b3a00;">{{ $isi->batasPelunasan }}</strong>@if ($isi->keteranganBatas !== null) ({{ $isi->keteranganBatas }})@endif.</p>
 <p style="margin:0;">{{ $isi->caraPelunasan() }}</p>
 @if ($isi->urlWaPelunasan !== null)
 <table role="presentation" class="tombol-lebar" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0;">

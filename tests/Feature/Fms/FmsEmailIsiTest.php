@@ -38,7 +38,7 @@ beforeEach(function () {
         'contact.phone' => '6281300000000',
         'services.lms.url' => '',
         'services.lms.login_url' => '',
-        'fms.email_pelunasan_hari' => 7,
+        'fms.email_pelunasan_hari' => 1,
     ]);
 });
 
@@ -152,15 +152,19 @@ function eiPesanWa(string $url): string
 function eiSisaDanBatas(string $isi): array
 {
     preg_match('/Sisa pembayaran: (Rp [\d.]+)/', strip_tags($isi), $sisa);
-    preg_match('/paling lambat (.+?)\.(?:\s|$)/', strip_tags($isi), $batas);
+    preg_match('/paling lambat (.+?)(?: \([^)]*\))?\.(?:\s|$)/', strip_tags($isi), $batas);
 
     return [$sisa[1] ?? null, $batas[1] ?? null];
 }
 
-/** Pola HTML kalimat batas: tebal pada tanggal (atribut style hasil inliner CSS ikut diperbolehkan). */
-function eiPolaBatas(string $batas): string
+/**
+ * Pola HTML kalimat batas: tebal pada tanggal (atribut style hasil inliner CSS ikut diperbolehkan), lalu keterangan dalam kurung
+ * (bawaan "H-1 sebelum pelaksanaan diklat"; null untuk batas yang bukan tanggal, tanpa kurung sama sekali).
+ */
+function eiPolaBatas(string $batas, ?string $keterangan = 'H-1 sebelum pelaksanaan diklat'): string
 {
-    return '/Mohon dilunasi paling lambat <strong[^>]*>'.preg_quote($batas, '/').'<\/strong>\./';
+    return '/Mohon dilunasi paling lambat <strong[^>]*>'.preg_quote($batas, '/').'<\/strong>'
+        .($keterangan === null ? '' : ' \('.preg_quote($keterangan, '/').'\)').'\./';
 }
 
 /** Semua varian dokumen yang dipakai pemeriksaan "tanpa promosi". @return array<string, FmsEmailIsi> */
@@ -182,14 +186,15 @@ function eiSemuaVarian(): array
 // Konfigurasi FMS_EMAIL_PELUNASAN_HARI
 // ---------------------------------------------------------------------------------------------------------------------
 
-it('config email_pelunasan_hari: bawaan 7, dan terbaca sebagai bilangan bulat', function () {
+it('config email_pelunasan_hari: bawaan 1 (H-1, keputusan CEO 1 Jan 2027), dan terbaca sebagai bilangan bulat', function () {
     $fms = require base_path('config/fms.php');
 
-    expect($fms['email_pelunasan_hari'])->toBe(7)
-        ->and(app(FmsKonfigurasi::class)->emailPelunasanHari())->toBe(7);
+    expect($fms['email_pelunasan_hari'])->toBe(1)
+        ->and(FmsKonfigurasi::PELUNASAN_HARI_BAWAAN)->toBe(1)
+        ->and(app(FmsKonfigurasi::class)->emailPelunasanHari())->toBe(1);
 });
 
-it('FMS_EMAIL_PELUNASAN_HARI dari env: angka dibaca sebagai int; kosong atau bukan angka kembali ke 7 tanpa melempar', function (?string $nilai, int $harapan) {
+it('FMS_EMAIL_PELUNASAN_HARI dari env: angka dibaca sebagai int; kosong atau bukan angka kembali ke 1 tanpa melempar', function (?string $nilai, int $harapan) {
     $asli = [getenv('FMS_EMAIL_PELUNASAN_HARI'), $_ENV['FMS_EMAIL_PELUNASAN_HARI'] ?? null, $_SERVER['FMS_EMAIL_PELUNASAN_HARI'] ?? null];
 
     try {
@@ -218,26 +223,26 @@ it('FMS_EMAIL_PELUNASAN_HARI dari env: angka dibaca sebagai int; kosong atau buk
         }
     }
 })->with([
-    'tidak diatur' => [null, 7],
+    'tidak diatur' => [null, 1],
     'tujuh' => ['7', 7],
     'tiga' => ['3', 3],
     'nol' => ['0', 0],
-    'kosong (hasil salinan .env.example yang dikosongkan)' => ['', 7],
-    'huruf' => ['abc', 7],
+    'kosong (hasil salinan .env.example yang dikosongkan)' => ['', 1],
+    'huruf' => ['abc', 1],
     // Jalur env sungguhan (bukan config() yang disuntik langsung): pecahan dan notasi ilmiah tidak boleh dipotong atau dihitung dulu.
-    'pecahan' => ['3.5', 7],
-    'pecahan yang dibulatkan ke bawah' => ['5.9', 7],
-    'pecahan batas atas' => ['60.9', 7],
-    'notasi ilmiah' => ['1e1', 7],
-    'negatif' => ['-3', 7],
-    'di atas batas' => ['61', 7],
-    'sangat besar' => ['100', 7],
-    'campuran angka dan huruf' => ['9O', 7],
+    'pecahan' => ['3.5', 1],
+    'pecahan yang dibulatkan ke bawah' => ['5.9', 1],
+    'pecahan batas atas' => ['60.9', 1],
+    'notasi ilmiah' => ['1e1', 1],
+    'negatif' => ['-3', 1],
+    'di atas batas' => ['61', 1],
+    'sangat besar' => ['100', 1],
+    'campuran angka dan huruf' => ['9O', 1],
     'dengan spasi' => [' 3 ', 3],
     'batas atas' => ['60', 60],
 ]);
 
-it('emailPelunasanHari(): hanya bilangan bulat 0 sampai 60 yang dipakai; nilai tidak sah kembali ke 7', function (mixed $nilai, int $harapan) {
+it('emailPelunasanHari(): hanya bilangan bulat 0 sampai 60 yang dipakai; nilai tidak sah kembali ke 1', function (mixed $nilai, int $harapan) {
     config(['fms.email_pelunasan_hari' => $nilai]);
 
     expect(app(FmsKonfigurasi::class)->emailPelunasanHari())->toBe($harapan);
@@ -248,18 +253,18 @@ it('emailPelunasanHari(): hanya bilangan bulat 0 sampai 60 yang dipakai; nilai t
     'string angka' => ['14', 14],
     'string angka dengan spasi' => [' 10 ', 10],
     'batas atas' => [60, 60],
-    'negatif' => [-1, 7],
-    'string negatif' => ['-5', 7],
-    'di atas batas' => [61, 7],
-    'sangat besar' => [999999, 7],
-    'huruf' => ['abc', 7],
-    'kosong' => ['', 7],
-    'spasi saja' => ['  ', 7],
-    'null' => [null, 7],
-    'pecahan' => [3.5, 7],
-    'string pecahan' => ['3.5', 7],
-    'boolean' => [true, 7],
-    'larik' => [[3], 7],
+    'negatif' => [-1, 1],
+    'string negatif' => ['-5', 1],
+    'di atas batas' => [61, 1],
+    'sangat besar' => [999999, 1],
+    'huruf' => ['abc', 1],
+    'kosong' => ['', 1],
+    'spasi saja' => ['  ', 1],
+    'null' => [null, 1],
+    'pecahan' => [3.5, 1],
+    'string pecahan' => ['3.5', 1],
+    'boolean' => [true, 1],
+    'larik' => [[3], 1],
 ]);
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -315,7 +320,7 @@ it('nomor invoice yang tidak wajar panjangnya dipotong 60 karakter di subjek dan
 // F-3a: invoice DP, sisa pembayaran
 // ---------------------------------------------------------------------------------------------------------------------
 
-it('invoice DP (DP saja): sisa = tagihan - dibayar, batas H-7 jadwal (WIB), tombol WhatsApp; HTML dan teks sama', function () {
+it('invoice DP (DP saja): sisa = tagihan - dibayar, batas H-1 jadwal (WIB) dengan keterangannya, tombol WhatsApp; HTML dan teks sama', function () {
     [$pesanan, $buku] = eiSiapkan();
     $isi = eiIsi($pesanan, $buku);
     $html = eiHtml($isi);
@@ -323,12 +328,13 @@ it('invoice DP (DP saja): sisa = tagihan - dibayar, batas H-7 jadwal (WIB), tomb
 
     expect($isi->adaSisaPelunasan())->toBeTrue()
         ->and($isi->sisaPelunasan)->toBe(1000000)
-        ->and($isi->batasPelunasan)->toBe('03 Februari 2027')
+        ->and($isi->batasPelunasan)->toBe('09 Februari 2027')
+        ->and($isi->keteranganBatas)->toBe('H-1 sebelum pelaksanaan diklat')
         ->and($html)->toContain('Sisa pembayaran: Rp 1.000.000')
-        ->and($html)->toMatch(eiPolaBatas('03 Februari 2027'))
+        ->and($html)->toMatch(eiPolaBatas('09 Februari 2027'))
         ->and($html)->toContain('Untuk pelunasan, hubungi admin melalui WhatsApp:')
         ->and($html)->toContain('Lunasi via WhatsApp')
-        ->and($teks)->toContain("Sisa pembayaran: Rp 1.000.000\nMohon dilunasi paling lambat 03 Februari 2027.\nUntuk pelunasan, hubungi admin melalui WhatsApp:\nLunasi via WhatsApp: https://wa.me/6281200000000?text=");
+        ->and($teks)->toContain("Sisa pembayaran: Rp 1.000.000\nMohon dilunasi paling lambat 09 Februari 2027 (H-1 sebelum pelaksanaan diklat).\nUntuk pelunasan, hubungi admin melalui WhatsApp:\nLunasi via WhatsApp: https://wa.me/6281200000000?text=");
 
     // Di bawah rincian dan di atas kontak.
     expect(strpos($html, 'Tanggal pembayaran'))->toBeLessThan(strpos($html, 'Sisa pembayaran'))
@@ -427,90 +433,103 @@ it('subjek tidak berubah oleh isi tambahan', function () {
 // F-3a: batas pelunasan
 // ---------------------------------------------------------------------------------------------------------------------
 
-it('batas = tanggal mulai jadwal dikurangi 7 hari dalam tanggal kalender WIB, termasuk tepi tengah malam', function (string $mulai, string $harapan) {
+it('batas = tanggal mulai jadwal dikurangi 1 hari (bawaan) dalam tanggal kalender WIB, termasuk tepi tengah malam', function (string $mulai, string $harapan) {
     [$pesanan, $buku] = eiSiapkan(['jadwal' => [$mulai, '2027-12-31 17:00:00']]);
     $isi = eiIsi($pesanan, $buku);
 
     expect($isi->batasPelunasan)->toBe($harapan)
+        ->and($isi->keteranganBatas)->toBe('H-1 sebelum pelaksanaan diklat')
         ->and(eiSisaDanBatas(eiHtml($isi))[1])->toBe($harapan)
         ->and(eiSisaDanBatas(eiTeks($isi))[1])->toBe($harapan);
 })->with([
-    'pagi' => ['2027-02-10 09:00:00', '03 Februari 2027'],
-    'tepat 00:00 WIB' => ['2027-02-10 00:00:00', '03 Februari 2027'],
-    '00:30 WIB' => ['2027-02-10 00:30:00', '03 Februari 2027'],
-    '23:30 WIB' => ['2027-02-10 23:30:00', '03 Februari 2027'],
-    '23:59 WIB' => ['2027-02-10 23:59:59', '03 Februari 2027'],
-    'melewati batas bulan' => ['2027-03-03 00:30:00', '24 Februari 2027'],
-    'melewati batas tahun' => ['2027-01-03 23:30:00', '27 Desember 2026'],
+    'contoh CEO: jadwal 9 Januari' => ['2027-01-09 09:00:00', '08 Januari 2027'],
+    'pagi' => ['2027-02-10 09:00:00', '09 Februari 2027'],
+    'tepat 00:00 WIB' => ['2027-02-10 00:00:00', '09 Februari 2027'],
+    '00:30 WIB' => ['2027-02-10 00:30:00', '09 Februari 2027'],
+    '23:30 WIB' => ['2027-02-10 23:30:00', '09 Februari 2027'],
+    '23:59 WIB' => ['2027-02-10 23:59:59', '09 Februari 2027'],
+    'melewati batas bulan' => ['2027-03-01 00:30:00', '28 Februari 2027'],
+    'melewati batas tahun' => ['2027-01-01 23:30:00', '31 Desember 2026'],
 ]);
 
-it('FMS_EMAIL_PELUNASAN_HARI mengubah batas (3 hari, 0 hari, dan nilai tidak sah kembali ke 7)', function (mixed $hari, string $harapan) {
+it('FMS_EMAIL_PELUNASAN_HARI mengubah batas dan keterangannya (0, 3, 7 hari); nilai tidak sah kembali ke 1; HTML dan teks sama', function (mixed $hari, string $tanggal, string $keterangan) {
     config(['fms.email_pelunasan_hari' => $hari]);
-    [$pesanan, $buku] = eiSiapkan();
-
-    expect(eiIsi($pesanan, $buku)->batasPelunasan)->toBe($harapan);
-})->with([
-    'tiga hari' => [3, '07 Februari 2027'],
-    'nol hari' => [0, '10 Februari 2027'],
-    'negatif' => [-4, '03 Februari 2027'],
-    'huruf' => ['tujuh', '03 Februari 2027'],
-    'null' => [null, '03 Februari 2027'],
-]);
-
-it('batas yang jatuh hari ini masih berlaku; sehari lewat menjadi "sebelum kelas dimulai" (hari ini diukur dalam WIB)', function (string $sekarangUtc, string $harapan) {
-    $this->travelTo(Carbon::parse($sekarangUtc, 'UTC'));
-    // Kelas mulai 15 Des 2026, jadi batas H-7 = 8 Des 2026.
-    [$pesanan, $buku] = eiSiapkan(['jadwal' => ['2026-12-15 09:00:00', '2026-12-17 17:00:00']]);
+    [$pesanan, $buku] = eiSiapkan(['jadwal' => ['2027-01-09 09:00:00', '2027-01-11 17:00:00']]);
     $isi = eiIsi($pesanan, $buku);
 
-    expect($isi->batasPelunasan)->toBe($harapan)
-        ->and(eiHtml($isi))->toMatch(eiPolaBatas($harapan))
-        ->and(eiTeks($isi))->toContain('paling lambat '.$harapan.'.');
+    expect($isi->batasPelunasan)->toBe($tanggal)
+        ->and($isi->keteranganBatas)->toBe($keterangan)
+        ->and(eiHtml($isi))->toMatch(eiPolaBatas($tanggal, $keterangan))
+        ->and(eiTeks($isi))->toContain('Mohon dilunasi paling lambat '.$tanggal.' ('.$keterangan.').'."\n");
 })->with([
-    '00:30 WIB tanggal batas' => ['2026-12-07 17:30:00', '08 Desember 2026'],
-    '23:30 WIB tanggal batas' => ['2026-12-08 16:30:00', '08 Desember 2026'],
-    '00:30 WIB sehari setelah batas' => ['2026-12-08 17:30:00', FmsEmailIsi::TEKS_SEBELUM_KELAS],
-    'jauh setelah batas' => ['2026-12-12 03:00:00', FmsEmailIsi::TEKS_SEBELUM_KELAS],
+    'bawaan: satu hari' => [1, '08 Januari 2027', 'H-1 sebelum pelaksanaan diklat'],
+    'nol hari: hari pelaksanaan' => [0, '09 Januari 2027', 'hari pelaksanaan diklat'],
+    'tiga hari' => [3, '06 Januari 2027', 'H-3 sebelum pelaksanaan diklat'],
+    'tujuh hari (nilai lama)' => [7, '02 Januari 2027', 'H-7 sebelum pelaksanaan diklat'],
+    'negatif' => [-4, '08 Januari 2027', 'H-1 sebelum pelaksanaan diklat'],
+    'huruf' => ['tujuh', '08 Januari 2027', 'H-1 sebelum pelaksanaan diklat'],
+    'null' => [null, '08 Januari 2027', 'H-1 sebelum pelaksanaan diklat'],
+]);
+
+it('batas yang jatuh hari ini masih berlaku; sehari lewat menjadi "sebelum pelaksanaan diklat dimulai" (hari ini diukur dalam WIB)', function (string $sekarangUtc, string $harapan) {
+    $this->travelTo(Carbon::parse($sekarangUtc, 'UTC'));
+    // Kelas mulai 15 Des 2026, jadi batas H-1 = 14 Des 2026.
+    [$pesanan, $buku] = eiSiapkan(['jadwal' => ['2026-12-15 09:00:00', '2026-12-17 17:00:00']]);
+    $isi = eiIsi($pesanan, $buku);
+    $keterangan = $harapan === 'sebelum pelaksanaan diklat dimulai' ? null : 'H-1 sebelum pelaksanaan diklat';
+
+    expect($isi->batasPelunasan)->toBe($harapan)
+        ->and($isi->keteranganBatas)->toBe($keterangan)
+        ->and(eiHtml($isi))->toMatch(eiPolaBatas($harapan, $keterangan))
+        ->and(eiTeks($isi))->toContain('paling lambat '.$harapan.($keterangan === null ? '' : ' ('.$keterangan.')').".\n");
+})->with([
+    '00:30 WIB tanggal batas' => ['2026-12-13 17:30:00', '14 Desember 2026'],
+    '23:30 WIB tanggal batas' => ['2026-12-14 16:30:00', '14 Desember 2026'],
+    '00:30 WIB sehari setelah batas' => ['2026-12-14 17:30:00', 'sebelum pelaksanaan diklat dimulai'],
+    'jauh setelah batas' => ['2026-12-18 03:00:00', 'sebelum pelaksanaan diklat dimulai'],
 ]);
 
 it('"sudah lewat" dinilai saat email DIBUAT, bukan saat pembayaran dilakukan', function () {
     [$pesanan, $buku] = eiSiapkan(['jadwal' => ['2026-12-20 09:00:00', '2026-12-22 17:00:00']]);
 
-    // Saat DP dibayar (8 Des) batasnya 13 Des masih jauh; email baru disusun 15 Des (retry panjang): sudah lewat.
-    expect(eiIsi($pesanan, $buku)->batasPelunasan)->toBe('13 Desember 2026');
+    // Saat DP dibayar (8 Des) batasnya 19 Des masih jauh; email baru disusun pada hari kelas (retry panjang): sudah lewat.
+    expect(eiIsi($pesanan, $buku)->batasPelunasan)->toBe('19 Desember 2026');
 
-    $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'Asia/Jakarta'));
+    $this->travelTo(Carbon::parse('2026-12-20 08:00:00', 'Asia/Jakarta'));
 
-    expect(eiIsi($pesanan, $buku)->batasPelunasan)->toBe(FmsEmailIsi::TEKS_SEBELUM_KELAS);
+    expect(eiIsi($pesanan, $buku)->batasPelunasan)->toBe(FmsEmailIsi::TEKS_SEBELUM_KELAS)->not->toContain('kelas');
 });
 
-it('tanpa jadwal, jadwal belajar mandiri, atau batas yang sudah lewat: "sebelum kelas dimulai"', function (string $kasus) {
+it('tanpa jadwal, jadwal belajar mandiri, atau batas yang sudah lewat: "sebelum pelaksanaan diklat dimulai", tanpa keterangan tanggal', function (string $kasus) {
     $opsi = match ($kasus) {
         'tanpa jadwal' => ['jadwal' => null],
         'self-paced (catatan)' => ['jadwal' => ['2027-02-10 09:00:00', '2027-02-12 17:00:00'], 'catatan_jadwal' => ProgramSchedule::CATATAN_SELF_PACED],
         'self-paced (rentang 10 tahun)' => ['jadwal' => ['2026-12-20 00:00:00', '2036-12-20 00:00:00']],
         'kelas sudah berjalan' => ['jadwal' => ['2026-12-01 09:00:00', '2026-12-30 17:00:00']],
-        'kelas besok' => ['jadwal' => ['2026-12-09 09:00:00', '2026-12-10 17:00:00']],
+        'kelas hari ini' => ['jadwal' => ['2026-12-08 13:00:00', '2026-12-09 17:00:00']],
     };
     [$pesanan, $buku] = eiSiapkan($opsi);
     $isi = eiIsi($pesanan, $buku);
     $html = eiHtml($isi);
     $teks = eiTeks($isi);
 
-    expect($isi->batasPelunasan)->toBe('sebelum kelas dimulai')
-        ->and($html)->toMatch(eiPolaBatas('sebelum kelas dimulai'))
-        ->and($teks)->toContain('Mohon dilunasi paling lambat sebelum kelas dimulai.')
-        ->and($html)->not->toContain('2036');
-})->with(['tanpa jadwal', 'self-paced (catatan)', 'self-paced (rentang 10 tahun)', 'kelas sudah berjalan', 'kelas besok']);
+    expect($isi->batasPelunasan)->toBe('sebelum pelaksanaan diklat dimulai')
+        ->and($isi->keteranganBatas)->toBeNull()
+        ->and($html)->toMatch(eiPolaBatas('sebelum pelaksanaan diklat dimulai', null))
+        ->and($teks)->toContain("Mohon dilunasi paling lambat sebelum pelaksanaan diklat dimulai.\n")
+        ->and($html)->not->toContain('2036')->not->toContain('sebelum kelas dimulai')->not->toContain('(H-')->not->toContain('hari pelaksanaan diklat')
+        ->and($teks)->not->toContain('sebelum kelas dimulai')->not->toContain('(H-');
+})->with(['tanpa jadwal', 'self-paced (catatan)', 'self-paced (rentang 10 tahun)', 'kelas sudah berjalan', 'kelas hari ini']);
 
 it('batas dapat diuji dengan "hari ini" yang diberikan langsung ke FmsEmailIsi::dari', function () {
     [$pesanan, $buku] = eiSiapkan(['jadwal' => ['2027-02-10 09:00:00', '2027-02-12 17:00:00']]);
     $muat = PesanProgram::query()->with(['program', 'schedule'])->findOrFail($pesanan->id);
 
-    $awal = FmsEmailIsi::dari($muat, $buku, eiPdf(), null, Carbon::parse('2027-02-03 23:00:00', 'Asia/Jakarta'));
-    $lewat = FmsEmailIsi::dari($muat, $buku, eiPdf(), null, Carbon::parse('2027-02-04 00:01:00', 'Asia/Jakarta'));
+    $awal = FmsEmailIsi::dari($muat, $buku, eiPdf(), null, Carbon::parse('2027-02-09 23:00:00', 'Asia/Jakarta'));
+    $lewat = FmsEmailIsi::dari($muat, $buku, eiPdf(), null, Carbon::parse('2027-02-10 00:01:00', 'Asia/Jakarta'));
 
-    expect($awal->batasPelunasan)->toBe('03 Februari 2027')->and($lewat->batasPelunasan)->toBe('sebelum kelas dimulai');
+    expect($awal->batasPelunasan)->toBe('09 Februari 2027')->and($awal->keteranganBatas)->toBe('H-1 sebelum pelaksanaan diklat')
+        ->and($lewat->batasPelunasan)->toBe('sebelum pelaksanaan diklat dimulai')->and($lewat->keteranganBatas)->toBeNull();
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -656,7 +675,7 @@ it('HTML dan teks memuat sisa dan batas yang sama (satu sumber nilai)', function
     $teks = eiSisaDanBatas(eiTeks($isi));
 
     expect($html)->toBe($teks)
-        ->and($html)->toBe(['Rp 750.000', '25 Maret 2027'])
+        ->and($html)->toBe(['Rp 750.000', '31 Maret 2027'])
         ->and($html[0])->toBe(Rupiah::format($isi->sisaPelunasan))
         ->and($html[1])->toBe($isi->batasPelunasan);
 });
@@ -853,7 +872,7 @@ it('lewat fms:kirim-email: invoice DP memuat blok sisa, tombol, dan batas; subje
 
         expect($m->hasSubject('Pendaftaran terkonfirmasi – Program Uji Pembayaran (Invoice 00457)'))->toBeTrue()
             ->and($m->isi->sisaPelunasan)->toBe($pesanan->sisaTagihan())->toBe(1000000)
-            ->and($html)->toContain('Sisa pembayaran: Rp 1.000.000')->toMatch(eiPolaBatas('03 Februari 2027'))
+            ->and($html)->toContain('Sisa pembayaran: Rp 1.000.000')->toMatch(eiPolaBatas('09 Februari 2027'))
             ->and(eiSisaDanBatas($html))->toBe(eiSisaDanBatas($teks))
             ->and(eiPesanWa((string) eiHrefTombol($html)))->toBe('Halo Admin, saya Budi Santoso ingin melunasi pembayaran program Program Uji Pembayaran (No. 00457).');
 
@@ -884,8 +903,8 @@ it('lewat pengirim sungguhan (transport array): bagian teks dan HTML memuat sisa
     $href = (string) eiHrefTombol($html);
 
     expect($email->getSubject())->toBe('Pendaftaran terkonfirmasi – Program Uji Pembayaran (Invoice 00457)')
-        ->and(eiSisaDanBatas($html))->toBe(['Rp 1.000.000', '03 Februari 2027'])
-        ->and(eiSisaDanBatas($teks))->toBe(['Rp 1.000.000', '03 Februari 2027'])
+        ->and(eiSisaDanBatas($html))->toBe(['Rp 1.000.000', '09 Februari 2027'])
+        ->and(eiSisaDanBatas($teks))->toBe(['Rp 1.000.000', '09 Februari 2027'])
         ->and(eiPesanWa($href))->toBe('Halo Admin, saya Budi & "Sari" <Uji> ingin melunasi pembayaran program Program Uji Pembayaran (No. 00457).')
         ->and($teks)->toContain('Lunasi via WhatsApp: '.$href);
 });
@@ -982,7 +1001,7 @@ it('B2 kwitansi lunas (program LMS dan non-LMS): judul, pembuka, "Terkonfirmasi 
 
     foreach ([[$polos, 'Pendaftaran Anda terkonfirmasi'], [$teks, 'PENDAFTARAN ANDA TERKONFIRMASI']] as [$badan, $judul]) {
         eiBerurutan($badan, [$judul, 'Yth. Budi Santoso,', 'Terima kasih.', 'Status kepesertaan', $lms ? 'Akses kelas online Anda di' : 'Tim kami akan menghubungi Anda', 'Kwitansi terlampir pada email ini dalam format PDF. Mohon simpan sebagai bukti pembayaran Anda.', 'Bila ada data yang tidak sesuai', FmsEmailIsi::AJAKAN_REKAN, 'Salam,']);
-        expect($badan)->toContain($langkah)->not->toContain('Sisa pembayaran')->not->toContain('Invoice terlampir')->not->toContain(FmsEmailIsi::KALIMAT_UJI_KOMPETENSI);
+        expect($badan)->toContain($langkah)->not->toContain('Sisa pembayaran')->not->toContain('Invoice terlampir')->not->toContain('Uji Kompetensi');
     }
 })->with(['program LMS' => [true], 'program non-LMS' => [false]]);
 
@@ -1000,45 +1019,38 @@ it('invoice tanpa sisa tagihan (FMS masih invoice, atau DP sudah dilunasi): stat
     }
 })->with(['pembayaran penuh' => 'penuh', 'DP sudah dilunasi' => 'dilunasi']);
 
-it('kalimat Uji Kompetensi: hanya email DP berujian yang masih punya sisa; tidak untuk program tanpa ujian, invoice tanpa sisa, maupun kwitansi', function () {
-    [$pesanan, $buku] = eiSiapkan();
+it('kalimat Uji Kompetensi tidak pernah muncul: email DP dan kwitansi, HTML dan teks polos, subjek dan pratinjau, apa pun data program (keputusan CEO 1 Jan 2027)', function () {
+    // Program yang "berujian" menurut semua kandidat penanda lama (setifikasi bnsp, skema terisi): tetap tanpa kalimat itu.
+    $skema = SkemaSertifikasi::create(['jenis' => 'Pelatihan', 'nomor' => 'SKM-UJI-1', 'judul' => 'Skema Uji']);
+    [$pesanan, $buku] = eiSiapkan(['judul' => 'Program Tata Boga Bersertifikat']);
+    Program::query()->where('title', 'Program Tata Boga Bersertifikat')->firstOrFail()->forceFill(['setifikasi' => 'bnsp', 'schema_id' => $skema->id])->save();
+    [$penuh, $bukuPenuh] = eiSiapkan(['jenis' => 'FULL', 'judul' => 'Program Penuh Bersertifikat']);
+
     $dp = eiIsi($pesanan, $buku);
-    $kalimat = 'Anda tetap dapat mengikuti kelas meskipun pembayaran belum lunas. Uji Kompetensi baru bisa dilaksanakan setelah pelunasan.';
-    expect(FmsEmailIsi::KALIMAT_UJI_KOMPETENSI)->toBe($kalimat);
+    $varian = [
+        'invoice DP berskema dan bertanda bnsp' => $dp,
+        'invoice DP tanpa sisa' => eiSalin($dp, ['sisaPelunasan' => 0]),
+        'kwitansi DP berskema' => eiIsi($pesanan, $buku, 'KWITANSI'),
+        'invoice pembayaran penuh' => eiIsi($penuh, $bukuPenuh),
+    ] + eiSemuaVarian();
 
-    $berujian = eiSalin($dp, ['programBerujian' => true]);
-    expect($berujian->adaKalimatUjiKompetensi())->toBeTrue()
-        ->and(eiTeksHtml(eiHtml($berujian)))->toContain($kalimat)
-        ->and(eiTeks($berujian))->toContain($kalimat);
+    foreach ($varian as $nama => $isi) {
+        $html = eiHtml($isi);
 
-    foreach ([eiTeksHtml(eiHtml($berujian)), eiTeks($berujian)] as $badan) {
-        eiBerurutan($badan, ['Sisa pembayaran: Rp 1.000.000', $kalimat, 'Invoice terlampir pada email ini']);
+        foreach (['HTML' => $html, 'teks HTML' => eiTeksHtml($html), 'teks polos' => eiTeks($isi), 'subjek' => $isi->subjek(), 'pratinjau' => $isi->preheader()] as $bagian => $badan) {
+            $kecil = mb_strtolower($badan);
+
+            expect(str_contains($kecil, 'uji kompetensi'))->toBeFalse("{$nama} / {$bagian} memuat \"Uji Kompetensi\"")
+                ->and(str_contains($kecil, 'tetap dapat mengikuti kelas'))->toBeFalse("{$nama} / {$bagian} memuat kalimat tambahan lama");
+        }
     }
-
-    // Tanpa ujian: tidak tampil (bawaan, dan satu-satunya keadaan hari ini).
-    expect(eiTeksHtml(eiHtml($dp)))->not->toContain($kalimat)->and(eiTeks($dp))->not->toContain($kalimat);
-
-    // Berujian tetapi tidak ada lagi sisa tagihan: kalimat "belum lunas" tidak boleh tampil.
-    $tanpaSisa = eiSalin($berujian, ['sisaPelunasan' => 0]);
-    expect($tanpaSisa->adaKalimatUjiKompetensi())->toBeFalse()->and(eiTeksHtml(eiHtml($tanpaSisa)))->not->toContain($kalimat);
-
-    // Email lunas: tidak pernah, walau program berujian.
-    $kwitansi = eiSalin(eiIsi($pesanan, $buku, 'KWITANSI'), ['programBerujian' => true]);
-    expect($kwitansi->adaKalimatUjiKompetensi())->toBeFalse()
-        ->and(eiTeksHtml(eiHtml($kwitansi)))->not->toContain($kalimat)->and(eiTeks($kwitansi))->not->toContain($kalimat);
 });
 
-it('penanda program berujian: belum ada yang andal, jadi kalimat tidak tampil walau program bertanda bnsp, bersekema, atau berjudul sertifikasi (tidak menebak dari judul)', function () {
-    $skema = SkemaSertifikasi::create(['jenis' => 'Pelatihan', 'nomor' => 'SKM-UJI-1', 'judul' => 'Skema Uji']);
-    [$pesanan, $buku] = eiSiapkan(['judul' => 'Sertifikasi BNSP Uji Kompetensi Tata Boga']);
-    Program::query()->where('title', 'Sertifikasi BNSP Uji Kompetensi Tata Boga')->firstOrFail()->forceFill(['setifikasi' => 'bnsp', 'schema_id' => $skema->id])->save();
-
-    $isi = eiIsi($pesanan, $buku);
-
-    expect($isi->programBerujian)->toBeFalse()->and($isi->adaKalimatUjiKompetensi())->toBeFalse()
-        ->and($isi->adaSisaPelunasan())->toBeTrue()
-        ->and(eiTeksHtml(eiHtml($isi)))->not->toContain(FmsEmailIsi::KALIMAT_UJI_KOMPETENSI)
-        ->and(eiTeks($isi))->not->toContain(FmsEmailIsi::KALIMAT_UJI_KOMPETENSI);
+it('tidak ada sisa fitur Uji Kompetensi di kode: tanpa partial, konstanta, properti, dan metode penanda program berujian', function () {
+    expect(file_exists(resource_path('views/emails/fms/partials/uji-kompetensi.blade.php')))->toBeFalse()
+        ->and(defined(FmsEmailIsi::class.'::KALIMAT_UJI_KOMPETENSI'))->toBeFalse()
+        ->and(property_exists(FmsEmailIsi::class, 'programBerujian'))->toBeFalse()
+        ->and(method_exists(FmsEmailIsi::class, 'adaKalimatUjiKompetensi'))->toBeFalse();
 });
 
 it('subjek: judul program dipotong 70 karakter, nomor dokumen utuh di akhir, dan tanpa nomor tidak ada kurung kosong', function () {
@@ -1152,7 +1164,7 @@ it('warna tanda status: hijau untuk lunas, kuning hanya bila menunggu pelunasan,
         ->and(eiHtml(eiIsi($penuh, $bukuPenuh)))->toContain('background-color:#e6ecf4')->not->toContain('background-color:#fdeccd');
 });
 
-it('logo: header memakai logo berlatar putih (tetap terbaca di mode gelap paksaan), footer logo abu-abu; alamat bawaan sama dengan footer situs', function () {
+it('logo: header memakai logo berlatar putih (tetap terbaca di mode gelap paksaan), footer logo abu-abu', function () {
     foreach (['te-logo-1', 'te-logo-2', 'te-logo-email'] as $berkas) {
         expect(file_exists(public_path('image/'.$berkas.'.png')))->toBeTrue($berkas);
     }
@@ -1161,8 +1173,19 @@ it('logo: header memakai logo berlatar putih (tetap terbaca di mode gelap paksaa
     $gambar = imagecreatefrompng(public_path('image/te-logo-email.png'));
     $sudut = imagecolorsforindex($gambar, imagecolorat($gambar, 0, 0));
     expect($sudut)->toBe(['red' => 255, 'green' => 255, 'blue' => 255, 'alpha' => 0]);
+});
 
-    $bawaan = (require base_path('config/contact.php'))['address'];
-    $footerSitus = preg_replace('/\s+/', ' ', strip_tags((string) file_get_contents(resource_path('views/layouts/front/footer.blade.php'))));
-    expect($bawaan)->toBe('Jl. Kabupaten, Jambon 01/21, Trihanggo, Gamping, Sleman, Yogyakarta 55291')->and($footerSitus)->toContain($bawaan);
+it('alamat bawaan email = alamat resmi (keputusan CEO 1 Jan 2027), sama dengan Kebijakan Privasi, dan tampil di footer email', function () {
+    $resmi = 'Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291';
+
+    expect((require base_path('config/contact.php'))['address'])->toBe($resmi);
+
+    $kebijakan = preg_replace('/\s+/', ' ', strip_tags((string) file_get_contents(resource_path('views/guest/privacy-policy.blade.php'))));
+    expect($kebijakan)->toContain($resmi);
+
+    [$pesanan, $buku] = eiSiapkan();
+    $isi = eiIsi($pesanan, $buku);
+    expect(config('contact.address'))->toBe($resmi)
+        ->and(eiTeksHtml(eiHtml($isi)))->toContain($resmi)
+        ->and(eiHtml($isi))->not->toContain('Jl. Kabupaten');
 });
