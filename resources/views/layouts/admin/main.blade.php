@@ -19,7 +19,7 @@
         <footer>
             <div class="footer clearfix mb-0 text-muted">
                 <div class="float-start">
-                    <p>2026 &copy; Trilogika Edutama</p>
+                    <p>{{ now()->year }} &copy; Trilogika Edutama</p>
                 </div>
                 <div class="float-end">
                     <p>with <span class="text-danger"><i class="bi bi-heart"></i></span> by <a
