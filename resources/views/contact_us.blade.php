@@ -32,8 +32,7 @@
                             <i class="bi bi-geo-alt flex-shrink-0"></i>
                             <div>
                                 <h3>Alamat</h3>
-                                <p>Jl. Lingkar Barat Siliwangi, Nogosaren, RT.05/RW.22 Nogotirto, Gamping, Sleman, D.I.
-                                    Yogyakarta</p>
+                                <p>Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291</p>
                             </div>
                         </div><!-- End Info Item -->
 
