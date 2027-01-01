@@ -180,7 +180,7 @@ CI (GitHub Actions, `.github/workflows/tests.yml`) menjalankan seluruh test dan 
 | [`docs/LMS-WEBHOOK-HMAC.md`](docs/LMS-WEBHOOK-HMAC.md) | Kontrak webhook LMS dan contoh kode pengirim |
 | [`docs/KONTRAK-APL-WEB-UTAMA.md`](docs/KONTRAK-APL-WEB-UTAMA.md) | Kontrak kiriman data peserta dari aplikasi LSP ke web utama (field, aturan penerimaan, kode jawaban, rotasi kunci); isinya sama dengan salinan di repo LSP |
 | [`docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md`](docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md) | Integrasi FMS (pembayaran Midtrans menjadi invoice otomatis; kontrak FMS v1.2): prinsip desain, keputusan D1 sampai D15, keputusan CEO resmi #104 sampai #117 dan prasyarat go-live sisi web, database, backend, tampilan, tes wajib, di luar cakupan (fase 2 dan 3 belum dibangun) |
-| [`docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md`](docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md) | Integrasi FMS (invoice otomatis; kontrak FMS v1.2): prasyarat go-live (#104 sampai #117), bukti webhook server Midtrans, teks email peserta (disetujui 22 Des 2026), UI admin, hak akses, keputusan D1 sampai D15, pertanyaan hosting |
+| [`docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md`](docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md) | Integrasi FMS (invoice otomatis; kontrak FMS v1.2): prasyarat go-live (#104 sampai #117), bukti webhook server Midtrans, teks email peserta ("Pendaftaran Anda terkonfirmasi", disetujui 31 Des 2026; keputusan CEO 1 Jan 2027: tanpa kalimat Uji Kompetensi, batas pelunasan H-1, alamat resmi), UI admin, hak akses, keputusan D1 sampai D15, pertanyaan hosting |
 | [`docs/meta-pixel-guide.md`](docs/meta-pixel-guide.md), [`docs/meta-pixel-quickref.md`](docs/meta-pixel-quickref.md) | Panduan Meta Pixel |
 
 ## Aturan kerja singkat

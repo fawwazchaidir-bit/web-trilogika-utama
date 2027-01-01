@@ -19,4 +19,8 @@ return [
 
     'email' => env('CONTACT_EMAIL', 'info@trilogikaedutama.id'),
 
+    // Alamat resmi lembaga (keputusan CEO 1 Jan 2027; sama dengan Kebijakan Privasi bagian 11) untuk footer email FMS.
+    // Kosong = baris alamat tidak tampil.
+    'address' => env('CONTACT_ADDRESS', 'Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291'),
+
 ];
