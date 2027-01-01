@@ -1,22 +1,18 @@
 {{--
-    Email invoice ke peserta (documentType INVOICE dari FMS; umumnya pembayaran DP). Variabel: $isi (FmsEmailIsi).
-
-    Teks email disetujui pemilik (22 Des 2026) dengan tambahan F-3: pada invoice DP ada blok sisa pembayaran, batas
-    pelunasan, dan tombol WhatsApp admin (partials/sisa-pelunasan). Tetap tanpa janji yang belum pasti benar: tidak
-    menyebut akses belajar atau sertifikat, dan tanpa promosi atau diskon. Angka lain yang tampil hanya yang sudah
+    Email "Pendaftaran Anda terkonfirmasi" untuk INVOICE (documentType INVOICE dari FMS; umumnya pembayaran DP). Variabel: $isi
+    (FmsEmailIsi). Teks mengikuti B1 (disetujui pemilik 31 Des 2026): judul, pembuka, rincian dengan baris "Status kepesertaan",
+    blok sisa pembayaran (F-3a; batas berbunyi "H-1 sebelum pelaksanaan diklat", keputusan CEO 1 Jan 2027), kalimat lampiran,
+    kontak, dan salam. Tidak ada kalimat Uji Kompetensi (keputusan CEO 1 Jan 2027). Tetap tanpa janji yang belum pasti benar dan tanpa promosi; angka lain hanya yang sudah
     tercatat (nominal, biaya layanan, tanggal bayar); isi resmi ada pada PDF terlampir.
 
-    Aturan Markdown: JANGAN menjorok (indentasi 4 spasi menjadi blok kode) dan JANGAN menaruh baris kosong di dalam blok HTML.
-    Nilai dinamis hanya boleh berada di dalam blok HTML yang di-escape (lihat partials/rincian).
+    Tata letak: emails.fms.layout (HTML tabel, gaya inline, bukan Markdown). Nilai dinamis hanya lewat {{ }} (di-escape).
 --}}
-<x-mail::message>
-<h1>Invoice pembayaran Anda</h1>
+@extends('emails.fms.layout')
 
-<p>Yth. {{ $isi->namaPeserta }},</p>
+@section('isi')
+<p style="margin:0 0 14px;">Yth. {{ $isi->namaPeserta }},</p>
 
-<p>Terima kasih telah mendaftar di {{ config('app.name') }}. Kami telah menerima pembayaran Anda untuk program {{ $isi->judulProgram }}.</p>
-
-<p>Invoice terlampir pada email ini dalam format PDF. Mohon simpan sebagai arsip Anda.</p>
+<p style="margin:0;">{{ $isi->pembukaSebelumProgram() }}<strong>{{ $isi->judulProgram }}</strong>{{ $isi->pembukaSesudahProgram() }}</p>
 
 @include('emails.fms.partials.rincian', ['isi' => $isi])
 
@@ -24,8 +20,12 @@
 @include('emails.fms.partials.sisa-pelunasan', ['isi' => $isi])
 @endif
 
-@include('emails.fms.partials.kontak')
+@include('emails.fms.partials.lampiran', ['isi' => $isi])
 
-<p>Salam,<br>
-{{ config('app.name') }}</p>
-</x-mail::message>
+@if ($isi->adaKontak)
+@include('emails.fms.partials.kontak')
+@endif
+
+<p style="margin:26px 0 22px;">Salam,<br>
+<strong>{{ config('app.name') }}</strong></p>
+@endsection

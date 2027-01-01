@@ -238,8 +238,8 @@
                     <p class="header-title">Lembaga Pelatihan Kerja Berbasis Kompetensi</p>
                     <p class="header-name">TRILOGIKA EDUTAMA</p>
                     <p class="header-address">
-                        Jalan Kabupaten, Jambon RT 01 RW 21, Trihanggo, Gamping, Sleman,<br>
-                        Daerah Istimewa Yogyakarta 55291<br>
+                        Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo,<br>
+                        Gamping, Sleman, DI Yogyakarta 55291<br>
                         Email: <a href="mailto:info@trilogikaedutama.id">info@trilogikaedutama.id</a> | +62
                         857-0124-6319 (Hotline) | <a
                             href="https://www.trilogikaedutama.id">www.trilogikaedutama.id</a><br>

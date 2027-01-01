@@ -9,7 +9,7 @@
                 <div class="footer-contact pt-3">
                     <p><strong>Alamat:</strong> 
                         <span>
-                            Jl. Kabupaten, Jambon 01/21, Trihanggo, Gamping, Sleman, Yogyakarta 55291
+                            Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291
                         </span></p>
                     <p><strong>Telepon:</strong> <span><a href="tel:+{{ phone_number() }}">{{ phone_display() }}</a></span></p>
                     <p><strong>Email:</strong> <span><a href="mailto:{{ config('contact.email') }}">{{ config('contact.email') }}</a></span></p>

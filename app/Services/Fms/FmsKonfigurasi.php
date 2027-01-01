@@ -31,8 +31,8 @@ final class FmsKonfigurasi
     /** Bentuk Key ID kredensial FMS (KEY_ID_PATTERN di kontrak). */
     public const POLA_KEY_ID = '/^fmsk_[0-9a-f]{20}\z/';
 
-    /** Bawaan FMS_EMAIL_PELUNASAN_HARI: batas pelunasan di email invoice DP = H-7 jadwal. */
-    public const PELUNASAN_HARI_BAWAAN = 7;
+    /** Bawaan FMS_EMAIL_PELUNASAN_HARI: batas pelunasan di email invoice DP = H-1 jadwal (keputusan CEO 1 Jan 2027; sebelumnya 7). */
+    public const PELUNASAN_HARI_BAWAAN = 1;
 
     /** Batas atas yang masuk akal untuk FMS_EMAIL_PELUNASAN_HARI; lebih dari ini dianggap salah ketik. */
     public const PELUNASAN_HARI_MAKS = 60;
@@ -55,7 +55,7 @@ final class FmsKonfigurasi
     }
 
     /**
-     * Berapa hari sebelum tanggal mulai kelas email invoice DP meminta pelunasan (FMS_EMAIL_PELUNASAN_HARI, bawaan 7).
+     * Berapa hari sebelum tanggal mulai kelas email invoice DP meminta pelunasan (FMS_EMAIL_PELUNASAN_HARI, bawaan 1).
      * Hanya bilangan bulat 0 sampai 60 yang diterima; selain itu (kosong, bukan angka, pecahan, notasi ilmiah, negatif,
      * terlalu besar, atau bukan angka sama sekali) dibaca sebagai bawaan. Salah ketik di .env tidak boleh melempar galat
      * di tengah pengiriman email, dan tidak boleh diam-diam menggeser batas pelunasan ke tanggal yang aneh.
@@ -66,7 +66,7 @@ final class FmsKonfigurasi
     }
 
     /**
-     * Nilai FMS_EMAIL_PELUNASAN_HARI yang dipakai untuk $nilai mentah: bilangan bulat 0 sampai 60, selain itu 7. Dipanggil
+     * Nilai FMS_EMAIL_PELUNASAN_HARI yang dipakai untuk $nilai mentah: bilangan bulat 0 sampai 60, selain itu 1. Dipanggil
      * config/fms.php pada nilai env mentah (supaya "3.5" tidak terpotong menjadi 3 dan "1e1" tidak dihitung menjadi 10 sebelum
      * divalidasi) dan emailPelunasanHari() pada nilai config (yang di tes bisa disuntik langsung).
      */
