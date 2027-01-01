@@ -15,6 +15,21 @@ cd ~/public_html && php artisan down && git pull --ff-only && composer install -
 
 ---
 
+## 1 Jan 2027 · `6ee791e` · PR #82, #83, #84
+
+**Isi:**
+- #82: dokumen (log deploy `d8c3b9e` dan instruksi keputusan CEO PR #80/#81), tanpa perubahan perilaku.
+- #83: tahun hak cipta di footer situs, footer lama, dan panel admin memakai `now()->year` (berganti sendiri tiap 1 Januari WIB).
+- #84: workflow CI (`push` hanya `main`, branch PR diuji lewat `pull_request`, run lama dibatalkan); tidak menyentuh server.
+
+**Langkah:** perintah deploy standar, tanpa migrasi, tanpa backup database (tidak ada migrasi). Versi sebelumnya `d8c3b9e`. Keluaran: `6ee791e4 (HEAD -> main, origin/main, origin/HEAD)`, `DEPLOY_SELESAI`.
+
+**Verifikasi live (dari server):** `/`, `/programs`, `/login` semuanya 200; footer beranda memuat `© 2027`.
+
+**Belum diverifikasi:** `php artisan app:cek-jadwal` sesudah deploy (catatan "Terakhir berhasil" terhapus oleh `cache:clear`; `payments:sync-pending` seharusnya tercatat lagi dalam 10 menit).
+
+---
+
 ## 1 Jan 2027 · `d8c3b9e` · PR #78, #79, #80, #81
 
 **Isi:**
