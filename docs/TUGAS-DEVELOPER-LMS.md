@@ -95,7 +95,7 @@ Website memakai daftar ini di form admin program (memilih kursus LMS). Field yan
 
 ## L-5. URL login peserta
 
-Website menampilkan URL login LMS ke admin ("Copy Semua" di halaman enrollment) dengan format `{domain LMS}/login`.
+Website menampilkan URL login LMS ke admin (kartu info dan tombol "Copy Pesan untuk Peserta" di halaman enrollment) dengan format `{domain LMS}/login`.
 - Konfirmasi domain final produksi (`https://lms.trilogikaedutama.id`?).
 - Konfirmasi path `/login` tidak akan berubah. Bila berubah, kabari tim website: URL ini bisa diatur lewat `LMS_LOGIN_URL`.
 

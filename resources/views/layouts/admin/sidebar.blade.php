@@ -105,6 +105,29 @@
                     </ul>
                 </li>
 
+                {{-- Pembayaran (Group) untuk admin biasa: hanya "Sinkron FMS", dan hanya bila integrasi FMS menyala. --}}
+                @if ($fmsTampil)
+                    <li class="sidebar-item has-sub {{ $sidebarActive['pembayaran'] ? 'active open' : '' }}">
+                        <a href="#" class='sidebar-link {{ $sidebarActive['pembayaran'] ? 'active' : '' }}'>
+                            <i class="bi bi-cash-stack"></i>
+                            <span>Pembayaran</span>
+                            @if ($jumlahFmsPerluTindakan > 0)
+                                <span class="badge bg-warning text-dark ms-2" data-badge-fms="grup">{{ $jumlahFmsPerluTindakan }}</span>
+                            @endif
+                        </a>
+                        <ul class="submenu" style="{{ $sidebarActive['pembayaran'] ? 'display:block;' : '' }}">
+                            <li class="submenu-item {{ request()->is('admin/pembayaran/sinkron-fms*') ? 'active' : '' }}">
+                                <a href="{{ route('admin.fms.index') }}" class="text-nowrap pe-2">
+                                    Sinkron FMS
+                                    @if ($jumlahFmsPerluTindakan > 0)
+                                        <span class="badge bg-danger ms-1" data-badge-fms="menu">{{ $jumlahFmsPerluTindakan }}</span>
+                                    @endif
+                                </a>
+                            </li>
+                        </ul>
+                    </li>
+                @endif
+
                 {{-- Pages Feature (submenu) - cek beberapa URI /admin/... --}}
 
                 <li class="sidebar-item  has-sub {{ $sidebarActive['pages'] ? 'active open' : '' }}">
@@ -189,9 +212,12 @@
                         <li class="submenu-item {{ request()->is('admin/sertifikat-kompetensi*') ? 'active' : '' }}">
                             <a href="{{ route('admin.sertifikat-kompetensi.index') }}">Sertifikat Kompetensi</a>
                         </li>
-                        <li class="submenu-item {{ request()->is('admin/surat*') ? 'active' : '' }}">
-                            <a href="{{ route('admin.surat.index') }}">Surat Digital</a>
-                        </li>
+                        {{-- Tombol ON/OFF modul: saat Surat Digital nonaktif, admin tidak melihat menunya (super-admin tetap, sebagai arsip). --}}
+                        @if ($fiturAktif['surat'] ?? true)
+                            <li class="submenu-item {{ request()->is('admin/surat*') ? 'active' : '' }}">
+                                <a href="{{ route('admin.surat.index') }}">Surat Digital</a>
+                            </li>
+                        @endif
                     </ul>
                 </li>
 
@@ -255,6 +281,9 @@
                         @if ($jumlahPerluRekonsiliasi > 0)
                             <span class="badge bg-danger ms-2" data-badge-rekonsiliasi="grup">{{ $jumlahPerluRekonsiliasi }}</span>
                         @endif
+                        @if ($fmsTampil && $jumlahFmsPerluTindakan > 0)
+                            <span class="badge bg-warning text-dark ms-2" data-badge-fms="grup">{{ $jumlahFmsPerluTindakan }}</span>
+                        @endif
                     </a>
                     <ul class="submenu" style="{{ $sidebarActive['pembayaran'] ? 'display:block;' : '' }}">
                         <li class="submenu-item {{ request()->is('admin/pembayaran/rekonsiliasi*') ? 'active' : '' }}">
@@ -267,6 +296,17 @@
                                 @endif
                             </a>
                         </li>
+                        @if ($fmsTampil)
+                            {{-- Sinkron FMS (invoice otomatis): hanya bila integrasi menyala. Badge = baris yang menunggu tindakan admin. --}}
+                            <li class="submenu-item {{ request()->is('admin/pembayaran/sinkron-fms*') ? 'active' : '' }}">
+                                <a href="{{ route('admin.fms.index') }}" class="text-nowrap pe-2">
+                                    Sinkron FMS
+                                    @if ($jumlahFmsPerluTindakan > 0)
+                                        <span class="badge bg-danger ms-1" data-badge-fms="menu">{{ $jumlahFmsPerluTindakan }}</span>
+                                    @endif
+                                </a>
+                            </li>
+                        @endif
                     </ul>
                 </li>
 
@@ -352,8 +392,13 @@
                         <li class="submenu-item {{ request()->is('admin/sertifikat-kompetensi*') ? 'active' : '' }}">
                             <a href="{{ route('admin.sertifikat-kompetensi.index') }}">Sertifikat Kompetensi</a>
                         </li>
+                        {{-- Super-admin selalu melihat menu ini; saat nonaktif tampil sebagai arsip baca-saja. --}}
                         <li class="submenu-item {{ request()->is('admin/surat*') ? 'active' : '' }}">
-                            <a href="{{ route('admin.surat.index') }}">Surat Digital</a>
+                            @if ($fiturAktif['surat'] ?? true)
+                                <a href="{{ route('admin.surat.index') }}">Surat Digital</a>
+                            @else
+                                <a href="{{ route('admin.surat.index') }}">Surat Digital (arsip) <span class="badge bg-secondary" data-badge-modul-nonaktif="surat">nonaktif</span></a>
+                            @endif
                         </li>
                     </ul>
                 </li>
@@ -384,6 +429,9 @@
                         </li>
                         <li class="submenu-item {{ request()->is('admin/activity-log*') ? 'active' : '' }}">
                             <a href="{{ route('admin.activity-log.index') }}">Log Aktivitas</a>
+                        </li>
+                        <li class="submenu-item {{ request()->is('admin/modul*') ? 'active' : '' }}">
+                            <a href="{{ route('admin.modul.index') }}">Modul &amp; Fitur</a>
                         </li>
                     </ul>
                 </li>

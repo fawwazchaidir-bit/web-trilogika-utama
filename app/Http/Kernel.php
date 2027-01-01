@@ -12,6 +12,14 @@ class Kernel extends HttpKernel
     {
         parent::__construct($app, $router);
 
+        // Penjaga fitur (fitur:{modul}) harus menolak SEBELUM route-model-binding ({surat}): kalau tidak, admin bisa
+        // membedakan surat yang ada dan yang tidak ada lewat 404 versus redirect saat fitur nonaktif. Tetap sesudah
+        // Authenticate/AuthenticateSession (perlu tahu siapa pemintanya) dan sebelum SubstituteBindings.
+        $prioritas = $this->middlewarePriority;
+        $posisi = array_search(\Illuminate\Routing\Middleware\SubstituteBindings::class, $prioritas, true);
+        array_splice($prioritas, $posisi === false ? count($prioritas) : $posisi, 0, [\App\Http\Middleware\EnsureFiturAktif::class]);
+        $this->middlewarePriority = $prioritas;
+
         // NoIndex harus membungkus Authenticate, ThrottleRequests, SubstituteBindings dan VerifyCsrfToken
         // (yang oleh $middlewarePriority bawaan dijalankan lebih dulu). Tanpa ini redirect ke login, 401,
         // 404 route-model-binding, 419 dan 429 pada halaman noindex tidak membawa X-Robots-Tag.
@@ -79,6 +87,7 @@ class Kernel extends HttpKernel
         'throttle' => \Illuminate\Routing\Middleware\ThrottleRequests::class,
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
         'noindex' => \App\Http\Middleware\NoIndex::class,
+        'fitur' => \App\Http\Middleware\EnsureFiturAktif::class,
         'role' => \Spatie\Permission\Middleware\RoleMiddleware::class,
         'permission' => \Spatie\Permission\Middleware\PermissionMiddleware::class,
         'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,

@@ -6,6 +6,10 @@
     // Pesanan Rp0 sudah lunas tanpa Midtrans: tidak ada tombol bayar, Snap, atau hitung mundur.
     $isFree = $pesanProgram->payment_type === 'free';
 
+    // Pesanan manual (diinput admin untuk peserta yang bayar langsung di kantor/lokasi) tidak punya transaksi Midtrans:
+    // tidak ada tombol bayar, Snap, atau hitung mundur, dan tidak pernah kedaluwarsa. Peserta diminta menghubungi admin.
+    $isManual = $pesanProgram->payment_type === \App\Services\Payment\MidtransPaymentService::PAYMENT_TYPE_MANUAL;
+
     // Meta Pixel: InitiateCheckout/Purchase dirakit di server (MetaPixelHelper) dan dikirim dari JS di bawah
     // ($metaCheckout, $metaPurchase); halaman ini hanya mengirim PageView otomatis dari komponen pixel.
 
@@ -20,8 +24,8 @@
     // dicetak ISO 8601 + zona waktu agar benar di semua zona peramban.
     $expiresAt = Carbon::parse($pesanProgram->created_at)->addHours(max(1, (int) config('payment.payment_window_hours', 24)));
     // Masih "menunggu" di database tetapi lewat batas: Midtrans sudah menutup transaksinya.
-    $isExpired = $isPending && now()->greaterThanOrEqualTo($expiresAt);
-    $canPay = ! $isFree && $isPending && ! $isExpired;
+    $isExpired = ! $isManual && $isPending && now()->greaterThanOrEqualTo($expiresAt);
+    $canPay = ! $isFree && ! $isManual && $isPending && ! $isExpired;
     $check = $canPay;
 
     // Teks kartu "tidak bisa dibayar" (dibatalkan/kedaluwarsa/status tak dikenal) dan tujuan "Daftar Ulang".
@@ -142,6 +146,16 @@
                                         @else
                                             <p class="mb-0">{{ $isPaidDp ? 'Terima kasih, pembayaran DP Anda sudah kami terima.' : 'Terima kasih, pembayaran Anda sudah kami terima.' }} Tidak ada pembayaran yang perlu dilakukan. Silakan cek email Anda atau hubungi admin untuk informasi selanjutnya.</p>
                                         @endif
+                                    </div>
+                                @elseif ($isManual && $isPending)
+                                    <div class="mx-5 mt-3 text-center text-light" data-pembayaran-manual>
+                                        <h5 class="text-light fw-bold"><i class="bi bi-info-circle-fill me-2"></i>Pembayaran melalui admin</h5>
+                                        <p class="mb-2">Pembayaran untuk pendaftaran ini dilakukan langsung ke admin Trilogika. Hubungi admin.</p>
+                                        {{-- Nomor admin satu sumber (config/contact.php lewat wa_url()), tidak ditulis di view --}}
+                                        <a href="{{ wa_url('Halo, saya ingin melakukan pembayaran program '.$program->title.' atas nama '.$pesanProgram->nama.'.') }}"
+                                            target="_blank" rel="noopener" class="btn btn-light text-red fw-bold w-100 mt-2">
+                                            <i class="bi bi-whatsapp me-1"></i> Hubungi admin via WhatsApp
+                                        </a>
                                     </div>
                                 @elseif (! $canPay)
                                     <div class="mx-5 mt-3 text-center text-light">

@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Checkout\CreateManualRegistration;
 use App\Http\Controllers\Controller;
 use App\Models\Certificate;
 use App\Models\ESertif;
+use App\Models\FmsOutbox;
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
 use App\Models\Program;
@@ -14,6 +16,7 @@ use App\Models\SertifikatKompetensi;
 use App\Models\Setting;
 use App\Models\Surat;
 use App\Models\User;
+use App\Services\Fms\FmsPenanganan;
 use App\Services\Payment\PembayaranService;
 use App\Support\AuditLog;
 use App\Support\DataTableOrder;
@@ -40,21 +43,28 @@ class ActivityLogController extends Controller
         'user_dibuat', 'user_dihapus', 'role_diubah', 'password_diganti_admin',
         'undangan_dikirim', 'undangan_gagal_dikirim', 'undangan_link_disalin', 'undangan_diterima',
         'akun_disuspend', 'akun_diaktifkan',
-        'sertifikat_dipublish', 'surat_dipublish', 'export_data', 'pesanan_batal_massal',
+        'sertifikat_dipublish', 'surat_dipublish', 'export_data', 'pesanan_batal_massal', 'fitur_modul_diubah',
         'reset_password_dikirim', 'reset_password_gagal_dikirim', 'reset_password_link_disalin',
-        'reset_password_alumni', 'reset_password_lms',
+        'reset_password_alumni', 'reset_password_lms', 'enroll_lms',
         // Riwayat pembayaran (PembayaranService::EVENTS)
         'pembayaran_dicatat', 'pembayaran_dibatalkan', 'pembayaran_refund', 'pembayaran_anggap_lunas',
         'pembayaran_bukan_pelunasan', 'pembayaran_dikoreksi', 'pembayaran_dikonfirmasi', 'pembayaran_backfill',
         'status_pesanan_diturunkan', 'pesanan_dibatalkan', 'pembayaran_midtrans_perlu_ditinjau',
+        // Pendaftar manual (CreateManualRegistration::EVENT_DIBUAT)
+        'pendaftar_manual_dibuat',
+        // Tindakan admin pada sinkron FMS (FmsPenanganan::EVENTS)
+        'fms_kirim_ulang', 'fms_payload_dibangun_ulang', 'fms_ditandai_selesai', 'fms_email_dikirim_ulang', 'fms_email_peserta_diperbaiki',
     ];
 
     /**
-     * Label terbaca untuk event riwayat pembayaran (dropdown filter dan kolom Event). Hanya tampilan: nilai event di
-     * database, di filter, dan di respons DataTables tetap kunci aslinya; event tanpa label tampil apa adanya. Setiap
-     * event PembayaranService::EVENTS wajib punya label (dijaga tes).
+     * Label terbaca untuk event riwayat pembayaran dan beberapa event lain (dropdown filter dan kolom Event). Hanya
+     * tampilan: nilai event di database, di filter, dan di respons DataTables tetap kunci aslinya; event tanpa label
+     * tampil apa adanya. Setiap event PembayaranService::EVENTS wajib punya label (dijaga tes).
      */
     public const EVENT_LABEL = [
+        // Tombol ON/OFF modul (FiturModul::atur): properti modul, aktif, alasan. Di awal daftar supaya tidak berbenturan
+        // dengan label event baru yang ditambahkan di akhir oleh perubahan lain.
+        'fitur_modul_diubah' => 'Fitur modul dinyalakan atau dimatikan',
         PembayaranService::EVENT_DICATAT => 'Pembayaran dicatat',
         PembayaranService::EVENT_DIBATALKAN => 'Pembayaran dibatalkan (void)',
         PembayaranService::EVENT_REFUND => 'Refund dicatat',
@@ -66,6 +76,12 @@ class ActivityLogController extends Controller
         PembayaranService::EVENT_STATUS_DITURUNKAN => 'Status pesanan diturunkan',
         PembayaranService::EVENT_PESANAN_DIBATALKAN => 'Pesanan dibatalkan',
         PembayaranService::EVENT_MIDTRANS_PERLU_DITINJAU => 'Uang Midtrans perlu ditinjau',
+        CreateManualRegistration::EVENT_DIBUAT => 'Pendaftar manual dibuat',
+        FmsPenanganan::EVENT_KIRIM_ULANG => 'Sinkron FMS dikirim ulang',
+        FmsPenanganan::EVENT_PAYLOAD_DIBANGUN_ULANG => 'Data sinkron FMS dibangun ulang',
+        FmsPenanganan::EVENT_DITANDAI_SELESAI => 'Sinkron FMS ditandai ditangani manual',
+        FmsPenanganan::EVENT_EMAIL_DIKIRIM_ULANG => 'Email invoice FMS dikirim ulang',
+        FmsPenanganan::EVENT_EMAIL_PESERTA_DIPERBAIKI => 'Email peserta diperbaiki',
     ];
 
     /**
@@ -95,6 +111,8 @@ class ActivityLogController extends Controller
         Setting::class => ['key'],
         PesanProgram::class => [],
         PembayaranPesanan::class => [],
+        // Baris outbox FMS memuat payload berisi data pribadi: hanya "FmsOutbox #id", tanpa kolom label.
+        FmsOutbox::class => [],
         Surat::class => [],
     ];
 

@@ -4,6 +4,8 @@ namespace Tests;
 
 use App\Models\DataSertifikasi;
 use App\Models\FbMessage;
+use App\Models\FmsOutbox;
+use App\Models\FmsOutboxPercobaan;
 use App\Models\Notification;
 use App\Models\PembayaranPesanan;
 use App\Models\PesanProgram;
@@ -25,6 +27,8 @@ abstract class TestCase extends BaseTestCase
         PembayaranPesanan::class,
         DataSertifikasi::class,
         FbMessage::class,
+        FmsOutbox::class,
+        FmsOutboxPercobaan::class,
         Notification::class,
         SocialAccount::class,
     ];

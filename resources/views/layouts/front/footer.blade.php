@@ -9,7 +9,7 @@
                 <div class="footer-contact pt-3">
                     <p><strong>Alamat:</strong> 
                         <span>
-                            Jl. Kabupaten, Jambon 01/21, Trihanggo, Gamping, Sleman, Yogyakarta 55291
+                            Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291
                         </span></p>
                     <p><strong>Telepon:</strong> <span><a href="tel:+{{ phone_number() }}">{{ phone_display() }}</a></span></p>
                     <p><strong>Email:</strong> <span><a href="mailto:{{ config('contact.email') }}">{{ config('contact.email') }}</a></span></p>
@@ -116,7 +116,7 @@
     </div>
 
     <div class="container copyright text-center mt-4">
-        <p><strong class="px-1 sitename">© 2025 - Trilogika Edutama</strong></p>
+        <p><strong class="px-1 sitename">© {{ now()->year }} - Trilogika Edutama</strong></p>
         {{-- <div class="credits">
             Designed by <a href="https://bootstrapmade.com/">BootstrapMade</a> Dist <a href="https://themewagon.com">ThemeWagon</a>
         </div> --}}

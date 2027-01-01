@@ -140,7 +140,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
      (Path PHP bisa berbeda; cek dengan `which php` di Terminal cPanel. Gunakan versi PHP yang sama dengan website.)
   5. Dashboard Midtrans **Production** → *Settings → Payment → Notification URL*:
      `https://<domain>/api/payments/midtrans/notification`
-     Klik **Test notification URL**; respons yang benar `200` dengan `"Order not found, ignored"` (order tes tidak ada di database).
+     Klik **Test notification URL**; respons yang benar `200` dengan `"Order not found, ignored"` (order tes tidak ada di database). Di Production kolom ini kini berisi dua alamat (website utama dan LMS, dipisah koma): jangan menimpa; lihat `docs/NOTIFIKASI-MIDTRANS-BERSAMA-LMS.md`.
   6. Jalankan sekali manual untuk menyapu pesanan pending yang tertinggal:
      ```bash
      php artisan payments:sync-pending --hours=168
@@ -153,6 +153,7 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 ### TUGAS 0.4 — Rekonsiliasi pesanan lama yang mungkin dipalsukan
 - **Estimasi:** 2–3 jam
 - **Latar:** sebelum perbaikan, siapa pun bisa menandai pesanan lunas lewat `pay-success`.
+- **Status:** command sudah dibuat: `app/Console/Commands/AuditPaidOrders.php` (`php artisan payments:audit-paid`, cara menjalankan di `CHECKLIST-TIM.md`). Sketsa di bawah hanya gambaran awal.
 - **Langkah:** buat command sekali pakai (mode laporan saja, **tidak mengubah data**):
   ```php
   // app/Console/Commands/AuditPaidOrders.php  (signature: payments:audit-paid)
@@ -188,12 +189,15 @@ Dokumen ini adalah daftar kerja yang bisa langsung dieksekusi. Setiap tugas puny
 **`.env` production wajib berisi** (hanya `MIDTRANS_SERVER_KEY` yang membuat aplikasi menolak boot jika kosong; sisanya kosong = endpoint terkait 401 + warning log):
 ```dotenv
 MIDTRANS_SERVER_KEY=...
-PESERTA_API_KEY=...        # baru, hasil rotasi. Update juga di aplikasi APL & LMS (header X-API-Key)
+PESERTA_API_KEY=...        # baru, hasil rotasi. Update juga di LMS (header X-API-Key)
+APL_API_KEY=               # kosongkan sampai integrasi LSP dinyalakan, lalu isi kunci baru yang sama dengan .env LSP (ikuti docs/DEPLOY.md repo LSP)
 LMS_WEBHOOK_SECRET=...     # baru, sama dengan WEB_UTAMA_WEBHOOK_SECRET di LMS
 LMS_API_URL=https://<lms>/api/v1
 LMS_API_KEY=...            # hasil rotasi
 ```
-> Isi `.env` **sebelum** `composer install` / `php artisan ...` di production. Jika `MIDTRANS_SERVER_KEY` kosong, semua perintah artisan dan website error `Config midtrans.server_key wajib diisi` (disengaja: pembayaran tidak boleh jalan setengah). `PESERTA_API_KEY` / `LMS_WEBHOOK_SECRET` kosong **tidak** mematikan website; request ke endpoint APL/LMS ditolak 401 dan `laravel.log` memuat warning *belum dikonfigurasi*.
+Sejak integrasi LSP (Paket 8, 10 Des 2026), kiriman LSP memakai `APL_API_KEY` (lihat [`KONTRAK-APL-WEB-UTAMA.md`](./KONTRAK-APL-WEB-UTAMA.md)); `PESERTA_API_KEY` hanya untuk LMS.
+
+> Isi `.env` **sebelum** `composer install` / `php artisan ...` di production. Jika `MIDTRANS_SERVER_KEY` kosong, semua perintah artisan dan website error `Config midtrans.server_key wajib diisi` (disengaja: pembayaran tidak boleh jalan setengah). `APL_API_KEY` / `PESERTA_API_KEY` / `LMS_WEBHOOK_SECRET` kosong **tidak** mematikan website: `APL_API_KEY` kosong membuat `/api/peserta/*` (kiriman LSP) menjawab 401, `PESERTA_API_KEY` kosong membuat endpoint LMS berkunci menjawab 401, `LMS_WEBHOOK_SECRET` kosong membuat webhook LMS ditolak, dan `laravel.log` memuat warning *belum dikonfigurasi* yang menyebut nama variabelnya.
 
 ### TUGAS 1.1 — C3: IDOR pada form APL-01 (`PATCH /form-app/{userData}`)
 - **Prioritas:** 🔴 Critical · **Estimasi:** 2–3 jam
@@ -392,10 +396,12 @@ Dikerjakan 6 kelompok paralel, tiap kelompok direview 2 reviewer independen (reg
 - Socialite pre-hijacking (lihat 2.8).
 - `daftarSertifikasi`: input array → 500.
 
+**Bug lama yang ditemukan, sudah diperbaiki (diperiksa ke kode `main` pada 25 Des 2026):**
+- `PesanProgramController@updateStatus` tidak ada padahal dipanggil JS: route `pesan-program/update-status` dan handler `.updateStatusBtn` di `pesan_program/index` dan `webinar_index` dihapus bersama karena kode mati (commit `d790a38`). Status pesanan diubah lewat form edit (`PesanProgramController::update`).
+- `/admin/getDataSertifikasi`: typo nama method diperbaiki di `d790a38`, lalu route yang tidak dipakai (`data-sertifikasi.data`) dihapus di `5cbbe06` dan methodnya di `d022d2a`. `tests/Feature/Admin/TombolEditDraftSertifikatDanKodeMatiTest.php` memastikan method itu tidak ada.
+- `FbAdsController::update`: `$fileName` sudah diberi nilai awal `$fbAd->image` sebelum pemeriksaan gambar baru, jadi tidak lagi tak terdefinisi (`app/Http/Controllers/FbAdsController.php`, awal method `update`). Baris itu sudah ada sejak commit awal repo ini, jadi laporan lama tidak terbukti di `main`. Diperiksa dengan membaca kode; tidak ada test untuk mengubah iklan tanpa gambar baru. Pola `file_exists` lalu `unlink` untuk gambar lama masih ada di method itu dan tidak seaman `destroy()` (yang memakai `basename()` dan `is_file()`); berisiko hanya bila kolom `image` berisi string kosong. Kolomnya wajib saat tambah, tetapi data dari seeder atau impor belum diperiksa.
+
 **Bug lama yang ditemukan, belum diperbaiki (butuh keputusan, tidak ditebak):**
-- `routes/web.php`: `PesanProgramController@updateStatus` **tidak ada** padahal dipanggil JS di halaman `pesan_program/index` & `webinar_index` (ubah status inline).
-- `routes/web.php`: `/admin/getDataSertifikasi` menunjuk ke `getDataSertifikasi` (yang ada `getDataSertifikasis`).
-- `FbAdsController::update`: `$fileName` tidak terdefinisi saat tidak ada gambar baru; pola `file_exists` yang sama dengan bug artikel.
 - `GET /sertifikat/validasi/{uuid}` tidak memfilter `published` (risiko kecil: UUID acak).
 - Registrasi lokal tidak memverifikasi email (akar masalah pre-hijacking).
 

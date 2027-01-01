@@ -182,7 +182,7 @@
                     <h1>Gambaran Umum Lembaga</h1>
                 
                     <p class="lead">
-                        Trilogika Edutama adalah Lembaga Diklat Profesi yang berlokasi di Jalan Kabupaten, Jambon 01/21, Trihanggo, Gamping, Kabupaten Sleman, Daerah Istimewa Yogyakarta. Kami hadir sebagai mitra strategis dalam pengembangan kompetensi yang terukur, profesional, dan sesuai standar industri.
+                        Trilogika Edutama adalah Lembaga Diklat Profesi yang berlokasi di Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291. Kami hadir sebagai mitra strategis dalam pengembangan kompetensi yang terukur, profesional, dan sesuai standar industri.
                     </p>
 
                     <p class="lead">

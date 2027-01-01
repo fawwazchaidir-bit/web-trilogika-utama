@@ -10,6 +10,8 @@
         </a>
 
 
+        {{-- Mode arsip (fitur Surat nonaktif, baca-saja): hanya Detail dan Preview; Edit, Hapus, Publish disembunyikan. --}}
+        @unless ($modeArsip ?? false)
         @if ($surat->status === 'draft')
             <a href="{{ route('admin.surat.edit', $surat->id) }}" class="btn btn-sm btn-warning" title="Edit">
                 <i class="bi bi-pencil"></i>
@@ -39,5 +41,6 @@
             </form>
             @endrole
         @endif
+        @endunless
     </div>
 </div>

@@ -42,13 +42,14 @@ return [
     // Handle X/Twitter lembaga tanpa @ (opsional).
     'twitter_site' => env('SEO_TWITTER_SITE'),
 
-    // Data lembaga untuk JSON-LD Organization. Samakan dengan footer & halaman kontak.
+    // Data lembaga untuk JSON-LD Organization. Samakan dengan footer & halaman kontak (alamat resmi, keputusan CEO 1 Jan 2027:
+    // "Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291").
     'organization' => [
         'name' => 'Trilogika Edutama',
         'logo' => 'newfront/assets/img/logo.png',
         'email' => 'info@trilogikaedutama.id',
         'address' => [
-            'street' => 'Jl. Kabupaten, Jambon 01/21, Trihanggo, Gamping',
+            'street' => 'Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping',
             'locality' => 'Sleman',
             'region' => 'Daerah Istimewa Yogyakarta',
             'postal_code' => '55291',

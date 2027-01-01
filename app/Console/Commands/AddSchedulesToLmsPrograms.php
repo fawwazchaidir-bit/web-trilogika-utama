@@ -36,7 +36,7 @@ class AddSchedulesToLmsPrograms extends Command
                 'end_time' => now()->addYears(10),
                 'quota' => 99999,
                 'status' => 'open',
-                'notes' => 'Online Self-Paced Learning - Belajar Mandiri',
+                'notes' => ProgramSchedule::CATATAN_SELF_PACED,
             ]);
 
             $this->line("✓ {$program->title}");

@@ -5,9 +5,11 @@ namespace App\Providers;
 use App\Models\PesanProgram;
 use App\Observers\PesanProgramObserver;
 use App\Rules\NotLeakedPassword;
+use App\Services\Fms\FmsClient;
 use App\Services\Payment\MidtransPaymentService;
 use App\Support\ActivityLoggerAman;
 use App\View\Composers\SidebarComposer;
+use App\View\Composers\SuratArsipComposer;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -37,6 +39,10 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(MidtransPaymentService::class);
+
+        // Klien FMS dibuat saat dibutuhkan (bukan singleton): config dibaca saat itu, dan melempar FmsTidakDikonfigurasi bila
+        // konfigurasi belum lengkap, jadi hanya jalur yang sudah memeriksa FmsKonfigurasi::aktif() yang boleh memintanya.
+        $this->app->bind(FmsClient::class, fn () => FmsClient::dariKonfigurasi());
 
         // Log aktivitas ditulis dari dalam aksi bisnis (termasuk di dalam DB::transaction): kegagalannya harus
         // dilaporkan, bukan membatalkan aksi. Lihat ActivityLoggerAman.
@@ -96,6 +102,7 @@ class AppServiceProvider extends ServiceProvider
         });
 
         View::composer('layouts.admin.sidebar', SidebarComposer::class);
+        View::composer(['surat.index', 'surat.show', 'surat.partials.actions', SuratArsipComposer::VIEW_BANNER], SuratArsipComposer::class);
 
         MidtransPaymentService::configure();
 

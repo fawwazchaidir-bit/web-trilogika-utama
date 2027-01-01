@@ -2,8 +2,10 @@
 
 namespace App\DataTables;
 
+use App\Models\FmsOutbox;
 use App\Models\PesanProgram;
 use App\Models\Program;
+use App\Services\Fms\FmsTampilan;
 use App\Services\Payment\MidtransPaymentService;
 use App\Services\Payment\PanelPembayaran;
 use App\Support\DataTableOrder;
@@ -101,12 +103,41 @@ class PesanProgramDataTable
                 </div>');
     }
 
+    /** Penanda pendaftar manual di kolom status (warna tema Mazer: bg-dark di tema ini nyaris putih, tidak terbaca). Teks statis (tidak memuat isian pengguna), jadi aman sebagai HTML mentah. */
+    private const BADGE_MANUAL = '<span class="badge bg-light-primary text-primary border border-primary" title="Pendaftar manual: diinput admin, tanpa Midtrans">Manual</span>';
+
+    /** Badge status pesanan (logika lama, tidak berubah). */
+    private static function badgeStatus(PesanProgram $data): string
+    {
+        $dataCreatedAt = $data->created_at;
+        if ($data->status == 'canceled') {
+            return '<span class="badge bg-danger">canceled</span>';
+        } elseif (($dataCreatedAt->diffInDays(Carbon::now()) >= 1 && $data->status == 'process_dp') || ($dataCreatedAt->diffInDays(Carbon::now()) >= 1 && $data->status == 'process_full')) {
+            return '<span class="badge text-bg-warning">need action</span>';
+        } elseif ($data->status == 'paid_dp' || $data->status == 'dp') {
+            return '<span class="badge bg-primary">paid dp</span>';
+        } elseif ($data->status == 'paid_full' || $data->status == 'full') {
+            return '<span class="badge bg-success">paid full</span>';
+        } else {
+            return '<span class="badge text-bg-warning">pending</span>';
+        }
+    }
+
     /**
      * Build the DataTable response, scoped by webinar/PBK filter.
      */
     public function response(bool $isWebinar)
     {
         $query = PesanProgram::with(['program.schedules', 'schedule'])->select('pesan_programs.*');
+
+        // Kolom dan filter "FMS" (sinkron invoice otomatis) hanya ada bila integrasinya menyala; dengan bawaan (mati) tidak ada
+        // query tambahan sama sekali. Relasi di-eager-load dengan kolom seperlunya (lazy loading dilarang, dan satu baris satu
+        // query = N+1): satu query untuk seluruh halaman, tanpa payload.
+        $fmsTampil = FmsTampilan::terlihat();
+
+        if ($fmsTampil) {
+            $query->with(['fmsOutbox' => fn ($q) => $q->select(['id', 'pesan_program_id', 'status_sinkron', 'status_email', 'alasan'])]);
+        }
 
         // Scope by Webinar or PBK category
         $webinarCategoryId = self::WEBINAR_CATEGORY_ID;
@@ -141,6 +172,34 @@ class PesanProgramDataTable
         // PesanProgram::scopeAdaSisaTagihan.
         if (request()->boolean('ada_sisa')) {
             $query->adaSisaTagihan();
+        }
+
+        // Filter sumber (?sumber=online|manual): online = Midtrans (termasuk gratis dan data lama), manual = diinput admin.
+        // Nilai lain = semua. Kartu "Belum bayar (manual)" di dasbor memakainya bersama ?belum_bayar=1.
+        $sumber = request()->input('sumber');
+        if ($sumber === 'manual') {
+            $query->manual();
+        } elseif ($sumber === 'online') {
+            $query->online();
+        }
+
+        // Filter "Belum bayar" (?belum_bayar=1): status process_*; definisi sama dengan kartu di dasbor.
+        if (request()->boolean('belum_bayar')) {
+            $query->whereIn('pesan_programs.status', MidtransPaymentService::PENDING_STATUSES);
+        }
+
+        // Filter status FMS (?fms=perlu_tindakan|mencoba_lagi|menunggu|terkirim), pola yang sama dengan ?ada_sisa=1. Perlu tindakan
+        // = FmsOutbox::scopePerluTindakan (definisi yang sama dengan halaman Sinkron FMS dan badge sidebar). Nilai lain diabaikan.
+        $fms = request()->input('fms');
+        if ($fmsTampil && is_string($fms) && array_key_exists($fms, FmsTampilan::FILTER)) {
+            $query->whereHas('fmsOutbox', function ($q) use ($fms) {
+                match ($fms) {
+                    'perlu_tindakan' => $q->perluTindakan(),
+                    'mencoba_lagi' => $q->where('status_sinkron', FmsOutbox::FAILED_RETRYABLE),
+                    'menunggu' => $q->whereIn('status_sinkron', [FmsOutbox::PENDING, FmsOutbox::SENDING]),
+                    default => $q->where('status_sinkron', FmsOutbox::SENT),
+                };
+            });
         }
 
         // Paging, pencarian, dan sorting dikerjakan di SQL (LIMIT/OFFSET), bukan di PHP.
@@ -191,23 +250,16 @@ class PesanProgramDataTable
             // Dibayar / Tagihan dari kolom total_* (tanpa query per baris); pesanan lama yang belum di-backfill dihitung
             // dari program yang sudah di-eager-load. Bukan kolom tabel: tidak dicari dan tidak diurutkan.
             ->addColumn('pembayaran', fn (PesanProgram $row) => self::kolomPembayaran($row))
-            ->rawColumns(['created_at', 'status', 'program.title', 'jadwal', 'tipe_lms', 'pembayaran'])
+            // Lencana FMS dari relasi yang sudah di-eager-load (bukan kolom tabel: tidak dicari dan tidak diurutkan). HTML hanya
+            // dari konstanta dan kode alasan yang sudah dibersihkan, tetap di-escape di FmsTampilan.
+            ->addColumn('fms', fn (PesanProgram $row) => $fmsTampil ? FmsTampilan::lencanaDaftar($row) : '')
+            ->rawColumns(['created_at', 'status', 'program.title', 'jadwal', 'tipe_lms', 'pembayaran', 'fms'])
             ->editColumn('created_at', function ($data) {
                 return date('d-m-Y', strtotime($data->created_at));
             })
             ->editColumn('status', function ($data) {
-                $dataCreatedAt = $data->created_at;
-                if ($data->status == 'canceled') {
-                    return '<span class="badge bg-danger">canceled</span>';
-                } elseif (($dataCreatedAt->diffInDays(Carbon::now()) >= 1 && $data->status == 'process_dp') || ($dataCreatedAt->diffInDays(Carbon::now()) >= 1 && $data->status == 'process_full')) {
-                    return '<span class="badge text-bg-warning">need action</span>';
-                } elseif ($data->status == 'paid_dp' || $data->status == 'dp') {
-                    return '<span class="badge bg-primary">paid dp</span>';
-                } elseif ($data->status == 'paid_full' || $data->status == 'full') {
-                    return '<span class="badge bg-success">paid full</span>';
-                } else {
-                    return '<span class="badge text-bg-warning">pending</span>';
-                }
+                // Pesanan manual (diinput admin, tanpa Midtrans) diberi penanda "Manual" di samping badge statusnya.
+                return self::badgeStatus($data).($data->isManual() ? self::BADGE_MANUAL : '');
             })
             ->addColumn('action', fn (PesanProgram $row) => self::kolomAksi($row))
             ->make(true);

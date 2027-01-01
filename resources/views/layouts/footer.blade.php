@@ -29,8 +29,7 @@
                 <div class="col-6 col-md-4 col-lg-3 col-xl-3 mb-md-0 mb-4">
                     <!-- Links -->
                     <h6 class="text-uppercase fw-bold mb-4 text-white">Contact</h6>
-                    <p class="contact-item"><i class="fas fa-home text-white"></i><span class="text-white">Jl. Nogosaren
-                            Kidul, Nogosaren, Nogotirto, Gamping, Sleman, DI Yogyakarta 55592</span></p>
+                    <p class="contact-item"><i class="fas fa-home text-white"></i><span class="text-white">Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291</span></p>
                     <p class="contact-item text-break"><i class="fas fa-envelope text-white"></i><a
                             href="mailto:info@trilogikaedutama.id" class="text-white"> info@trilogikaedutama.id</a></p>
                     <p class="contact-item"><i class="fas fa-phone-alt text-white"></i><span class="text-white">
@@ -69,7 +68,7 @@
 
     <!-- Copyright -->
     <div class="text-center p-4" style="background-color: rgba(0, 0, 0, 0.05);">
-        © 2024 Copyright:
+        © {{ now()->year }} Copyright:
         <a class="text-reset fw-bold" href="https://trilogikaedutama.id">Trilogika Edutama</a>
     </div>
     <!-- Copyright -->

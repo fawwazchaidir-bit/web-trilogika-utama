@@ -6,7 +6,7 @@
 
 Urutan di bawah = urutan kerja saat deploy. Centang sambil jalan.
 
-> ⚠️ **Aplikasi sengaja berhenti di production jika `MIDTRANS_SERVER_KEY` kosong** (tanpa itu pembayaran tidak bisa jalan sama sekali). `PESERTA_API_KEY` dan `LMS_WEBHOOK_SECRET` yang kosong **tidak** mematikan website: endpoint APL/LMS-nya saja yang menjawab 401, dan `storage/logs/laravel.log` mencatat warning *belum dikonfigurasi*. Isi `.env` **sebelum** menjalankan `composer install` atau `php artisan ...` apa pun.
+> ⚠️ **Aplikasi sengaja berhenti di production jika `MIDTRANS_SERVER_KEY` kosong** (tanpa itu pembayaran tidak bisa jalan sama sekali). `APL_API_KEY`, `PESERTA_API_KEY`, dan `LMS_WEBHOOK_SECRET` yang kosong **tidak** mematikan website. `APL_API_KEY` kosong membuat `/api/peserta/*` (kiriman dari aplikasi LSP) menjawab 401; `PESERTA_API_KEY` kosong membuat endpoint LMS berkunci menjawab 401; `LMS_WEBHOOK_SECRET` kosong membuat webhook LMS ditolak. Masing-masing dicatat di `storage/logs/laravel.log` sebagai warning *belum dikonfigurasi* yang menyebut nama variabelnya. Isi `.env` **sebelum** menjalankan `composer install` atau `php artisan ...` apa pun.
 
 ---
 
@@ -42,7 +42,8 @@ php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"   # jalankan 1x per secret
 MIDTRANS_SERVER_KEY=Mid-server-xxxx
 
 # --- Wajib diisi untuk integrasi (kosong = endpoint terkait 401 + warning di log, website tetap hidup) ---
-PESERTA_API_KEY=<secret baru>          # sama di aplikasi APL & LMS (header X-API-Key)
+PESERTA_API_KEY=<secret baru>          # sama dengan di LMS (header X-API-Key); bukan untuk LSP
+APL_API_KEY=                           # kosongkan sampai integrasi LSP dinyalakan, lalu isi kunci baru yang sama dengan .env LSP (ikuti docs/DEPLOY.md repo LSP)
 LMS_WEBHOOK_SECRET=<secret baru>       # sama dengan WEB_UTAMA_WEBHOOK_SECRET di LMS
 
 # --- Midtrans ---
@@ -68,7 +69,7 @@ TRUSTED_PROXIES=                       # kosong jika tanpa proxy; jika di belaka
 SESSION_SECURE_COOKIE=true             # state OAuth Google disimpan di session; harus konsisten dengan HTTPS
 ```
 - [ ] `.env` terisi lengkap. `GITHUB_*` tidak dipakai lagi (boleh dihapus).
-- [ ] Kunci lama (`PESERTA_API_KEY`, `LMS_API_KEY`) **sudah dirotasi** dan nilai barunya dipasang di aplikasi APL dan LMS.
+- [ ] Kunci lama (`PESERTA_API_KEY`, `LMS_API_KEY`) **sudah dirotasi** dan nilai barunya dipasang di LMS. `APL_API_KEY` adalah kunci tersendiri (untuk LSP); ikuti bagian *Rotasi kunci* di [`KONTRAK-APL-WEB-UTAMA.md`](./KONTRAK-APL-WEB-UTAMA.md).
 
 ---
 
@@ -97,7 +98,7 @@ php artisan route:cache
 php artisan view:cache
 ```
 
-- [ ] Perintah di atas berjalan tanpa error (error `Config midtrans.server_key wajib diisi` = `MIDTRANS_SERVER_KEY` di `.env` kosong). Setelah itu cek `storage/logs/laravel.log`: warning *belum dikonfigurasi* berarti `PESERTA_API_KEY` / `LMS_WEBHOOK_SECRET` masih kosong.
+- [ ] Perintah di atas berjalan tanpa error (error `Config midtrans.server_key wajib diisi` = `MIDTRANS_SERVER_KEY` di `.env` kosong). Setelah itu cek `storage/logs/laravel.log`: warning *belum dikonfigurasi* menyebut nama variabel yang masih kosong (`APL_API_KEY`, `PESERTA_API_KEY`, atau `LMS_WEBHOOK_SECRET`). Warning `APL_API_KEY` kosong wajar selama integrasi LSP belum dinyalakan; warning hanya muncul saat ada permintaan ke endpoint terkait.
 - [ ] **Cron cPanel** → *Cron Jobs* → *Every Minute*:
   ```
   * * * * * cd /home/<user>/<folder-aplikasi> && /usr/local/bin/php artisan schedule:run >> /dev/null 2>&1
@@ -116,7 +117,7 @@ php artisan view:cache
   4. Ulangi langkah 1: harus melaporkan *Tidak ada akun ...*.
   5. Periksa juga admin/akun lain di luar 3 akun bawaan: `php artisan users:audit-default-passwords --all` (membaca seluruh user bertahap per chunk, tidak mencetak password/hash); tambahkan `--rotate` bila ada yang ditemukan, lalu ulangi langkah 3.
   6. Seeding baru: lihat bagian **Seeding akun bawaan** di `README.md` (variabel `SEED_*_PASSWORD`).
-- [ ] **Sapu pesanan pending lama:** `php artisan payments:sync-pending --hours=168`
+- [ ] **Sapu pesanan pending lama:** `php artisan payments:sync-pending --hours=168`. Satu eksekusi dibatasi `--limit=200` pesanan dan anggaran waktu 240 detik (`--detik`). Sapuan lengkap bila keluarannya tidak memuat baris `Anggaran waktu ... habis` dan `Dicek: N` kurang dari `--limit`; bila tidak, jalankan perintah yang sama lagi sampai lengkap (pesanan yang sudah dicek berpindah ke belakang antrean). Exit code 1 berarti Midtrans gagal (lihat log), bukan sapuan selesai.
 - [ ] **Sanitasi konten HTML lama** (XSS lama masih ada di database sampai langkah ini dijalankan):
   1. Pastikan backup A2 sudah ada.
   2. `php artisan content:sanitize` → laporan *dry-run* (tidak mengubah apa pun). Perhatikan jumlah **"Akan berubah"** dan **"Berisiko"**; pakai `-v` untuk melihat ID baris berisiko dan buka halamannya.
@@ -129,13 +130,13 @@ php artisan view:cache
   ```
   Rapikan manual bila ada (tidak dihapus otomatis karena menyangkut file di disk).
 - [ ] **Cek no. telepon aneh di lead Meta:** `SELECT id, no_tlp FROM fb_messages WHERE no_tlp REGEXP '[^0-9+]';` — baris itu kini hanya tampil sebagai angka di tombol WhatsApp; periksa & bersihkan yang mencurigakan.
-- [ ] **Audit pesanan "lunas" lama (TUGAS 0.4):** command `payments:audit-paid` **belum dibuat** (spesifikasi di `TUGAS-DEVELOPER.md`). Sebelum membuatnya, hasilnya baru bisa menjawab apakah ada pesanan yang pernah dipalsukan. Serahkan daftar ke Finance/CEO untuk ditindaklanjuti manual.
+- [ ] **Audit pesanan "lunas" lama (TUGAS 0.4):** command `payments:audit-paid` sudah ada (read-only: hanya membuat laporan, tidak mengubah data). Jalankan di server produksi dengan server key produksi, di luar jam ramai: `php artisan payments:audit-paid --tanpa-midtrans` (ringkasan cepat tanpa API), lalu `--limit=20` (uji), lalu `--sertakan-ok` (semua; baris OK ditulis ke berkas `-ok.csv` terpisah, dan ringkasan menyebut "OK dengan catatan": pesanan OK yang bukti Midtrans-nya hanya sebagian, mis. DP yang dilunasi lewat jalur lain, jadi jangan dilewati begitu saja); ulangi pesanan `GAGAL_CEK` dengan `--mulai-id=<id>`. Bila command berhenti dini (exit code 1: kunci Midtrans salah, jaringan putus, atau batas laju), perbaiki penyebabnya lalu lanjutkan dengan `--mulai-id` yang dicetak. CSV ada di `storage/app/audit/` (memuat nama, email, telepon: unduh lewat File Manager cPanel ke laptop Finance, lalu **hapus dari server**). Serahkan daftar ke Finance/CEO untuk ditindaklanjuti manual (cocokkan dengan mutasi bank/kas); perubahan status dilakukan admin lewat halaman edit pesanan, bukan oleh command.
 
 ---
 
 ## D. Dashboard & layanan eksternal
 
-- [ ] **Midtrans Production** → *Settings → Payment → Notification URL*: `https://<domain>/api/payments/midtrans/notification`. Klik *Test notification URL*: respons benar `200` dengan `"Order not found, ignored"`.
+- [ ] **Midtrans Production** → *Settings → Payment → Notification URL*: `https://<domain>/api/payments/midtrans/notification`. Klik *Test notification URL*: respons benar `200` dengan `"Order not found, ignored"`. Di Production kolom ini dipakai **bersama LMS** (dua alamat dipisah koma): **jangan menimpa**, tambahkan alamat website tanpa menghapus alamat LMS; notifikasi berkode `TRX-`/`BDL-` dijawab `200` `"ignored: not a web order"`, serta cara memeriksa pesanan menunggu dan riwayat notifikasi: `docs/NOTIFIKASI-MIDTRANS-BERSAMA-LMS.md`.
 - [ ] **Google Cloud Console** → OAuth client → *Authorized redirect URIs* berisi persis `https://<domain>/auth/google/callback`.
 - [ ] **Aplikasi LMS** sudah di-deploy dengan pengirim HMAC dan secret yang sama (A1).
 - [ ] *(Opsional, disarankan audit W2)* **Cloudflare Turnstile** di form pendaftaran publik sebagai lapisan anti-bot tambahan.
@@ -147,7 +148,7 @@ php artisan view:cache
 Uji di **staging dengan hosting yang sama** dulu bila memungkinkan; ulangi cepat di production.
 
 ### E1. Pembayaran (Fase 0 — skenario lengkap a–m ada di TUGAS 0.2)
-- [ ] Satu transaksi riil kecil (mis. webinar murah): status berubah `paid_*` otomatis tanpa sentuhan admin; `storage/logs/laravel.log` memuat `Midtrans notification diproses`; `payment_synced_at` terisi.
+- [ ] Satu transaksi riil kecil (mis. webinar murah): status berubah `paid_*` otomatis tanpa sentuhan admin; `storage/logs/laravel.log` memuat `Midtrans notification diproses`.
 - [ ] Daftar → tutup popup → bayar VA belakangan: tetap `paid_*` lewat webhook.
 - [ ] Kuota promo bertambah tepat 1 saat lunas (bukan saat daftar).
 - [ ] **Race kuota promo (uji di MySQL; SQLite tidak punya kunci baris).** Buat kode promo `max_usage = 1`, lalu kirim dua pendaftaran serentak dengan kode yang sama (mis. dua tab/`curl` paralel). Hasil yang benar: satu sukses, satu ditolak *kuota habis* (422). Uji yang paling ketat memakai dua sesi MySQL: sesi 1 `BEGIN` → `SELECT ... FROM promo_codes WHERE id=X FOR UPDATE` → hitung & `INSERT` pesanan → **tahan sebelum `COMMIT`**; sesi 2 menjalankan pendaftaran lewat aplikasi (harus menunggu); setelah sesi 1 `COMMIT`, sesi 2 harus ditolak. Catatan kode: query pertama di dalam transaksi `pesanProgramStore` harus tetap `lockForUpdate` (jangan menaruh SELECT biasa di atasnya), karena snapshot REPEATABLE READ InnoDB terbentuk pada SELECT biasa pertama.

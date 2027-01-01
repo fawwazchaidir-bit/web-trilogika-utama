@@ -115,7 +115,8 @@ Wajib terisi:
 
 - [ ] `APP_ENV=production`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`
 - [ ] `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `MIDTRANS_IS_PRODUCTION=true` (kosong = aplikasi menolak jalan)
-- [ ] `PESERTA_API_KEY`, `LMS_WEBHOOK_SECRET` (kosong = endpoint terkait menjawab 401)
+- [ ] `PESERTA_API_KEY` (kunci LMS), `LMS_WEBHOOK_SECRET` (kosong = endpoint terkait menjawab 401)
+- [ ] `APL_API_KEY`: kosong = kiriman LSP 401; isi hanya saat menyalakan integrasi LSP (`docs/DEPLOY.md` repo LSP)
 - [ ] `CACHE_DRIVER` bukan `array`
 - [ ] `TRUSTED_PROXIES` kosong, kecuali situs berada di belakang Cloudflare/proxy
 
@@ -182,7 +183,7 @@ php artisan up
 - [ ] Query 1e sekarang menghasilkan **0**.
 - [ ] `SHOW CREATE TABLE e_sertifs;` dan `SHOW CREATE TABLE sertifikat_kompetensis;` menampilkan `ON DELETE RESTRICT` untuk `program_id` dan `schema_id`.
 - [ ] Query 1a dan 1b hasilnya sesuai yang sudah dibereskan (tidak ada program Rp0 di luar daftar resmi, tidak ada DP > harga).
-- [ ] `storage/logs/laravel.log` tidak memuat error baru. Warning *belum dikonfigurasi* berarti `PESERTA_API_KEY` atau `LMS_WEBHOOK_SECRET` masih kosong.
+- [ ] `storage/logs/laravel.log` tidak memuat error baru. Warning *belum dikonfigurasi* menyebut nama variabel yang masih kosong (`APL_API_KEY`, `PESERTA_API_KEY`, atau `LMS_WEBHOOK_SECRET`). Warning `APL_API_KEY` kosong wajar selama integrasi LSP belum dinyalakan; warning hanya muncul saat ada permintaan ke endpoint terkait.
 
 ---
 
@@ -300,8 +301,8 @@ Langkah produksi (bisa dikerjakan hari ini juga, tanpa menunggu deploy kode):
 Dampak yang perlu diketahui tim:
 
 - Nama file log berubah menjadi `storage/logs/laravel-YYYY-MM-DD.log`. Dokumen lama (`docs/CHECKLIST-TIM.md`, `docs/CHECKLIST-DEPLOY-PR-3-25.md`, `docs/LMS-WEBHOOK-HMAC.md`) yang menyebut `storage/logs/laravel.log` kini berarti file harian itu.
-- Dengan `LOG_LEVEL=warning`, baris level `info` seperti *Midtrans notification diproses* dan *LMS Enrollment Success* **tidak lagi tercatat**. Untuk memverifikasi satu transaksi riil, cukup lihat status pesanan dan kolom `payment_synced_at`. Bila perlu menelusuri sementara, set `LOG_LEVEL=info`, `php artisan config:clear`, lalu kembalikan ke `warning` setelah selesai.
-- Peringatan konfigurasi (mis. *PESERTA_API_KEY belum dikonfigurasi*, *LMS_WEBHOOK_SECRET belum dikonfigurasi*) dan error tetap tercatat karena levelnya warning ke atas.
+- Dengan `LOG_LEVEL=warning`, baris level `info` seperti *Midtrans notification diproses* dan *LMS Enrollment Success* **tidak lagi tercatat**. Untuk memverifikasi satu transaksi riil, cukup lihat status pesanan (`paid_*`) dan riwayat pembayarannya (kolom `payment_synced_at` hanya penanda percobaan sinkron terakhir, termasuk yang gagal). Bila perlu menelusuri sementara, set `LOG_LEVEL=info`, `php artisan config:clear`, lalu kembalikan ke `warning` setelah selesai.
+- Peringatan konfigurasi (mis. *API key server-to-server belum dikonfigurasi (APL_API_KEY kosong)*, *(PESERTA_API_KEY kosong)*, atau *LMS_WEBHOOK_SECRET belum dikonfigurasi*; peringatan `APL_API_KEY` kosong wajar selama integrasi LSP belum dinyalakan) dan error tetap tercatat karena levelnya warning ke atas.
 - Retensi 14 hari diatur di `config/logging.php` (`channels.daily.days`).
 
 ---
@@ -326,9 +327,46 @@ Kode: setelah login, admin/super-admin selalu masuk ke `/dashboard` (bukan `/alu
 
 Tidak ada migrasi dan tidak ada variabel `.env` baru. Yang perlu dicek setelah deploy:
 
-- [ ] **[CEK]** `LMS_API_URL` terisi benar (mis. `https://<domain-lms>/api/v1`). Tombol *Copy Semua* di `/admin/enrollment` kini menulis `Silakan login di: <asal LMS_API_URL>` (skema + host, tanpa path `/api/v1`), bukan `APP_URL` web utama. Bila halaman login LMS bukan di akar domainnya, beri tahu developer.
+- ~~[CEK] `LMS_API_URL` terisi benar (mis. `https://<domain-lms>/api/v1`). Tombol *Copy Semua* di `/admin/enrollment` kini menulis `Silakan login di: <asal LMS_API_URL>` (skema + host, tanpa path `/api/v1`), bukan `APP_URL` web utama. Bila halaman login LMS bukan di akar domainnya, beri tahu developer.~~ **Digantikan** oleh bagian *LMS · T-2..T-5* di bawah: tombol *Copy Semua* sudah dihapus (diganti kartu alamat login dan tombol *Copy Pesan untuk Peserta*), dan alamat login kini `<asal LMS_API_URL>/login` atau `LMS_LOGIN_URL`. Yang tetap berlaku dari butir ini: `LMS_API_URL` harus terisi benar, dan alamat tidak pernah memakai `APP_URL` web utama.
 - [ ] **[CEK]** Form lead Meta (`/meta/sukses`) kini menolak `fbads_id` yang tidak ada (422). Halaman iklan yang sudah dihapus dari admin tidak bisa lagi menerima lead; ini disengaja.
 - [ ] **[CEK]** Klik tombol status sertifikasi (Diterima / Tidak Diterima) dan tombol status pesan Facebook di admin tetap berfungsi. Id yang tidak ada kini menjawab 404, bukan 500.
 - [ ] **[CEK]** Judul artikel atau portofolio lebih dari 255 karakter kini ditolak dengan pesan validasi (dulu 500 di MySQL).
 - [ ] Urutan katalog `/programs` dan `/category-program/*` kini stabil antar-halaman (tiebreaker `id`); tidak ada perubahan tampilan.
 - [ ] Panggilan ke LMS (enroll, reset password, daftar course) kini dibatasi 15 detik. Bila LMS sering lambat dari 15 detik, admin melihat pesan *Tidak dapat terhubung ke LMS* dan bisa mengulang.
+
+---
+
+## LMS · T-2..T-5 — Tanpa password plaintext, alamat login `/login`, pesan admin sesuai kode LMS, XSS tombol konfirmasi
+
+Satu PR (`LMS: hapus password plaintext, URL login /login, pesan admin, XSS tombol konfirmasi (T-2..T-5)`). **Tidak ada migrasi.** Latar: jawaban Tim LMS 8 Des 2026, lihat `docs/KOORDINASI-TIM-LMS.md` bagian *Hasil konfirmasi Tim LMS*; kontrak API ada di `docs/TUGAS-DEVELOPER-LMS.md` (L-3, L-5); spesifikasi tugas di `docs/TUGAS-DEVELOPER-LMS-T2-T4.md`.
+
+Yang berubah:
+
+- **T-4 (keamanan).** Website tidak pernah lagi membaca atau menampilkan password dari LMS. `LmsService` membuang kunci pembawa rahasia (`credentials`, `password`, dan bentuk lain seperti `pwd`, `pass`, `kata_sandi`, `secret`, `token`, `api_key`) di kedalaman mana pun dari respons `enroll` dan `reset-password`, jadi LMS lama yang masih mengirimnya tidak berdampak. Blok *Kredensial User Baru*, tombol *Copy Semua*, header `Cache-Control: no-store` halaman enrollment, dan semua kode terkaitnya dihapus. Log gagal hanya mencatat kode status, tidak lagi body respons; pesan LMS (dipotong 200 karakter) hanya ikut dicatat untuk kode 422, karena pesan kode lain bisa berupa galat mentah yang menyisipkan data akun.
+- **T-4 (pesan).** Pesan sukses enroll mengikuti `data.is_new_user`: *Akun LMS baru dibuat untuk … Tautan atur password dikirim ke email peserta*, *… sudah punya akun LMS dan sudah didaftarkan ke kursus*, atau (LMS belum mengirim field itu) *… berhasil didaftarkan ke LMS*. Enroll kini tercatat di log aktivitas dengan event `enroll_lms` (berhasil dan gagal, tanpa password dan tanpa isi respons).
+- **T-2.** Alamat login peserta = `<asal LMS_API_URL>/login`, atau `LMS_LOGIN_URL` bila diisi (hanya URL `http`/`https` yang punya host; nilai lain diabaikan). Halaman `/admin/enrollment` menampilkan kartu *Alamat login LMS untuk peserta* dengan tombol Copy, dan setiap peserta yang sudah *Enrolled* punya tombol *Copy Pesan untuk Peserta* (teks siap kirim, **tanpa password**).
+- **T-3.** Pesan admin sesuai kode LMS: 401 *API key tidak cocok*, 422 pesan dari LMS (maks. 200 karakter, tampil sebagai teks), 429 *Coba lagi N menit lagi* (dari `retry_after`), 5xx/timeout tetap pesan lama. Reset password yang berhasil kini berbunyi *Permintaan berhasil. Tautan atur password dikirim ke email … (bisa butuh beberapa menit)*, bukan lagi *berhasil direset*.
+- **T-5.** Tombol konfirmasi *Enroll* dan *Reset Password* tidak lagi bisa dibajak nama/email peserta berisi tanda kutip dan kode JS.
+
+Langkah deploy:
+
+1. [ ] **[WAJIB]** Deploy kode. Tidak ada migrasi.
+2. [ ] **[OPSIONAL]** Isi `LMS_LOGIN_URL` di `.env` produksi **hanya** bila halaman login LMS bukan `<domain LMS_API_URL>/login`. Kosongkan bila sama.
+3. [ ] **[WAJIB]** `php artisan config:cache && php artisan view:clear`
+4. [ ] **[WAJIB]** Pembersihan salinan lama di server (sekali saja, setelah kode baru aktif). Jalankan dari akar aplikasi:
+   ```bash
+   cd ~/public_html
+   grep -l 'credentials' storage/framework/sessions/* 2>/dev/null | xargs -r rm
+   grep -n '"password"' storage/logs/*.log    # harus kosong; bila ada, hapus baris/berkas terkait
+   ```
+   Perintah pertama untuk `SESSION_DRIVER=file`; admin yang sesinya terhapus cukup login ulang. Bila baris kedua menemukan sesuatu, hapus berkas log harian yang memuatnya (log lama dirotasi: `storage/logs/laravel-YYYY-MM-DD.log`, juga cek `laravel.log` lama) dan jangan menyalin isinya ke chat atau tiket.
+5. [ ] **[CEK]** Uji di produksi dengan **satu** pesanan uji: klik *Enroll* → muncul *Akun LMS baru dibuat untuk …* → email *Atur password* dari LMS diterima → login lewat alamat di kartu info berhasil. Lalu klik *Reset Password* pada peserta itu → muncul *Permintaan berhasil. Tautan atur password dikirim …* → email tautan diterima. Pastikan halaman tidak menampilkan password sama sekali.
+6. [ ] **[CEK]** Klik *Copy Pesan untuk Peserta* pada baris itu, tempel di catatan: teks berisi nama, alamat login `/login`, email, dan petunjuk atur password; tidak ada password.
+7. [ ] **[CEK]** Menu *Log Aktivitas* (super-admin) memuat event `enroll_lms` untuk enroll uji tadi.
+
+Catatan:
+
+- Bila Tim LMS belum men-deploy perubahan kontrak (field `data.is_new_user` dan `retry_after`), website tetap berfungsi: pesan sukses enroll menjadi *… berhasil didaftarkan ke LMS* dan pesan 429 memakai *beberapa menit*.
+- Teks *Copy Pesan untuk Peserta* memuat **nama yang diisi bebas oleh pendaftar** di form publik. Baris spasi dan baris baru sudah dipadatkan sehingga tidak bisa menyisipkan baris palsu, tetapi isi nama tetap ikut. Baca pesan sebelum mengirimnya: bila nama berisi tautan atau ajakan klik, jangan kirim apa adanya (ganti nama di pesan, atau hubungi developer).
+- Tombol *Copy* memakai API clipboard peramban; pada halaman yang bukan HTTPS (atau peramban yang menolaknya) teks dipilih lewat kotak di atas tabel supaya bisa disalin manual dengan Ctrl+C.
+- Akun peserta lama yang password awalnya pernah tampil (L-6) ditangani Tim LMS setelah persetujuan CEO; tidak termasuk PR ini. Aktivasi secret webhook (T-1) juga di luar PR ini.

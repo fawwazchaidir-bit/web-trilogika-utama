@@ -29,6 +29,8 @@
                     <hr style="border: 2px solid #94bde9;">
                 </div>
                 <div class="card-body">
+                    @include('surat.partials.banner-arsip')
+
                     @if(session('success'))
                         <div class="alert alert-success alert-dismissible fade show" role="alert">
                             {{ session('success') }}
@@ -143,7 +145,8 @@
                             <a href="{{ route('admin.surat.download', $surat->id) }}" class="btn btn-primary" target="_blank">
                                 <i class="bi bi-file-earmark-text"></i> Preview
                             </a>
-                            @if($surat->isPublished())
+                            @if($surat->isPublished() || ($modeArsip ?? false))
+                                {{-- Terbit, atau mode arsip (fitur Surat nonaktif, baca-saja): tidak ada tombol Publish. --}}
                                 <!-- <a href="{{ route('admin.surat.download', $surat->id) }}" class="btn btn-primary">
                                             <i class="bi bi-file-earmark-text"></i> Preview
                                         </a> -->

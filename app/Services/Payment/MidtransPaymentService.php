@@ -37,6 +37,17 @@ class MidtransPaymentService
      */
     public const PAYMENT_TYPE_FREE = 'free';
 
+    /**
+     * payment_type (dan midtrans_status) pesanan manual: dibuat admin untuk peserta yang membayar langsung di kantor atau
+     * lokasi (tunai, transfer ke rekening, EDC). Pesanan seperti ini tidak punya transaksi di Midtrans dan TIDAK PERNAH
+     * boleh disentuh Midtrans (sinkron, webhook, cron, Tandai batal massal, halaman bayar). Pembayarannya dicatat lewat
+     * PembayaranService (baris sumber manual). Bukan payment_type bawaan Midtrans, jadi tidak tertimpa oleh apply().
+     */
+    public const PAYMENT_TYPE_MANUAL = 'manual';
+
+    /** payment_type yang tidak punya transaksi Midtrans, untuk kondisi query (whereIn/whereNotIn). */
+    public const PAYMENT_TYPE_TANPA_MIDTRANS = [self::PAYMENT_TYPE_FREE, self::PAYMENT_TYPE_MANUAL];
+
     /** Status pesanan yang masih menunggu pembayaran. */
     public const PENDING_STATUSES = [self::STATUS_PROCESS_FULL, self::STATUS_PROCESS_DP];
 
@@ -46,6 +57,15 @@ class MidtransPaymentService
     /** Status Midtrans yang berarti transaksi gagal/berakhir tanpa pembayaran. */
     private const MIDTRANS_FAILED = ['deny', 'cancel', 'expire', 'failure'];
 
+    /**
+     * Batas waktu (detik) fetchStatus bila config/midtrans.php tidak menyebutnya: membuka koneksi, dan seluruh panggilan.
+     * Status transaksi Midtrans normalnya dijawab dalam hitungan detik; yang melewati batas dianggap gagal dan dicoba lagi
+     * oleh webhook (retry Midtrans), cron sinkron (10 menit), atau admin.
+     */
+    public const CONNECT_TIMEOUT_STATUS_BAWAAN = 5;
+
+    public const TIMEOUT_STATUS_BAWAAN = 10;
+
     // Hasil sinkronisasi (untuk log, response, dan test)
     public const RESULT_PAID = 'paid';
 
@@ -53,6 +73,9 @@ class MidtransPaymentService
 
     /** Pesanan gratis (Rp0): tidak ada transaksi Midtrans, tidak diproses. */
     public const RESULT_FREE = 'free';
+
+    /** Pesanan manual: tidak ada transaksi Midtrans, tidak diproses. */
+    public const RESULT_MANUAL = 'manual';
 
     public const RESULT_PENDING = 'pending';
 
@@ -67,6 +90,27 @@ class MidtransPaymentService
     public const RESULT_ERROR = 'error';
 
     /**
+     * Pesanan yang tidak punya transaksi di Midtrans: gratis (Rp0) atau manual. SATU helper untuk setiap tempat yang
+     * menyaring pesanan sebelum memanggil API Midtrans; jangan menulis perbandingan payment_type sendiri.
+     *
+     * @param  PesanProgram|string|null  $pesananAtauPaymentType  pesanan, atau nilai payment_type-nya
+     */
+    public static function tanpaMidtrans(PesanProgram|string|null $pesananAtauPaymentType): bool
+    {
+        $tipe = $pesananAtauPaymentType instanceof PesanProgram
+            ? $pesananAtauPaymentType->payment_type
+            : $pesananAtauPaymentType;
+
+        return in_array($tipe, self::PAYMENT_TYPE_TANPA_MIDTRANS, true);
+    }
+
+    /** Hasil sync()/apply() untuk pesanan yang tidak punya transaksi Midtrans (lihat tanpaMidtrans): manual atau gratis. */
+    private static function hasilTanpaMidtrans(PesanProgram $order): string
+    {
+        return $order->payment_type === self::PAYMENT_TYPE_MANUAL ? self::RESULT_MANUAL : self::RESULT_FREE;
+    }
+
+    /**
      * Set konfigurasi global SDK Midtrans dari config/midtrans.php.
      * Dipanggil sekali di AppServiceProvider::boot().
      */
@@ -76,6 +120,17 @@ class MidtransPaymentService
         MidtransConfig::$isProduction = (bool) config('midtrans.is_production');
         MidtransConfig::$isSanitized = (bool) config('midtrans.is_sanitized');
         MidtransConfig::$is3ds = (bool) config('midtrans.is_3ds');
+    }
+
+    /**
+     * Detik dari config('midtrans.'.$kunci). Nilai kosong, nol, atau negatif memakai $bawaan, karena curl memaknai 0
+     * sebagai "tanpa batas" dan itu persis yang mau dicegah.
+     */
+    private static function batasWaktuStatus(string $kunci, int $bawaan): int
+    {
+        $nilai = (int) config('midtrans.'.$kunci, $bawaan);
+
+        return $nilai >= 1 ? $nilai : $bawaan;
     }
 
     /**
@@ -118,10 +173,30 @@ class MidtransPaymentService
      * transaksi", padahal Midtrans sama sekali tidak menjawab soal transaksi (bisa jadi sudah dibayar).
      * Prinsipnya: tidak tahu = jangan batalkan. Null hanya boleh berasal dari 404 asli di blok catch.
      *
+     * Panggilan dibatasi waktu: SDK Midtrans 2.6.1 tidak memasang timeout curl sama sekali, jadi koneksi yang macet
+     * (half-open, server tak menjawab) menahan pemanggil tanpa batas: webhook, callback browser, payments:sync-pending
+     * (CLI tanpa max_execution_time, sampai 200 pesanan per putaran), dan aksi Kirim ulang FMS yang memanggilnya di
+     * dalam transaksi database berkunci (FmsKirimUlang). Batas waktu dilempar sebagai exception (kode curl 28, bukan
+     * 404), sama seperti jaringan gagal lain, sehingga tetap berarti "tidak tahu" dan bukan "belum ada transaksi".
+     * Batas ini per panggilan, bukan per putaran: putaran yang memanggil banyak pesanan tetap bisa lama bila Midtrans
+     * macet (setiap panggilan habis waktu).
+     *
+     * Opsi curl dipasang hanya selama panggilan ini lalu dikembalikan di finally, jadi panggilan SDK lain (mis. token
+     * Snap) tidak terpengaruh. Opsi yang sudah dipasang pemanggil dipertahankan, apa pun nilainya: DashboardMetrics
+     * 3/8 detik lebih ketat dari bawaan, AuditPaidOrders 5/15 detik sengaja lebih longgar untuk run CLI yang panjang.
+     * SDK mensyaratkan kunci CURLOPT_HTTPHEADER ada begitu opsi curl diisi.
+     *
      * @throws \Throwable untuk error jaringan/otentikasi/respons tak terbaca (agar bisa di-retry)
      */
     public function fetchStatus(string $orderId): ?object
     {
+        $opsiAsli = MidtransConfig::$curlOptions;
+        MidtransConfig::$curlOptions = array_replace([
+            CURLOPT_HTTPHEADER => [],
+            CURLOPT_CONNECTTIMEOUT => self::batasWaktuStatus('status_connect_timeout', self::CONNECT_TIMEOUT_STATUS_BAWAAN),
+            CURLOPT_TIMEOUT => self::batasWaktuStatus('status_timeout', self::TIMEOUT_STATUS_BAWAAN),
+        ], $opsiAsli);
+
         try {
             $response = MidtransTransaction::status($orderId);
         } catch (\Throwable $e) {
@@ -129,6 +204,8 @@ class MidtransPaymentService
                 return null;
             }
             throw $e;
+        } finally {
+            MidtransConfig::$curlOptions = $opsiAsli;
         }
 
         if (! is_array($response) && ! is_object($response)) {
@@ -143,9 +220,9 @@ class MidtransPaymentService
      */
     public function sync(PesanProgram $order): string
     {
-        // Pesanan gratis tidak punya transaksi di Midtrans; jangan tanya API dan jangan ubah apa pun.
-        if ($order->payment_type === self::PAYMENT_TYPE_FREE) {
-            return self::RESULT_FREE;
+        // Pesanan gratis dan manual tidak punya transaksi di Midtrans; jangan tanya API dan jangan ubah apa pun.
+        if (self::tanpaMidtrans($order)) {
+            return self::hasilTanpaMidtrans($order);
         }
 
         if (empty($order->order_id)) {
@@ -175,9 +252,10 @@ class MidtransPaymentService
             /** @var PesanProgram $locked */
             $locked = PesanProgram::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
 
-            // Dicek ulang pada baris terkunci: payload Midtrans tidak boleh menimpa pesanan gratis.
-            if ($locked->payment_type === self::PAYMENT_TYPE_FREE) {
-                return self::RESULT_FREE;
+            // Dicek ulang pada baris terkunci: payload Midtrans tidak boleh menimpa pesanan gratis maupun manual
+            // (apply() bisa dipanggil webhook langsung tanpa melewati sync()).
+            if (self::tanpaMidtrans($locked)) {
+                return self::hasilTanpaMidtrans($locked);
             }
 
             $locked->payment_synced_at = now();
@@ -240,7 +318,7 @@ class MidtransPaymentService
             return self::RESULT_NEEDS_REVIEW;
         }
 
-        $expected = (int) round((float) $order->harga + (float) ($order->admin_fee ?? 0));
+        $expected = $this->tagihanMidtrans($order);
         $received = (int) round((float) ($transaction->gross_amount ?? 0));
 
         if ($expected !== $received) {
@@ -277,6 +355,16 @@ class MidtransPaymentService
         }
 
         return self::RESULT_PAID;
+    }
+
+    /**
+     * Nominal transaksi Midtrans yang seharusnya tercatat untuk pesanan ini: harga + biaya admin, dibulatkan ke rupiah.
+     * Untuk pesanan DP, `harga` menyimpan nominal DP (transaksi Midtrans pertama), jadi hasilnya nominal DP + biaya admin.
+     * Satu sumber rumus: dipakai pengecekan nominal markPaid dan command audit payments:audit-paid.
+     */
+    public function tagihanMidtrans(PesanProgram $order): int
+    {
+        return (int) round((float) $order->harga + (float) ($order->admin_fee ?? 0));
     }
 
     private function markFailed(PesanProgram $order): string

@@ -14,6 +14,7 @@ use Illuminate\Validation\Rule;
 use Spipu\Html2Pdf\Html2Pdf;
 use Yajra\DataTables\Facades\DataTables;
 use App\Support\AuditLog;
+use App\Support\UrutanDaftarSertifikat;
 
 class SertifikatKompetensiController extends Controller
 {
@@ -29,10 +30,21 @@ class SertifikatKompetensiController extends Controller
         if ($request->ajax()) {
             $data = SertifikatKompetensi::with(['peserta', 'program', 'schema'])->select('sertifikat_kompetensis.*');
 
+            // Draft pengajuan (belum bernomor) harus tampil di depan, bukan di halaman paling belakang.
+            // Tanpa parameter urutan dari klien pakai urutan bawaan yang sama.
+            if (! $request->has('order')) {
+                UrutanDaftarSertifikat::terapkan($data, 'sertifikat_kompetensis');
+            }
+
             return DataTables::of($data)
                 // Whitelist: hanya kolom yang tampil di tabel yang boleh dicari/diurutkan, supaya
                 // relasi atau kolom baru kelak tidak otomatis bisa dijadikan oracle pencarian.
                 ->whitelist(['no_sertifikat', 'peserta.nama', 'schema.judul', 'status'])
+                // Urutan kolom nomor: draft menunggu ACC selalu di depan (lihat UrutanDaftarSertifikat).
+                ->orderColumn('no_sertifikat', fn ($query, $arah) => UrutanDaftarSertifikat::terapkan($query, 'sertifikat_kompetensis', $arah))
+                // Header Status: kolom hasil addColumn() otomatis masuk daftar hitam Yajra dan urutannya dibuang,
+                // jadi tanpa ini klik Status tidak mengurutkan apa pun. 'draft' < 'published': menaik = draft dulu.
+                ->orderColumn('status', fn ($query, $arah) => $query->orderBy('sertifikat_kompetensis.status', $arah)->orderByDesc('sertifikat_kompetensis.id'))
                 ->addIndexColumn()
                 ->addColumn('peserta_nama', function ($row) {
                     return $row->peserta->nama ?? '-';

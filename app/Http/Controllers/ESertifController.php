@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Yajra\DataTables\Facades\DataTables;
 use App\Support\AuditLog;
+use App\Support\UrutanDaftarSertifikat;
 
 class ESertifController extends Controller
 {
@@ -31,10 +32,21 @@ class ESertifController extends Controller
         if ($request->ajax()) {
             $data = ESertif::with(['peserta', 'program', 'schema'])->select('e_sertifs.*');
 
+            // Draft pengajuan (belum bernomor) harus tampil di depan, bukan di halaman paling belakang.
+            // Tanpa parameter urutan dari klien pakai urutan bawaan yang sama.
+            if (! $request->has('order')) {
+                UrutanDaftarSertifikat::terapkan($data, 'e_sertifs');
+            }
+
             return DataTables::of($data)
                 // Whitelist: hanya kolom yang tampil di tabel yang boleh dicari/diurutkan, supaya
                 // relasi atau kolom baru kelak tidak otomatis bisa dijadikan oracle pencarian.
                 ->whitelist(['no_sertifikat', 'peserta.nama', 'schema.judul', 'status'])
+                // Urutan kolom nomor: draft menunggu ACC selalu di depan (lihat UrutanDaftarSertifikat).
+                ->orderColumn('no_sertifikat', fn ($query, $arah) => UrutanDaftarSertifikat::terapkan($query, 'e_sertifs', $arah))
+                // Header Status: kolom hasil addColumn() otomatis masuk daftar hitam Yajra dan urutannya dibuang,
+                // jadi tanpa ini klik Status tidak mengurutkan apa pun. 'draft' < 'published': menaik = draft dulu.
+                ->orderColumn('status', fn ($query, $arah) => $query->orderBy('e_sertifs.status', $arah)->orderByDesc('e_sertifs.id'))
                 ->addIndexColumn()
                 ->addColumn('peserta_nama', function ($row) {
                     return $row->peserta->nama ?? '-';

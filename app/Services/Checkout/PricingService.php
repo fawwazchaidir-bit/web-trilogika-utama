@@ -37,15 +37,37 @@ class PricingService
      */
     public function quote(Program $program, string $paymentType, string $paymentMethod): PriceQuote
     {
-        if ($paymentType === 'DP' && $program->harga > 0 && $program->harga_dp > self::MIN_DP) {
-            $harga = $program->harga_dp;
-            $status = MidtransPaymentService::STATUS_PROCESS_DP;
-        } else {
-            $harga = $program->harga;
-            $status = MidtransPaymentService::STATUS_PROCESS_FULL;
-        }
+        [$harga, $status] = $this->hargaDasar($program, $paymentType);
 
         return new PriceQuote($harga, $this->adminFee($harga, $paymentMethod), $status, paymentMethod: $paymentMethod);
+    }
+
+    /**
+     * Harga dasar untuk pendaftar MANUAL (dibuat admin, bayar langsung di kantor/lokasi): harga dasar yang sama dengan
+     * quote() (FULL atau DP), tetapi biaya admin SELALU 0 karena tidak ada channel Midtrans. paymentMethod sengaja null
+     * sehingga applyPromo() tidak menghitung ulang biaya setelah diskon (biayanya tetap 0). AdminFeeCalculator tidak berubah.
+     *
+     * @param  string  $paymentType  'DP' atau 'FULL'
+     */
+    public function quoteManual(Program $program, string $paymentType): PriceQuote
+    {
+        [$harga, $status] = $this->hargaDasar($program, $paymentType);
+
+        return new PriceQuote($harga, 0, $status);
+    }
+
+    /**
+     * Aturan harga dasar (butir 1 docblock kelas), dipakai quote() dan quoteManual() supaya tidak ada dua salinan.
+     *
+     * @return array{0: mixed, 1: string} [harga, status awal]
+     */
+    private function hargaDasar(Program $program, string $paymentType): array
+    {
+        if ($paymentType === 'DP' && $program->harga > 0 && $program->harga_dp > self::MIN_DP) {
+            return [$program->harga_dp, MidtransPaymentService::STATUS_PROCESS_DP];
+        }
+
+        return [$program->harga, MidtransPaymentService::STATUS_PROCESS_FULL];
     }
 
     /** Biaya admin untuk harga (setelah diskon) dan metode bayar; lihat AdminFeeCalculator. */

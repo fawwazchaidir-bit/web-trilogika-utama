@@ -78,7 +78,8 @@ Tanpa `--all`, hanya 3 akun bawaan seeder yang diperiksa. Dengan `--all`, setiap
 | `MIDTRANS_CLIENT_KEY`, `MIDTRANS_IS_PRODUCTION=true` | Ya | Popup pembayaran gagal / masih mode sandbox |
 | `PAYMENT_QRIS_MDR`, `PAYMENT_VAT_RATE` | Bila kontrak berbeda | Memakai default 0,7% dan PPN 11%; biaya layanan QRIS jadi salah bila kontrak Midtrans berbeda (rugi atau menagih berlebih). Jalankan `php artisan config:cache` setelah mengubah |
 | `SESSION_SECURE_COOKIE=true` | Ya | Cookie session bisa dikirim lewat HTTP biasa |
-| `PESERTA_API_KEY` | Ya | Endpoint `/api/peserta/*` dan `/api/lms/*` menjawab 401; website lain tetap jalan |
+| `PESERTA_API_KEY` | Ya | Endpoint LMS yang berkunci (`POST /api/lms/certificates` dan `GET /api/lms/certificates/by-email`) menjawab 401; validasi sertifikat publik dan website lain tetap jalan |
+| `APL_API_KEY` | Bila aplikasi LSP mengirim peserta | Endpoint `/api/peserta/*` (kiriman dari aplikasi LSP) menjawab 401. Nilainya harus sama dengan `APL_API_KEY` di `.env` LSP dan sebaiknya berbeda dari kunci LMS (aplikasi tidak memeriksanya; kunci yang sama membuat bocornya satu kunci membuka kedua kelompok endpoint); lihat [`docs/KONTRAK-APL-WEB-UTAMA.md`](docs/KONTRAK-APL-WEB-UTAMA.md) |
 | `LMS_WEBHOOK_SECRET` | Ya | Webhook LMS ditolak 401; sinkron kursus berhenti |
 | `LMS_API_URL`, `LMS_API_KEY` | Bila LMS dipakai | Pemanggilan API LMS gagal |
 | `TRUSTED_PROXIES` | Bila di belakang proxy | Rate limit salah menghitung pengunjung (lihat `docs/TUGAS-DEVELOPER.md`) |
@@ -96,8 +97,11 @@ php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
 Isi `.env` produksi **sebelum** menjalankan perintah artisan apa pun, lalu:
 
 ```bash
-# 1. Backup database, lalu unggah kode / git pull
-composer install --no-dev --optimize-autoloader
+# 1. Backup database, lalu unggah kode / git pull --ff-only
+# Di hosting produksi proc_open dimatikan untuk PHP CLI: skrip Composer gagal dan situs tertahan di mode pemeliharaan
+# (terjadi 15 Des 2026). Karena itu --no-scripts + package:discover. Perintah lengkap (down ... up): docs/LOG-DEPLOY-PRODUKSI.md.
+composer install --no-dev --optimize-autoloader --no-scripts
+php artisan package:discover --ansi
 php artisan migrate --force
 cp deploy/storage-htaccess storage/app/public/.htaccess   # proteksi folder upload
 php artisan config:cache
@@ -117,7 +121,7 @@ Berlaku untuk setiap rilis ke produksi:
 
 1. **Backup database** sebelum apa pun (minimal tabel `programs`, `pesan_programs`, `pesertas`, `e_sertifs`, `sertifikat_kompetensis`, `users`).
 2. Baca migrasi baru di rilis ini; migrasi yang mengubah foreign key atau menormalkan data sebaiknya dicoba dulu di salinan database (staging), dan jangan menjalankan `migrate` bila ada pemeriksaan data (mis. data yatim) yang belum bersih.
-3. Unggah kode / `git pull`, lalu `composer install --no-dev --optimize-autoloader`.
+3. Unggah kode / `git pull --ff-only`, lalu `composer install --no-dev --optimize-autoloader --no-scripts` dan `php artisan package:discover --ansi`. Di hosting produksi `proc_open` dimatikan untuk PHP CLI, sehingga `composer install` tanpa `--no-scripts` gagal di `package:discover` dan situs tertahan di mode pemeliharaan (terjadi 15 Des 2026). Perintah deploy standar yang sudah terbukti (termasuk `php artisan down` dan `up`) ada di [`docs/LOG-DEPLOY-PRODUKSI.md`](docs/LOG-DEPLOY-PRODUKSI.md).
 4. Cocokkan `.env` dengan `.env.example` (key baru), lalu `php artisan migrate --force`. Bila catatan rilis menyebut migrasi yang harus jalan **sebelum** kode baru aktif, ikuti urutan di catatan itu (rilis SEO: migrasi **dulu**, lihat [`docs/CHECKLIST-DEPLOY-SEO.md`](docs/CHECKLIST-DEPLOY-SEO.md) bagian 0).
 5. `php artisan config:cache`, `route:cache`, `view:cache`.
 6. Jalankan smoke test di atas (halaman daftar program tidak 500, pembayaran, program gratis langsung lunas) dan pastikan `APP_DEBUG=false`.
@@ -142,15 +146,21 @@ Tambahkan di cPanel, *Cron Jobs*, tiap menit (cek path PHP dengan `which php`):
 
 Cron ini menjalankan `payments:sync-pending` tiap 10 menit sebagai jaring pengaman status pembayaran.
 
+Satu putaran `payments:sync-pending` dibatasi supaya banyak panggilan Midtrans yang lambat atau gagal tidak menumpuk: anggaran waktu 240 detik (`--detik`; pesanan baru tidak dimulai sesudahnya, sisanya dikerjakan putaran berikutnya; exit code tetap 0 dengan log warning) dan berhenti dengan exit code 1 serta log warning bila 5 panggilan gagal berturut-turut atau semua pesanan yang dicek gagal. Hanya putaran dengan exit code 1 yang tidak mencatat "terakhir berhasil" di `php artisan app:cek-jadwal`; bila peringatan itu muncul padahal cron benar, cari `payments:sync-pending dihentikan` atau `semua panggilan Midtrans gagal` di `storage/logs`. Pesanan yang gagal dicek dipindah ke belakang antrean.
+
 ### URL webhook dan API
 
 | Fungsi | URL |
 |---|---|
-| Notifikasi Midtrans (isi di dashboard Midtrans, *Payment Notification URL*) | `POST https://<domain>/api/payments/midtrans/notification` |
+| Notifikasi Midtrans (isi di dashboard Midtrans, *Payment Notification URL*; di Production dipakai bersama LMS dan berisi dua alamat dipisah koma: tambahkan tanpa menimpa alamat LMS, lihat `docs/NOTIFIKASI-MIDTRANS-BERSAMA-LMS.md`) | `POST https://<domain>/api/payments/midtrans/notification` |
 | Webhook LMS ke web utama (HMAC-SHA256) | `POST https://<domain>/api/webhooks/lms/course-update` |
 | Validasi sertifikat (tercetak di QR) | `GET https://<domain>/sertifikat/validasi/{uuid}` |
 
 URL di atas sudah terdaftar di sistem lain; **jangan diubah**.
+
+### Susunan hosting
+
+Aplikasi LSP (`lsp.trilogikaedutama.id`) berjalan di folder `public_html/lsp.trilogikaedutama.id` di dalam akun hosting web utama ini, dan `.htaccess` web utama mengecualikan folder itu dari aturan pengalihan ke `public/`. Folder LMS (`lms.trilogikaedutama.id`) juga ada di sana ([`docs/LOG-DEPLOY-PRODUKSI.md`](docs/LOG-DEPLOY-PRODUKSI.md)). Akibatnya, celah di salah satu dari ketiga aplikasi itu (web utama, LSP, LMS) berpotensi berdampak ke yang lain, dan isolasi hosting belum diputuskan pemilik (keterangan per 25 Desember 2026). `.htaccess` web utama hanya mengecualikan folder LSP, bukan LMS. Jangan menghapus atau menukar kedua folder itu saat deploy web utama.
 
 ## Menjalankan test
 
@@ -168,6 +178,9 @@ CI (GitHub Actions, `.github/workflows/tests.yml`) menjalankan seluruh test dan 
 | [`docs/TUGAS-DEVELOPER.md`](docs/TUGAS-DEVELOPER.md) | Rencana tugas per fase beserta status, aturan kerja, dan checklist deploy |
 | [`docs/CHECKLIST-TIM.md`](docs/CHECKLIST-TIM.md) | Langkah deploy dan uji manual untuk tim |
 | [`docs/LMS-WEBHOOK-HMAC.md`](docs/LMS-WEBHOOK-HMAC.md) | Kontrak webhook LMS dan contoh kode pengirim |
+| [`docs/KONTRAK-APL-WEB-UTAMA.md`](docs/KONTRAK-APL-WEB-UTAMA.md) | Kontrak kiriman data peserta dari aplikasi LSP ke web utama (field, aturan penerimaan, kode jawaban, rotasi kunci); isinya sama dengan salinan di repo LSP |
+| [`docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md`](docs/TUGAS-DEVELOPER-INTEGRASI-FMS.md) | Integrasi FMS (pembayaran Midtrans menjadi invoice otomatis; kontrak FMS v1.2): prinsip desain, keputusan D1 sampai D15, keputusan CEO resmi #104 sampai #117 dan prasyarat go-live sisi web, database, backend, tampilan, tes wajib, di luar cakupan (fase 2 dan 3 belum dibangun) |
+| [`docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md`](docs/CHECKLIST-DEPLOY-INTEGRASI-FMS.md) | Integrasi FMS (invoice otomatis; kontrak FMS v1.2): prasyarat go-live (#104 sampai #117), bukti webhook server Midtrans, teks email peserta ("Pendaftaran Anda terkonfirmasi", disetujui 31 Des 2026; keputusan CEO 1 Jan 2027: tanpa kalimat Uji Kompetensi, batas pelunasan H-1, alamat resmi), UI admin, hak akses, keputusan D1 sampai D15, pertanyaan hosting |
 | [`docs/meta-pixel-guide.md`](docs/meta-pixel-guide.md), [`docs/meta-pixel-quickref.md`](docs/meta-pixel-quickref.md) | Panduan Meta Pixel |
 
 ## Aturan kerja singkat

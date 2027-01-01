@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Yajra\DataTables\Facades\DataTables;
 use App\Support\AuditLog;
+use App\Support\UrutanDaftarSurat;
 
 class SuratController extends Controller
 {
@@ -27,10 +28,21 @@ class SuratController extends Controller
         if ($request->ajax()) {
             $data = Surat::with('creator')->select('surats.*');
 
+            // Draft surat (belum bernomor) harus tampil di depan, bukan di halaman paling belakang.
+            // Tanpa parameter urutan dari klien pakai urutan bawaan yang sama.
+            if (! $request->has('order')) {
+                UrutanDaftarSurat::terapkan($data, 'surats');
+            }
+
             return DataTables::of($data)
                 ->addIndexColumn()
                 // Whitelist: hanya kolom yang tampil yang boleh dicari/diurutkan (hash password pembuat tidak boleh jadi oracle)
                 ->whitelist(['nomor_surat', 'tipe', 'perihal', 'tujuan_nama', 'status'])
+                // Urutan kolom nomor: draft menunggu publish selalu di depan (lihat UrutanDaftarSurat).
+                ->orderColumn('nomor_surat', fn ($query, $arah) => UrutanDaftarSurat::terapkan($query, 'surats', $arah))
+                // Header Status: kolom hasil addColumn() otomatis masuk daftar hitam Yajra dan urutannya dibuang,
+                // jadi tanpa ini klik Status tidak mengurutkan apa pun. 'draft' < 'published': menaik = draft dulu.
+                ->orderColumn('status', fn ($query, $arah) => $query->orderBy('surats.status', $arah)->orderByDesc('surats.id'))
                 ->editColumn('tipe', function ($row) {
                     if ($row->tipe == 'external') {
                         return '<span class="badge bg-primary">External</span>';
