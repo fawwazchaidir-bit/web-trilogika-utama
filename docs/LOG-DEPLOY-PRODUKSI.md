@@ -15,6 +15,25 @@ cd ~/public_html && php artisan down && git pull --ff-only && composer install -
 
 ---
 
+## 1 Jan 2027 · `d8c3b9e` · PR #78, #79, #80, #81
+
+**Isi:**
+- #78: dokumen (APL_API_KEY vs PESERTA_API_KEY), tanpa perubahan perilaku.
+- #79: Kebijakan Privasi bagian 4, paragraf penyimpanan data di luar Indonesia (Malaysia dan Google), tanggal diperbarui 27 Des 2026.
+- #80: email FMS "Pendaftaran Anda terkonfirmasi" (tampilan berlogo, status kepesertaan, tanpa kalimat Uji Kompetensi, batas pelunasan H-1). **Saklar tetap mati** (`FMS_EMAIL_ENABLED=false`), jadi belum ada email yang terkirim.
+- #81: alamat resmi "Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta 55291" di footer, Kontak, Profil Lembaga, kop surat PDF, dan JSON-LD (keputusan CEO 1 Jan 2027).
+
+**Langkah:** perintah deploy standar, tanpa migrasi. Versi sebelumnya `2d76015`. Keluaran: `Application is now live`, `d8c3b9e5 (HEAD -> main, origin/main)`, `DEPLOY_SELESAI`.
+
+**Verifikasi live (dari luar):** `/`, `/contact`, `/profil-lembaga`, `/privacy-policy` semuanya 200, memuat "Ontoseno", dan tidak memuat "Jl. Kabupaten" atau "Jalan Kabupaten". JSON-LD beranda: `streetAddress` = "Grha Trilogika, Jl. Ontoseno no. 47, Jambon 01/21, Trihanggo, Gamping".
+
+**Catatan:**
+- PDF surat dirender ulang saat diunduh, jadi surat lama kini tampil dengan kop beralamat baru (isi dan nomor surat tetap).
+- Sebelum `FMS_EMAIL_ENABLED=true`: `.env` produksi harus berisi `FMS_EMAIL_PELUNASAN_HARI=1` (atau baris itu dihapus) dan `APP_URL=https://trilogikaedutama.id`.
+- Di luar kode (pemilik): perbarui alamat di Google Business Profile (penanda peta halaman Kontak mengikuti profil ini), Instagram, dan direktori lain.
+
+---
+
 ## 26 Des 2026 (siang, sekitar 12:20 WIB) · Verifikasi sesudah deploy PR #75: cek jadwal dan sapuan ulang · tanpa perubahan kode
 
 **Cek jadwal:** `php artisan app:cek-jadwal --periksa` kode keluar 0. `payments:sync-pending` terakhir berhasil 12:10:03 WIB (9 menit sebelum pengecekan). Perintah harian (02:10 sampai 02:40 WIB) tampil "belum pernah" karena `cache:clear` saat deploy (lihat catatan di atas), bukan tanda cron mati; FMS "tidak" lolos filter karena mati (`fms:prune` tetap "ya"). Periksa perintah harian lagi sesudah 02:45 WIB pada 27 Des.
