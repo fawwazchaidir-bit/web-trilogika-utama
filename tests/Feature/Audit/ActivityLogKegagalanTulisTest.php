@@ -613,6 +613,10 @@ test('pembatas penulisan log yang gagal (cache rusak) tidak menggagalkan login g
 });
 
 test('memperbarui baris ringkasan login_gagal_ditekan yang gagal tidak menggagalkan login gagal', function () {
+    // AuthLogLimiter menghitung per IP dengan jendela tetap per menit (kunci cache memakai YmdHi). Tanpa waktu yang
+    // dibekukan, pergantian menit di antara dua POST mengosongkan hitungan dan baris ringkasan tidak pernah terbentuk.
+    $this->travelTo(now()->startOfMinute()->addSeconds(10));
+
     config(['audit.login_gagal.per_ip_per_menit' => 1]);
     $penangkap = tangkapLaporan();
 
