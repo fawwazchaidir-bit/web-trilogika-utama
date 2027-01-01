@@ -26,7 +26,7 @@ cd ~/public_html && php artisan down && git pull --ff-only && composer install -
 
 **Verifikasi live (dari server):** `/`, `/programs`, `/login` semuanya 200; footer beranda memuat `© 2027`.
 
-**Belum diverifikasi:** `php artisan app:cek-jadwal` sesudah deploy (catatan "Terakhir berhasil" terhapus oleh `cache:clear`; `payments:sync-pending` seharusnya tercatat lagi dalam 10 menit).
+**Cek jadwal (terverifikasi 1 Jan 2027, 20:20 WIB):** `php artisan app:cek-jadwal`: `proc_open` tidak tersedia, mode jadwal in-process. `payments:sync-pending` terakhir berhasil 2027-01-01 20:20:05 WIB (0 menit sebelum pengecekan). Perintah harian (02:10 sampai 02:40 WIB) tampil "belum pernah" karena catatannya terhapus `cache:clear`, bukan tanda cron mati; periksa lagi setelah 02:40 WIB sebelum deploy berikutnya. Empat perintah FMS (`fms:kirim-outbox`, `fms:kirim-email`, `fms:periksa-status`, `fms:cocokkan-outbox`) "Lolos filter: tidak" karena FMS masih dimatikan; `fms:prune` "ya" (sesuai desain).
 
 ---
 
